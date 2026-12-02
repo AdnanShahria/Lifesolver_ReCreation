@@ -6,6 +6,7 @@
       "outputs": ["dist/**", ".output/**"]
     },
     "@lifesolver/backend#build": {
+      "dependsOn": ["@lifesolver/frontend#build", "^build"],
       "cache": true,
       "outputs": []
     },

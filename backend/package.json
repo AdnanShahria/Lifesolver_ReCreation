@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev src/index.ts --port 8788",
-    "build": "tsc --noEmit",
+    "build": "pnpm --filter @lifesolver/frontend build && tsc --noEmit",
     "deploy": "wrangler deploy src/index.ts",
     "types": "wrangler types --env-interface CloudflareEnv --strict-vars=false",
     "check": "tsc --noEmit",
