@@ -44,7 +44,7 @@
     "GMAIL_FROM_NAME": "LifeSolver",
     "VECTOR_PROVIDER": "vectorize",
     "PAYMENT_PROVIDER": "stripe",
-    "FRONTEND_URL": "https://lifesolver-recreation.workers.dev"
+    "FRONTEND_URL": "https://lifesolver.orbitsaas.cloud"
   },
 
   // Cloudflare D1 Relational SQLite Database

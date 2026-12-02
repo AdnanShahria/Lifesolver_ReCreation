@@ -43,7 +43,7 @@ const apiCors = cors({
     if (allowedOrigins.includes(origin) || origin.startsWith('chrome-extension://')) {
       return origin;
     }
-    return c.env.FRONTEND_URL || 'https://lifesolver-recreation.workers.dev';
+    return c.env.FRONTEND_URL || 'https://lifesolver.orbitsaas.cloud';
   },
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization'],
