@@ -3,22 +3,19 @@ import {
   X,
   Plus,
   Calendar,
-  Clock,
   Flag,
   Folder,
   Tag,
-  Repeat,
   Wallet,
   CheckSquare,
   Sparkles,
   AlignLeft,
   Trash2,
-  CornerDownLeft,
   ArrowRight,
   BellRing,
   Sun
 } from 'lucide-react';
-import type { PriorityLevel, RecurrencePattern, TaskStatus, TaskList } from '../types';
+import type { PriorityLevel, RecurrencePattern, TaskStatus } from '../types';
 import { useTaskLists, useCreateTask, getIsoDate } from '../hooks/usePlanner';
 
 interface CreateTaskModalProps {
@@ -27,6 +24,7 @@ interface CreateTaskModalProps {
   defaultListId?: string | null;
   defaultDueDate?: string | null;
   defaultPriority?: PriorityLevel;
+  defaultStatus?: TaskStatus;
   onTaskCreated?: (taskId: string) => void;
 }
 
@@ -48,6 +46,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   defaultListId,
   defaultDueDate,
   defaultPriority = 'medium',
+  defaultStatus = 'todo',
   onTaskCreated
 }) => {
   const { data: lists = [] } = useTaskLists();
@@ -62,7 +61,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   const [dueDate, setDueDate] = useState<string>(defaultDueDate || '');
   const [dueTime, setDueTime] = useState<string>('');
   const [listId, setListId] = useState<string>(defaultListId || '');
-  const [status, setStatus] = useState<TaskStatus>('todo');
+  const [status, setStatus] = useState<TaskStatus>(defaultStatus);
   const [recurrence, setRecurrence] = useState<RecurrencePattern>('none');
   const [repeatFrom, setRepeatFrom] = useState<'due_date' | 'completion_date'>('due_date');
   const [isAllDay, setIsAllDay] = useState(false);
@@ -79,7 +78,6 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   // UI accordion toggles
   const [showNotes, setShowNotes] = useState(false);
   const [showFinance, setShowFinance] = useState(false);
-  const [showSubtasks, setShowSubtasks] = useState(true);
 
   // Sync defaults when modal opens
   useEffect(() => {
@@ -93,7 +91,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       setAnnoyingAlert(false);
       setRepeatFrom('due_date');
       setListId(defaultListId || '');
-      setStatus('todo');
+      setStatus(defaultStatus);
       setRecurrence('none');
       setTags([]);
       setTagInput('');
@@ -108,7 +106,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         titleInputRef.current?.focus();
       }, 50);
     }
-  }, [isOpen, defaultListId, defaultDueDate, defaultPriority]);
+  }, [isOpen, defaultListId, defaultDueDate, defaultPriority, defaultStatus]);
 
   // Keyboard shortcut listener (Cmd/Ctrl + Enter to submit, Esc to close)
   useEffect(() => {
@@ -274,7 +272,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   const nextWeekStr = getIsoDate(7);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 overflow-y-auto sm:p-6">
       {/* ── Apple Frosted Backdrop ── */}
       <div
         onClick={onClose}
@@ -283,17 +281,17 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
       {/* ── Apple Sheet Modal Card (Apple Modal Glass) ── */}
       <div
-        className="relative w-full max-w-2xl apple-modal-glass rounded-3xl flex flex-col max-h-[90vh] overflow-hidden transition-all animate-in zoom-in-95 duration-200 z-10 font-sans"
+        className="relative w-full max-w-2xl apple-modal-glass rounded-3xl flex flex-col max-h-[90dvh] overflow-hidden transition-all animate-in zoom-in-95 duration-200 z-10 font-sans"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-black/[0.06] dark:border-white/[0.08] bg-white/40 dark:bg-white/[0.03] shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-black/6 bg-white/40 shrink-0 dark:border-white/8 dark:bg-white/3">
           <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600">
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+            <div className="rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600 size-8">
+              <Plus className="stroke-[2.5] size-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#1d1d1f] dark:text-zinc-100 tracking-tight">Create New Task</h2>
+              <h2 className="text-sm font-bold text-[#1d1d1f] tracking-tight dark:text-zinc-100">Create New Task</h2>
               <p className="text-[11px] text-[#8d8d93]">Apple HIG fast-capture &amp; smart scheduling</p>
             </div>
           </div>
@@ -304,7 +302,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               <select
                 value={listId}
                 onChange={(e) => setListId(e.target.value)}
-                className="appearance-none pl-7 pr-7 py-1.5 rounded-xl bg-white/70 dark:bg-zinc-800 border border-black/[0.06] dark:border-white/[0.08] text-xs font-semibold text-[#1d1d1f] dark:text-zinc-100 hover:bg-white transition-colors focus:outline-none cursor-pointer shadow-xs"
+                className="appearance-none pl-7 pr-7 py-1.5 rounded-xl bg-white/70 border border-black/6 text-xs font-semibold text-[#1d1d1f] transition-colors cursor-pointer shadow-xs dark:bg-zinc-800 dark:border-white/8 dark:text-zinc-100 hover:bg-white focus:outline-none"
               >
                 <option value="">Inbox (Default)</option>
                 {lists.map((l) => (
@@ -313,16 +311,16 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                   </option>
                 ))}
               </select>
-              <Folder className="w-3.5 h-3.5 text-violet-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Folder className="text-violet-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none size-3.5" />
             </div>
 
             {/* Close Button */}
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full text-[#8d8d93] hover:text-[#1d1d1f] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+              className="p-1.5 rounded-full text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
             >
-              <X className="w-4 h-4" />
+              <X className="size-4" />
             </button>
           </div>
         </div>
@@ -337,13 +335,13 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="What needs to be accomplished? Try 'Review contract tomorrow !urgent #legal'"
-              className="w-full text-base sm:text-lg font-semibold text-[#1d1d1f] placeholder:text-[#8d8d93] bg-transparent border-0 border-b border-black/[0.08] pb-2.5 focus:outline-none focus:border-violet-500 transition-colors"
+              className="w-full text-base font-semibold text-[#1d1d1f] bg-transparent border-0 border-b border-black/8 pb-2.5 transition-colors sm:text-lg placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
             />
 
             {/* Live NLP Indicator Badge */}
             {nlpPreview && (
               <div className="flex items-center space-x-2 pt-1 text-[11px] text-violet-700 bg-violet-50/80 px-3 py-1.5 rounded-xl border border-violet-200/70 animate-in fade-in">
-                <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                <Sparkles className="text-violet-600 shrink-0 size-3.5" />
                 <span className="font-medium">Detected:</span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {nlpPreview.priority && (
@@ -369,10 +367,10 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           {/* ── Segmented Control: Priority ── */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73] flex items-center space-x-1.5">
-              <Flag className="w-3.5 h-3.5 text-violet-600" />
+              <Flag className="text-violet-600 size-3.5" />
               <span>Priority Level</span>
             </label>
-            <div className="grid grid-cols-5 gap-1.5 p-1 bg-[#f5f5f7] rounded-2xl border border-black/[0.06]">
+            <div className="grid grid-cols-5 gap-1.5 p-1 bg-[#f5f5f7] rounded-2xl border border-black/6">
               {(
                 [
                   { id: 'none', label: 'None', color: 'text-gray-600 bg-white shadow-sm border border-gray-200' },
@@ -389,11 +387,11 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     type="button"
                     onClick={() => setPriority(p.id)}
                     className={`py-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-center space-x-1.5 ${
-                      isSelected ? p.color : 'text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-black/[0.02]'
+                      isSelected ? p.color : 'text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-black/2'
                     }`}
                   >
                     <span
-                      className={`w-2 h-2 rounded-full ${
+                      className={`rounded-full size-2 ${
                         p.id === 'urgent'
                           ? 'bg-red-500'
                           : p.id === 'high'
@@ -416,7 +414,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73] flex items-center space-x-1.5">
-                <Calendar className="w-3.5 h-3.5 text-violet-600" />
+                <Calendar className="text-violet-600 size-3.5" />
                 <span>Scheduling &amp; Due Date</span>
               </label>
 
@@ -429,7 +427,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     onChange={(e) => setIsAllDay(e.target.checked)}
                     className="rounded text-amber-500 focus:ring-amber-400"
                   />
-                  <Sun className="w-3 h-3 text-amber-500" />
+                  <Sun className="text-amber-500 size-3" />
                   <span>All-day</span>
                 </label>
 
@@ -440,7 +438,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     onChange={(e) => setAnnoyingAlert(e.target.checked)}
                     className="rounded text-red-600 focus:ring-red-400"
                   />
-                  <BellRing className="w-3 h-3 text-red-500" />
+                  <BellRing className="text-red-500 size-3" />
                   <span>Annoying Alert</span>
                 </label>
               </div>
@@ -454,7 +452,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                   dueDate === todayStr
                     ? 'bg-violet-600 text-white shadow-sm'
-                    : 'bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] border border-black/[0.04]'
+                    : 'bg-[#f5f5f7] text-[#6e6e73] border border-black/4 hover:text-[#1d1d1f]'
                 }`}
               >
                 Today
@@ -465,7 +463,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                   dueDate === tomorrowStr
                     ? 'bg-violet-600 text-white shadow-sm'
-                    : 'bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] border border-black/[0.04]'
+                    : 'bg-[#f5f5f7] text-[#6e6e73] border border-black/4 hover:text-[#1d1d1f]'
                 }`}
               >
                 Tomorrow
@@ -476,7 +474,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                   dueDate === in3DaysStr
                     ? 'bg-violet-600 text-white shadow-sm'
-                    : 'bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] border border-black/[0.04]'
+                    : 'bg-[#f5f5f7] text-[#6e6e73] border border-black/4 hover:text-[#1d1d1f]'
                 }`}
               >
                 In 3 Days
@@ -487,7 +485,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                   dueDate === nextWeekStr
                     ? 'bg-violet-600 text-white shadow-sm'
-                    : 'bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] border border-black/[0.04]'
+                    : 'bg-[#f5f5f7] text-[#6e6e73] border border-black/4 hover:text-[#1d1d1f]'
                 }`}
               >
                 Next Week
@@ -496,7 +494,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setDueDate('')}
-                  className="px-2 py-1 text-xs text-[#8d8d93] hover:text-red-500 transition-colors"
+                  className="px-2 py-1 text-xs text-[#8d8d93] transition-colors hover:text-red-500"
                 >
                   Clear
                 </button>
@@ -504,13 +502,13 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             </div>
 
             {/* Custom Date & Time Inputs */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
               <div className="relative">
                 <input
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 focus:bg-white transition-all cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs font-medium text-[#1d1d1f] transition-all cursor-pointer focus:outline-none focus:border-violet-500 focus:bg-white"
                 />
               </div>
 
@@ -521,24 +519,24 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     value={dueTime}
                     onChange={(e) => setDueTime(e.target.value)}
                     placeholder="Set time"
-                    className="w-full px-3 py-2 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 focus:bg-white transition-all cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs font-medium text-[#1d1d1f] transition-all cursor-pointer focus:outline-none focus:border-violet-500 focus:bg-white"
                   />
                 </div>
               ) : (
                 <div className="flex items-center px-3 py-2 rounded-xl bg-amber-50/60 border border-amber-200/60 text-xs text-amber-700">
-                  <Sun className="w-3.5 h-3.5 mr-1.5 text-amber-500" />
+                  <Sun className="mr-1.5 text-amber-500 size-3.5" />
                   <span>All-day task (no specific time)</span>
                 </div>
               )}
             </div>
 
             {/* Recurrence & Repeat From */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
               <div className="relative">
                 <select
                   value={recurrence}
                   onChange={(e) => setRecurrence(e.target.value as RecurrencePattern)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 focus:bg-white transition-all cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs font-medium text-[#1d1d1f] transition-all cursor-pointer focus:outline-none focus:border-violet-500 focus:bg-white"
                 >
                   <option value="none">No Repeat</option>
                   <option value="daily">Daily</option>
@@ -555,7 +553,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                   <select
                     value={repeatFrom}
                     onChange={(e) => setRepeatFrom(e.target.value as 'due_date' | 'completion_date')}
-                    className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-xs font-medium text-violet-800 focus:outline-none focus:border-violet-500 transition-all cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-xs font-medium text-violet-800 transition-all cursor-pointer focus:outline-none focus:border-violet-500"
                   >
                     <option value="due_date">Repeat from: Due Date</option>
                     <option value="completion_date">Repeat from: Completion Date</option>
@@ -566,10 +564,10 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           </div>
 
           {/* ── Subtasks / Checklist Builder ── */}
-          <div className="p-4 rounded-2xl bg-[#fbfbfd] border border-black/[0.06] space-y-3">
+          <div className="p-4 rounded-2xl bg-[#fbfbfd] border border-black/6 space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73] flex items-center space-x-1.5">
-                <CheckSquare className="w-3.5 h-3.5 text-violet-600" />
+                <CheckSquare className="text-violet-600 size-3.5" />
                 <span>Checklist &amp; Subtasks ({subtasks.length})</span>
               </label>
               <span className="text-[10px] text-[#8d8d93]">Press Enter to add multiple</span>
@@ -581,18 +579,18 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 {subtasks.map((st, index) => (
                   <div
                     key={index}
-                    className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-white border border-black/[0.06] text-xs text-[#1d1d1f] shadow-sm animate-in fade-in"
+                    className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-white border border-black/6 text-xs text-[#1d1d1f] shadow-sm animate-in fade-in"
                   >
                     <div className="flex items-center space-x-2 min-w-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
+                      <span className="rounded-full bg-violet-500 size-1.5" />
                       <span className="truncate">{st}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleRemoveSubtask(index)}
-                      className="text-[#8d8d93] hover:text-red-500 p-1 transition-colors"
+                      className="text-[#8d8d93] p-1 transition-colors hover:text-red-500"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="size-3" />
                     </button>
                   </div>
                 ))}
@@ -606,12 +604,12 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 value={newSubtaskInput}
                 onChange={(e) => setNewSubtaskInput(e.target.value)}
                 placeholder="Add checklist item..."
-                className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-black/[0.08] text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
+                className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-black/8 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
               />
               <button
                 type="submit"
                 disabled={!newSubtaskInput.trim()}
-                className="px-3 py-1.5 rounded-xl bg-[#f5f5f7] hover:bg-violet-600 hover:text-white disabled:opacity-40 text-xs font-semibold text-[#1d1d1f] border border-black/[0.06] transition-colors"
+                className="px-3 py-1.5 rounded-xl bg-[#f5f5f7] text-xs font-semibold text-[#1d1d1f] border border-black/6 transition-colors hover:bg-violet-600 hover:text-text-white disabled:opacity-40"
               >
                 Add
               </button>
@@ -621,11 +619,11 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           {/* ── Tags Input ── */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73] flex items-center space-x-1.5">
-              <Tag className="w-3.5 h-3.5 text-cyan-600" />
+              <Tag className="text-cyan-600 size-3.5" />
               <span>Tags</span>
             </label>
 
-            <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-2xl bg-[#f5f5f7] border border-black/[0.06]">
+            <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-2xl bg-[#f5f5f7] border border-black/6">
               {tags.map((t) => (
                 <span
                   key={t}
@@ -637,7 +635,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     onClick={() => handleRemoveTag(t)}
                     className="hover:text-red-600 ml-1"
                   >
-                    <X className="w-2.5 h-2.5" />
+                    <X className="size-2.5" />
                   </button>
                 </span>
               ))}
@@ -648,7 +646,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 onChange={(e) => setTagInput(e.target.value)}
                 onKeyDown={handleAddTag}
                 placeholder={tags.length === 0 ? "Type tag name and press Enter..." : "Add tag..."}
-                className="flex-1 min-w-[120px] bg-transparent text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none px-1"
+                className="flex-1 min-w-30 bg-transparent text-xs text-[#1d1d1f] px-1 placeholder:text-[#8d8d93] focus:outline-none"
               />
             </div>
           </div>
@@ -660,7 +658,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               onClick={() => setShowNotes(!showNotes)}
               className="flex items-center space-x-2 text-xs font-semibold text-violet-600 hover:text-violet-700"
             >
-              <AlignLeft className="w-3.5 h-3.5" />
+              <AlignLeft className="size-3.5" />
               <span>{showNotes ? 'Hide Description & Notes' : '+ Add Description / Markdown Notes'}</span>
             </button>
 
@@ -670,7 +668,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Write additional details, instructions or markdown..."
-                className="w-full p-3 rounded-2xl bg-[#f5f5f7] border border-black/[0.06] text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white resize-y font-mono animate-in fade-in"
+                className="w-full p-3 rounded-2xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] resize-y font-mono animate-in fade-in placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white"
               />
             )}
           </div>
@@ -682,7 +680,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               onClick={() => setShowFinance(!showFinance)}
               className="flex items-center space-x-2 text-xs font-semibold text-emerald-600 hover:text-emerald-700"
             >
-              <Wallet className="w-3.5 h-3.5" />
+              <Wallet className="size-3.5" />
               <span>{showFinance ? 'Hide Finance OS Link' : '+ Link with Finance OS (Expected Cost & Budget)'}</span>
             </button>
 
@@ -726,21 +724,21 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         </div>
 
         {/* ── Bottom Action Footer ── */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-black/[0.06] dark:border-white/[0.08] bg-white/40 dark:bg-white/[0.02] shrink-0">
-          <div className="hidden sm:flex items-center space-x-2 text-[11px] text-[#8d8d93]">
+        <div className="flex items-center justify-between px-6 py-4 border-t border-black/6 bg-white/40 shrink-0 dark:border-white/8 dark:bg-white/2">
+          <div className="hidden items-center space-x-2 text-[11px] text-[#8d8d93] sm:flex">
             <span className="flex items-center space-x-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-zinc-800 border border-black/[0.08] dark:border-white/[0.08] text-[10px] font-mono shadow-sm">
+              <kbd className="px-1.5 py-0.5 rounded bg-white border border-black/8 text-[10px] font-mono shadow-sm dark:bg-zinc-800 dark:border-white/8">
                 ⌘/Ctrl + ↵
               </kbd>
               <span>to save</span>
             </span>
           </div>
 
-          <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
+          <div className="flex items-center space-x-2 w-full justify-end sm:w-auto">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#6e6e73] hover:text-[#1d1d1f] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#6e6e73] transition-colors hover:text-[#1d1d1f] hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
             >
               Cancel
             </button>
@@ -749,10 +747,10 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               type="button"
               disabled={!title.trim() || createTaskMutation.isPending}
               onClick={handleSubmit}
-              className="px-5 py-2.5 rounded-full bg-[#4772FA] hover:bg-blue-600 disabled:opacity-40 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(71,114,250,0.35)] active:scale-95 transition-all flex items-center space-x-1.5"
+              className="px-5 py-2.5 rounded-full bg-[#4772FA] text-xs font-semibold text-text-white shadow-[0_4px_14px_rgba(71,114,250,0.35)] transition-all flex items-center space-x-1.5 hover:bg-blue-600 disabled:opacity-40 active:scale-95"
             >
               <span>{createTaskMutation.isPending ? 'Creating...' : 'Create Task'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="size-3.5" />
             </button>
           </div>
         </div>

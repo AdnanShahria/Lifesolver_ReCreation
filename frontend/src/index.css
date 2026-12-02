@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./styles/boardui.css";
+@import "./components/libraries/transitions/transitions.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

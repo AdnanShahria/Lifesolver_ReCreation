@@ -20,7 +20,9 @@ import {
   Pause,
   RotateCcw,
   Ban,
-  CheckCircle2
+  CheckCircle2,
+  CheckSquare,
+  Command
 } from 'lucide-react';
 import { Sidebar } from '../_core/Sidebar';
 import { PlannerSidebar } from './components/PlannerSidebar';
@@ -30,12 +32,26 @@ import { TaskKanbanView } from './components/TaskKanbanView';
 import { EisenhowerMatrixView } from './components/EisenhowerMatrixView';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { CreateTaskModal } from './components/CreateTaskModal';
+import { PlannerInsightsBar, type QuickFocusFilter } from './components/PlannerInsightsBar';
+import { PlannerCommandPalette } from './components/PlannerCommandPalette';
+
+import {
+  SegmentedControl,
+  SegmentedControlItem
+} from '@/components/base/segmented-control/segmented-control';
+import { Kbd } from '@/components/base/kbd/kbd';
+import { toast } from '@/components/base/toast/toast';
+import { BenchoBatchDock } from '@/components/libraries/bencho/BenchoBatchDock';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
+import { FlipCounter, MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
 
 import type { SmartView, ViewMode, Task, PriorityLevel, TaskStatus } from './types';
-import { useTasks, useTaskLists } from './hooks/usePlanner';
+import { useTasks, useTaskLists, useBatchTasks, getIsoDate } from './hooks/usePlanner';
+import { cx } from '@/utils/cx';
+
+const FOCUS_DURATION_SECONDS = 25 * 60;
 
 export const PlannerPage: React.FC = () => {
-  // Global theme synchronization (Light mode primary)
   const { theme, isDark, toggleTheme } = useTheme();
 
   // View state
@@ -44,12 +60,19 @@ export const PlannerPage: React.FC = () => {
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [quickFilter, setQuickFilter] = useState<QuickFocusFilter>('all');
 
-  // Search query
+  // Search & Command Palette
   const [searchQuery, setSearchQuery] = useState('');
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
 
   // Selected Task for Detail Drawer
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+
+  // Multi-Select Batch Mode
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
 
   // Mobile sidebar toggle
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -59,15 +82,16 @@ export const PlannerPage: React.FC = () => {
   const [createModalDefaultPriority, setCreateModalDefaultPriority] = useState<PriorityLevel>('medium');
   const [createModalDefaultStatus, setCreateModalDefaultStatus] = useState<TaskStatus>('todo');
 
-  // Focus modal notification simulation
+  // Focus modal state
   const [focusActiveTask, setFocusActiveTask] = useState<Task | null>(null);
-  const [focusSecondsRemaining, setFocusSecondsRemaining] = useState(25 * 60);
+  const [focusSecondsRemaining, setFocusSecondsRemaining] = useState(FOCUS_DURATION_SECONDS);
   const [isFocusRunning, setIsFocusRunning] = useState(true);
+
+  const batchMutation = useBatchTasks();
 
   // Keyboard shortcut: Press 'N' to open Create Task Modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input, textarea, or contentEditable
       const target = e.target as HTMLElement;
       if (
         target &&
@@ -78,15 +102,20 @@ export const PlannerPage: React.FC = () => {
         return;
       }
 
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         setIsCreateModalOpen(true);
+      } else if (e.key === 'Escape' && selectedBatchIds.length > 0) {
+        setSelectedBatchIds([]);
+        setIsMultiSelectMode(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [selectedBatchIds.length]);
 
   // Pomodoro countdown timer
   useEffect(() => {
@@ -102,7 +131,7 @@ export const PlannerPage: React.FC = () => {
   }, [focusActiveTask, isFocusRunning, focusSecondsRemaining]);
 
   // Fetch tasks with active filters
-  const { data: tasks = [], isLoading } = useTasks({
+  const { data: tasks = [] } = useTasks({
     smartView:
       !activeListId && !activeTag && !selectedDate && activeSmartView
         ? activeSmartView
@@ -114,19 +143,36 @@ export const PlannerPage: React.FC = () => {
 
   const { data: lists = [] } = useTaskLists();
 
-  // If a specific date is selected from MiniCalendar, filter tasks for that date
-  const filteredTasks = useMemo(() => {
+  const dateFilteredTasks = useMemo(() => {
     if (selectedDate) {
       return tasks.filter((t) => t.dueDate === selectedDate);
     }
     return tasks;
   }, [tasks, selectedDate]);
 
+  // Apply quick KPI filter (from PlannerInsightsBar)
+  const filteredTasks = useMemo(() => {
+    const todayStr = getIsoDate(0);
+    if (quickFilter === 'overdue') {
+      return dateFilteredTasks.filter(
+        (t) => !t.completed && !t.wontDo && t.status !== 'wont_do' && t.dueDate && t.dueDate < todayStr
+      );
+    }
+    if (quickFilter === 'high_priority') {
+      return dateFilteredTasks.filter(
+        (t) => !t.completed && !t.wontDo && t.status !== 'wont_do' && (t.priority === 'urgent' || t.priority === 'high')
+      );
+    }
+    if (quickFilter === 'pinned') {
+      return dateFilteredTasks.filter((t) => t.isPinned);
+    }
+    return dateFilteredTasks;
+  }, [dateFilteredTasks, quickFilter]);
+
   const selectedTask = useMemo(() => {
     return tasks.find((t) => t.id === selectedTaskId) || null;
   }, [tasks, selectedTaskId]);
 
-  // Derive page title & icon
   const pageHeader = useMemo(() => {
     if (selectedDate) {
       return {
@@ -185,14 +231,49 @@ export const PlannerPage: React.FC = () => {
 
   const handleStartFocusSession = (task: Task) => {
     setFocusActiveTask(task);
-    setFocusSecondsRemaining(25 * 60);
+    setFocusSecondsRemaining(FOCUS_DURATION_SECONDS);
     setIsFocusRunning(true);
   };
 
+  const handleToggleBatchSelect = (taskId: string) => {
+    setSelectedBatchIds((prev) =>
+      prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId]
+    );
+  };
+
+  const runBatchAction = (
+    action: 'complete' | 'uncomplete' | 'delete' | 'reschedule' | 'set_priority' | 'move_list',
+    label: string,
+    data?: { dueDate?: string; listId?: string; priority?: string }
+  ) => {
+    if (selectedBatchIds.length === 0) return;
+    const count = selectedBatchIds.length;
+    batchMutation.mutate(
+      { taskIds: selectedBatchIds, action, data },
+      {
+        onSuccess: () => {
+          toast.success(`${label} (${count} tasks)`);
+          setSelectedBatchIds([]);
+          setIsMultiSelectMode(false);
+        },
+        onError: () => {
+          toast.error('Batch update failed');
+        }
+      }
+    );
+  };
+
+  const focusProgress = 1 - focusSecondsRemaining / FOCUS_DURATION_SECONDS;
+  const ringRadius = 78;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+
   return (
-    <div className={`flex h-screen w-screen overflow-hidden font-sans transition-colors duration-200 selection:bg-violet-500/20 selection:text-violet-900 ${
-      isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#f5f5f7] text-zinc-900'
-    }`}>
+    <div
+      className={cx(
+        'flex h-screen w-screen overflow-hidden font-sans transition-colors duration-200 selection:bg-violet-500/20 selection:text-violet-900',
+        isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#f5f5f7] text-zinc-900'
+      )}
+    >
       {/* ── Column 1: Global LifeSolver App Rail ── */}
       <Sidebar currentVertical="planner" theme={theme} onToggleTheme={toggleTheme} />
 
@@ -201,6 +282,7 @@ export const PlannerPage: React.FC = () => {
         activeSmartView={activeSmartView}
         onSelectSmartView={(v) => {
           setActiveSmartView(v);
+          setQuickFilter('all');
           if (v === 'matrix') {
             setViewMode('matrix');
           } else if (viewMode === 'matrix') {
@@ -208,11 +290,20 @@ export const PlannerPage: React.FC = () => {
           }
         }}
         activeListId={activeListId}
-        onSelectListId={setActiveListId}
+        onSelectListId={(id) => {
+          setActiveListId(id);
+          setQuickFilter('all');
+        }}
         activeTag={activeTag}
-        onSelectTag={setActiveTag}
+        onSelectTag={(tg) => {
+          setActiveTag(tg);
+          setQuickFilter('all');
+        }}
         selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
+        onSelectDate={(dt) => {
+          setSelectedDate(dt);
+          setQuickFilter('all');
+        }}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         onOpenCreateTask={() => {
@@ -222,143 +313,245 @@ export const PlannerPage: React.FC = () => {
       />
 
       {/* ── Column 3: Center Workspace ── */}
-      <main className={`relative flex-1 flex flex-col min-w-0 overflow-hidden transition-colors duration-200 ${
-        isDark ? 'bg-[#090a0f]' : 'bg-[#fbfbfd]'
-      }`}>
-        {/* Apple Atmospheric Mesh Glows (Provides backdrop light for authentic glass refraction) */}
+      <main
+        className={cx(
+          'relative flex-1 flex flex-col min-w-0 overflow-hidden transition-colors duration-200',
+          isDark ? 'bg-[#090a0f]' : 'bg-[#fbfbfd]'
+        )}
+      >
+        {/* Atmospheric Mesh Glows */}
         <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-          <div className="absolute -top-32 left-1/4 w-96 h-96 rounded-full bg-violet-400/10 dark:bg-violet-600/15 blur-[120px]" />
-          <div className="absolute top-1/3 -right-20 w-96 h-96 rounded-full bg-blue-400/10 dark:bg-blue-600/10 blur-[130px]" />
-          <div className="absolute -bottom-20 left-1/3 w-[500px] h-[500px] rounded-full bg-indigo-300/10 dark:bg-indigo-500/10 blur-[140px]" />
+          <div className="absolute -top-32 left-1/4 rounded-full bg-violet-400/10 blur-3xl size-96 dark:bg-violet-600/15" />
+          <div className="absolute top-1/3 -right-20 rounded-full bg-blue-400/10 blur-3xl size-96 dark:bg-blue-600/10" />
+          <div className="absolute -bottom-20 left-1/3 size-125 rounded-full bg-indigo-300/10 blur-3xl dark:bg-indigo-500/10" />
         </div>
 
-        {/* Workspace Top Header Bar */}
-        <header className={`h-16 px-6 flex items-center justify-between shrink-0 z-10 transition-colors apple-navbar-material ${
-          isDark ? 'text-white' : 'text-zinc-900'
-        }`}>
-          {/* Left Title & Mobile Menu */}
-          <div className="flex items-center space-x-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsMobileSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+        {/* Workspace Top Header Bar (Adapts across Mobile / Tablet / Laptop) */}
+        <header className="px-3 py-2.5 flex flex-col gap-2 shrink-0 z-10 transition-colors apple-navbar-material sm:px-5 lg:px-6">
+          <div className="flex items-center justify-between gap-2 min-h-11">
+            {/* Left Title & Mobile/Tablet Drawer Menu */}
+            <div className="flex items-center space-x-2.5 min-w-0 sm:space-x-3">
+              <button
+                type="button"
+                aria-label="Open planner lists"
+                onClick={() => setIsMobileSidebarOpen(true)}
+                className="lg:hidden p-2 rounded-xl text-text-secondary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
+              >
+                <Menu className="size-5" />
+              </button>
 
-            <div className="flex items-center space-x-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/60 dark:border-blue-900/40 flex items-center justify-center text-[#4772FA] shrink-0 shadow-2xs">
-                <HeaderIcon className="w-4 h-4" />
-              </div>
+              <div className="flex items-center space-x-2 min-w-0 sm:space-x-2.5">
+                <div className="rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-accent-600 shrink-0 shadow-2xs size-8 sm:size-9 dark:text-accent-400">
+                  <HeaderIcon className="size-4" />
+                </div>
 
-              <div className="min-w-0">
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-base font-bold text-zinc-900 dark:text-white truncate tracking-tight">
-                    {pageHeader.title}
-                  </h1>
-                  <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#f5f5f7] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-black/[0.06] dark:border-white/[0.08]">
-                    {activeCount} active · {completedCount} done
-                  </span>
+                <div className="min-w-0">
+                  <div className="flex items-center space-x-2">
+                    <h1 className="text-sm font-bold text-text-primary truncate tracking-tight sm:text-base">
+                      {pageHeader.title}
+                    </h1>
+                    <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-background-secondary-default text-text-secondary border border-separator-border tabular-nums shrink-0 sm:text-[11px]">
+                      {activeCount} · {completedCount}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* Right Controls: Search + ⌘K + Select + SegmentedControl (Tablet/Laptop) + Magnetic CTA */}
+            <div className="flex items-center space-x-1.5 shrink-0 sm:space-x-2">
+              {/* Mobile/Tablet Search Toggle */}
+              <button
+                type="button"
+                aria-label="Search tasks"
+                onClick={() => setIsMobileSearchOpen((prev) => !prev)}
+                className={cx(
+                  'lg:hidden p-2 rounded-xl border transition-colors',
+                  isMobileSearchOpen || searchQuery
+                    ? 'border-accent-500 bg-accent-500/10 text-accent-600 dark:text-accent-400'
+                    : 'border-border-button-default bg-background-primary-default/80 text-text-secondary'
+                )}
+              >
+                <Search className="size-4" />
+              </button>
+
+              {/* Laptop Search Input */}
+              <div className="relative hidden w-48 lg:block xl:w-56">
+                <Search className="text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2 size-4" />
+                <input
+                  type="text"
+                  placeholder="Search tasks..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-7 py-1.5 rounded-xl border border-border-button-default bg-background-primary-default/80 text-xs text-text-primary transition-all font-medium placeholder:text-text-placeholder focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/15"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary"
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+
+              {/* ⌘K Command Palette Trigger */}
+              <button
+                type="button"
+                title="Open Command Palette (Ctrl+K)"
+                onClick={() => setIsCommandOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border-button-default bg-background-primary-default/80 p-2 text-xs font-medium text-text-secondary transition-colors sm:px-2.5 sm:py-1.5 hover:border-border-button-hover hover:text-text-primary"
+              >
+                <Command className="size-3.5 text-accent-500" />
+                <span className="hidden xl:inline">Commands</span>
+                <Kbd className="hidden sm:inline-flex">⌘K</Kbd>
+              </button>
+
+              {/* Multi-select toggle (Tablet/Laptop inline) */}
+              {viewMode === 'list' && (
+                <button
+                  type="button"
+                  title="Toggle multi-select batch actions"
+                  onClick={() => {
+                    setIsMultiSelectMode((prev) => !prev);
+                    if (isMultiSelectMode) setSelectedBatchIds([]);
+                  }}
+                  className={cx(
+                    'hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-all md:inline-flex',
+                    isMultiSelectMode
+                      ? 'border-accent-500 bg-accent-500/12 text-accent-600 dark:text-accent-300'
+                      : 'border-border-button-default bg-background-primary-default/80 text-text-secondary hover:text-text-primary'
+                  )}
+                >
+                  <CheckSquare className="size-3.5" />
+                  <span className="hidden xl:inline">Select</span>
+                </button>
+              )}
+
+              {/* View Mode Switcher (Inline on Tablet/Laptop md+) */}
+              <div className="hidden md:block">
+                <SegmentedControl
+                  aria-label="Planner view mode"
+                  selectedKeys={[viewMode]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as ViewMode | undefined;
+                    if (next) setViewMode(next);
+                  }}
+                  className="border border-separator-border"
+                >
+                  <SegmentedControlItem id="list">
+                    <List className="size-3.5" />
+                    <span>List</span>
+                  </SegmentedControlItem>
+                  <SegmentedControlItem id="kanban">
+                    <Columns3 className="size-3.5" />
+                    <span>Board</span>
+                  </SegmentedControlItem>
+                  <SegmentedControlItem id="matrix">
+                    <Grid2X2 className="size-3.5" />
+                    <span>Matrix</span>
+                  </SegmentedControlItem>
+                </SegmentedControl>
+              </div>
+
+              {/* Prominent "+ New Task" Magnetic CTA */}
+              <MagneticButton
+                type="button"
+                onClick={() => {
+                  setCreateModalDefaultPriority('medium');
+                  setIsCreateModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-full bg-button-primary text-text-white text-xs font-semibold shadow-sm flex items-center space-x-1.5 transition-shadow sm:px-4 hover:shadow-md"
+              >
+                <Plus className="stroke-[2.5] size-3.5" />
+                <span className="hidden sm:inline">New Task</span>
+              </MagneticButton>
+            </div>
           </div>
 
-          {/* Center/Right: Search + View Switcher + New Task Button */}
-          <div className="flex items-center space-x-2.5">
-            {/* Search Input */}
-            <div className="relative hidden md:block w-44 lg:w-60">
-              <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          {/* Mobile/Tablet Expandable Search Row */}
+          {isMobileSearchOpen && (
+            <div className="lg:hidden relative">
+              <Search className="text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2 size-4" />
               <input
                 type="text"
-                placeholder="Search tasks..."
+                autoFocus
+                placeholder="Search tasks by title, tag, or notes..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full pl-9 pr-7 py-1.5 rounded-xl border text-xs focus:outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10 transition-all font-medium ${
-                  isDark
-                    ? 'bg-zinc-800/80 border-white/[0.08] text-white placeholder-zinc-500'
-                    : 'bg-white/70 border-black/[0.06] text-zinc-900 placeholder-zinc-400 focus:bg-white shadow-[inset_0_1px_1px_rgba(0,0,0,0.03)]'
-                }`}
+                className="w-full pl-9 pr-8 py-2 rounded-xl border border-border-button-default bg-background-primary-default text-xs text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="size-3.5" />
                 </button>
               )}
             </div>
+          )}
 
-            {/* View Mode Switcher (Apple Segmented Tray) */}
-            <div className="apple-segmented-tray">
-              <button
-                type="button"
-                title="List View"
-                onClick={() => setViewMode('list')}
-                className={`flex items-center space-x-1.5 px-3 py-1 text-xs transition-all ${
-                  viewMode === 'list'
-                    ? 'apple-segmented-thumb'
-                    : isDark
-                    ? 'text-zinc-400 hover:text-white'
-                    : 'text-zinc-600 hover:text-zinc-950 font-medium'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">List</span>
-              </button>
-
-              <button
-                type="button"
-                title="Kanban Board View"
-                onClick={() => setViewMode('kanban')}
-                className={`flex items-center space-x-1.5 px-3 py-1 text-xs transition-all ${
-                  viewMode === 'kanban'
-                    ? 'apple-segmented-thumb'
-                    : isDark
-                    ? 'text-zinc-400 hover:text-white'
-                    : 'text-zinc-600 hover:text-zinc-950 font-medium'
-                }`}
-              >
-                <Columns3 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Board</span>
-              </button>
-
-              <button
-                type="button"
-                title="Eisenhower Matrix View"
-                onClick={() => setViewMode('matrix')}
-                className={`flex items-center space-x-1.5 px-3 py-1 text-xs transition-all ${
-                  viewMode === 'matrix'
-                    ? 'apple-segmented-thumb'
-                    : isDark
-                    ? 'text-zinc-400 hover:text-white'
-                    : 'text-zinc-600 hover:text-zinc-950 font-medium'
-                }`}
-              >
-                <Grid2X2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Matrix</span>
-              </button>
-            </div>
-
-            {/* Prominent "+ New Task" Button (TickTick Primary Blue CTA) */}
-            <button
-              type="button"
-              onClick={() => {
-                setCreateModalDefaultPriority('medium');
-                setIsCreateModalOpen(true);
+          {/* Mobile View Switcher + Select Strip (< 768px) */}
+          <div className="md:hidden flex items-center justify-between gap-2 pt-0.5">
+            <SegmentedControl
+              aria-label="Mobile planner view mode"
+              selectedKeys={[viewMode]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0] as ViewMode | undefined;
+                if (next) setViewMode(next);
               }}
-              className="px-4 py-1.5 rounded-full bg-[#4772FA] hover:bg-blue-600 text-white text-xs font-semibold shadow-[0_4px_14px_rgba(71,114,250,0.35)] active:scale-95 flex items-center space-x-1.5 transition-all"
+              className="border border-separator-border flex-1 justify-between"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span className="hidden sm:inline">New Task</span>
-            </button>
+              <SegmentedControlItem id="list" className="flex-1">
+                <List className="size-3.5" />
+                <span>List</span>
+              </SegmentedControlItem>
+              <SegmentedControlItem id="kanban" className="flex-1">
+                <Columns3 className="size-3.5" />
+                <span>Board</span>
+              </SegmentedControlItem>
+              <SegmentedControlItem id="matrix" className="flex-1">
+                <Grid2X2 className="size-3.5" />
+                <span>Matrix</span>
+              </SegmentedControlItem>
+            </SegmentedControl>
+
+            {viewMode === 'list' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMultiSelectMode((prev) => !prev);
+                  if (isMultiSelectMode) setSelectedBatchIds([]);
+                }}
+                className={cx(
+                  'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium shrink-0',
+                  isMultiSelectMode
+                    ? 'border-accent-500 bg-accent-500/12 text-accent-600 dark:text-accent-300'
+                    : 'border-border-button-default bg-background-primary-default/80 text-text-secondary'
+                )}
+              >
+                <CheckSquare className="size-3.5" />
+                <span>Select</span>
+              </button>
+            )}
           </div>
         </header>
 
-        {/* Scrollable Workspace Body */}
-        <div className="relative z-1 flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-6 custom-scrollbar">
+        {/* Scrollable Workspace Body (Extra bottom clearance for Mobile Bottom Dock) */}
+        <div className="relative z-1 flex-1 overflow-y-auto px-3 py-4 pb-24 space-y-5 custom-scrollbar sm:px-6 sm:py-6 sm:space-y-6 lg:px-8 md:pb-16">
+          {/* ── Interactive KPI Bento & Momentum Strip ── */}
+          <div className="max-w-5xl mx-auto">
+            <PlannerInsightsBar
+              tasks={dateFilteredTasks}
+              activeQuickFilter={quickFilter}
+              onChangeQuickFilter={setQuickFilter}
+              onJumpToMatrix={() => setViewMode('matrix')}
+            />
+          </div>
+
           {/* ── Quick Add Input (NLP Powered) ── */}
           <div className="max-w-4xl mx-auto">
             <QuickAddTaskInput
@@ -366,13 +559,36 @@ export const PlannerPage: React.FC = () => {
               defaultDueDate={
                 selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
               }
-              onTaskCreated={(id) => setSelectedTaskId(id)}
+              onTaskCreated={(id) => {
+                setSelectedTaskId(id);
+                toast.success('Task added');
+              }}
               onOpenFullModal={() => setIsCreateModalOpen(true)}
             />
           </div>
 
+          {/* Active Quick Filter Banner */}
+          {quickFilter !== 'all' && (
+            <div className="max-w-5xl mx-auto flex items-center justify-between rounded-xl border border-accent-500/30 bg-accent-500/10 px-3.5 py-2 text-xs">
+              <span className="font-medium text-text-primary">
+                Filtered by:{' '}
+                <span className="font-semibold capitalize text-accent-600 dark:text-accent-400">
+                  {quickFilter.replace('_', ' ')}
+                </span>{' '}
+                ({filteredTasks.length} matching)
+              </span>
+              <button
+                type="button"
+                onClick={() => setQuickFilter('all')}
+                className="font-semibold text-accent-600 hover:underline dark:text-accent-400"
+              >
+                Reset filter
+              </button>
+            </div>
+          )}
+
           {/* ── View Rendering (List, Board, Matrix) ── */}
-          <div className="max-w-5xl mx-auto pb-12">
+          <div className="max-w-5xl mx-auto pb-20">
             {viewMode === 'list' && (
               <TaskListView
                 tasks={filteredTasks}
@@ -380,6 +596,9 @@ export const PlannerPage: React.FC = () => {
                 onSelectTask={(id) => setSelectedTaskId(id)}
                 onStartFocus={handleStartFocusSession}
                 onOpenCreateTask={() => setIsCreateModalOpen(true)}
+                isMultiSelectMode={isMultiSelectMode}
+                selectedBatchIds={selectedBatchIds}
+                onToggleBatchSelect={handleToggleBatchSelect}
               />
             )}
 
@@ -412,6 +631,54 @@ export const PlannerPage: React.FC = () => {
         </div>
       </main>
 
+      {/* ── Bencho Floating Multi-Select Batch Action Dock ── */}
+      <BenchoBatchDock
+        selectedCount={selectedBatchIds.length}
+        isPending={batchMutation.isPending}
+        onCompleteAll={() => runBatchAction('complete', 'Marked tasks completed')}
+        onRescheduleToday={() =>
+          runBatchAction('reschedule', 'Rescheduled to Today', { dueDate: getIsoDate(0) })
+        }
+        onRescheduleTomorrow={() =>
+          runBatchAction('reschedule', 'Rescheduled to Tomorrow', { dueDate: getIsoDate(1) })
+        }
+        onSetPriority={(priority) =>
+          runBatchAction('set_priority', `Updated priority to ${priority}`, { priority })
+        }
+        onDeleteSelected={() => runBatchAction('delete', 'Deleted selected tasks')}
+        onClearSelection={() => {
+          setSelectedBatchIds([]);
+          setIsMultiSelectMode(false);
+        }}
+      />
+
+      {/* ── BoardUI ⌘K Planner Command Palette ── */}
+      <PlannerCommandPalette
+        isOpen={isCommandOpen}
+        onOpenChange={setIsCommandOpen}
+        tasks={tasks}
+        lists={lists}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
+        onSelectSmartView={(view) => {
+          setActiveListId(null);
+          setActiveTag(null);
+          setSelectedDate(null);
+          setActiveSmartView(view);
+          if (view === 'matrix') setViewMode('matrix');
+        }}
+        onSelectList={(listId) => {
+          setActiveListId(listId);
+          setActiveTag(null);
+          setSelectedDate(null);
+        }}
+        onSelectViewMode={setViewMode}
+        onOpenCreateTask={() => setIsCreateModalOpen(true)}
+        onToggleMultiSelect={() => setIsMultiSelectMode((prev) => !prev)}
+        onSelectTask={(id) => setSelectedTaskId(id)}
+        onStartFocus={handleStartFocusSession}
+      />
+
       {/* ── Column 4: Task Detail Slide-in Drawer ── */}
       <TaskDetailDrawer
         task={selectedTask}
@@ -429,79 +696,109 @@ export const PlannerPage: React.FC = () => {
           selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
         }
         defaultPriority={createModalDefaultPriority}
-        onTaskCreated={(id) => setSelectedTaskId(id)}
+        defaultStatus={createModalDefaultStatus}
+        onTaskCreated={(id) => {
+          setSelectedTaskId(id);
+          toast.success('Task created');
+        }}
       />
 
-      {/* ── Apple HIG Pomodoro Focus Session Modal ── */}
+      {/* ── Aceternity + Obsidian Pomodoro Focus Session Modal ── */}
       {focusActiveTask && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white/95 backdrop-blur-2xl border border-black/[0.08] rounded-3xl p-7 shadow-[0_25px_70px_rgba(0,0,0,0.18)] space-y-6 text-center animate-in zoom-in-95 font-sans">
-            <div className="w-16 h-16 rounded-3xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600 mx-auto shadow-sm">
-              <Sparkles className="w-8 h-8" />
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <SpotlightCard
+            spotlightColor="rgba(139, 92, 246, 0.22)"
+            className="td-popover-enter w-full max-w-md bg-background-primary-default/95 backdrop-blur-2xl border border-border-button-default rounded-3xl p-7 shadow-sidebar space-y-6 text-center font-sans"
+          >
+            <div className="rounded-2xl bg-violet-500/12 border border-violet-500/25 flex items-center justify-center text-accent-500 mx-auto shadow-sm size-14">
+              <Sparkles className="size-7" />
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-xs uppercase font-mono font-bold tracking-wider text-violet-600">
+              <span className="text-xs uppercase font-mono font-bold tracking-wider text-accent-500">
                 Focus Session Mode
               </span>
-              <h2 className="text-lg font-bold text-[#1d1d1f] line-clamp-2 px-2">
+              <h2 className="text-lg font-bold text-text-primary line-clamp-2 px-2">
                 {focusActiveTask.title}
               </h2>
-              <p className="text-xs text-[#6e6e73]">
+              <p className="text-xs text-text-secondary">
                 Pomodoro interval active. Distractions silenced.
               </p>
             </div>
 
-            {/* Large Circular Timer Display */}
-            <div className="relative py-4 flex items-center justify-center">
-              <div className="w-44 h-44 rounded-full border-4 border-violet-100 flex items-center justify-center relative shadow-inner">
-                {isFocusRunning && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-400 opacity-10" />
-                )}
-                <div className="text-4xl font-mono font-bold text-[#1d1d1f] tracking-tight">
-                  {formatTimerDisplay(focusSecondsRemaining)}
+            {/* Animated SVG Circular Progress Timer Display */}
+            <div className="relative py-2 flex items-center justify-center">
+              <div className="relative size-48 flex items-center justify-center">
+                <svg className="size-full -rotate-90" viewBox="0 0 180 180" aria-hidden>
+                  <circle
+                    cx="90"
+                    cy="90"
+                    r={ringRadius}
+                    fill="none"
+                    strokeWidth="8"
+                    className="stroke-border-button-default"
+                  />
+                  <circle
+                    cx="90"
+                    cy="90"
+                    r={ringRadius}
+                    fill="none"
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringCircumference * (1 - focusProgress)}
+                    className="stroke-accent-500 transition-[stroke-dashoffset] duration-700 ease-out"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <div className="text-4xl font-mono font-bold text-text-primary tracking-tight">
+                    <FlipCounter value={formatTimerDisplay(focusSecondsRemaining)} />
+                  </div>
+                  <span className="mt-1 text-[11px] font-medium text-text-tertiary">
+                    {isFocusRunning ? 'Deep Focus' : 'Paused'}
+                  </span>
                 </div>
               </div>
             </div>
 
             {/* Timer Controls */}
             <div className="flex items-center justify-center space-x-3">
-              <button
+              <MagneticButton
                 type="button"
                 onClick={() => setIsFocusRunning(!isFocusRunning)}
-                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-md shadow-violet-600/20 flex items-center space-x-1.5 transition-all"
+                className="px-5 py-2 rounded-xl bg-button-primary text-text-white text-xs font-semibold shadow-md flex items-center space-x-1.5"
               >
                 {isFocusRunning ? (
                   <>
-                    <Pause className="w-3.5 h-3.5" />
+                    <Pause className="size-3.5" />
                     <span>Pause</span>
                   </>
                 ) : (
                   <>
-                    <Play className="w-3.5 h-3.5" />
+                    <Play className="size-3.5" />
                     <span>Resume</span>
                   </>
                 )}
-              </button>
+              </MagneticButton>
 
               <button
                 type="button"
-                onClick={() => setFocusSecondsRemaining(25 * 60)}
-                className="p-2 rounded-xl bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[#6e6e73] hover:text-[#1d1d1f] transition-colors"
+                onClick={() => setFocusSecondsRemaining(FOCUS_DURATION_SECONDS)}
+                className="p-2.5 rounded-xl bg-background-secondary-default text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
                 title="Reset to 25:00"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="size-4" />
               </button>
 
               <button
                 type="button"
                 onClick={() => setFocusActiveTask(null)}
-                className="px-4 py-2 rounded-xl bg-[#f5f5f7] hover:bg-[#e8e8ed] text-xs font-semibold text-[#1d1d1f] transition-colors"
+                className="px-4 py-2 rounded-xl bg-background-secondary-default text-xs font-semibold text-text-primary transition-colors hover:bg-background-secondary-hover"
               >
                 Close Session
               </button>
             </div>
-          </div>
+          </SpotlightCard>
         </div>
       )}
     </div>

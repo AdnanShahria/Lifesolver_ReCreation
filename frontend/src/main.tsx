@@ -6,6 +6,8 @@ import { AuthProvider } from './_core/AuthContext';
 import { ThemeProvider } from './_core/ThemeContext';
 import { AIProvider } from './_core/AIContext';
 import { LanguageProvider } from './_core/LanguageContext';
+import { DirectionProvider } from './components/foundations/direction/direction';
+import { Toaster } from './components/base/toast/toast';
 import App from './App';
 import './index.css';
 
@@ -16,7 +18,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <AuthProvider>
           <AIProvider>
             <LanguageProvider>
-              <App />
+              <DirectionProvider locale="en-US">
+                <App />
+                <Toaster position="bottom-end" limit={3} />
+              </DirectionProvider>
             </LanguageProvider>
           </AIProvider>
         </AuthProvider>

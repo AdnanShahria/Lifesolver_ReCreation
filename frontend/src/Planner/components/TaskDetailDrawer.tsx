@@ -161,13 +161,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
       {/* Drawer Container */}
       <aside
-        className="fixed top-0 bottom-0 right-0 z-50 w-full sm:w-[440px] bg-white dark:bg-[#1f2024] border-l border-gray-200 dark:border-zinc-800 shadow-[0_0_50px_rgba(0,0,0,0.12)] flex flex-col transition-transform duration-300 animate-in slide-in-from-right font-sans"
+        className="fixed top-0 bottom-0 right-0 z-50 w-full bg-white border-l border-gray-200 shadow-[0_0_50px_rgba(0,0,0,0.12)] flex flex-col transition-transform duration-300 animate-in slide-in-from-right font-sans sm:w-110 dark:bg-[#1f2024] dark:border-zinc-800"
       >
         {/* Priority Top Accent Strip */}
         <div className={`h-1 w-full ${topStripColor}`} />
 
         {/* ── Top App Bar ── */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-[#1f2024]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 bg-white dark:border-zinc-800 dark:bg-[#1f2024]">
           <div className="flex items-center space-x-2">
             {/* TickTick Circular Complete Button */}
             <button
@@ -183,10 +183,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             >
               {task.completed ? (
                 <div className="w-5 h-5 rounded-full bg-[#4772FA] text-white flex items-center justify-center shadow-2xs">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <Check className="stroke-3 size-3.5" />
                 </div>
               ) : (
-                <div className={`w-5 h-5 rounded-full border-2 ${prioRingColor}`} />
+                <div className={`rounded-full border-2 size-5 ${prioRingColor}`} />
               )}
             </button>
 
@@ -202,11 +202,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               }}
               className={`flex items-center space-x-1 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all ${
                 task.wontDo
-                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-300 shadow-2xs'
-                  : 'text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 border border-transparent'
+                  ? 'bg-blue-100 text-blue-700 border border-blue-300 shadow-2xs dark:bg-blue-950/50 dark:text-blue-300'
+                  : 'text-gray-500 border border-transparent hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30'
               }`}
             >
-              <Ban className="w-3.5 h-3.5" />
+              <Ban className="size-3.5" />
               <span>{task.wontDo ? "Won't Do" : "Won't Do"}</span>
             </button>
           </div>
@@ -219,9 +219,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               onClick={() => {
                 if (onStartFocus) onStartFocus(task);
               }}
-              className="p-2 rounded-xl text-[#6e6e73] hover:text-violet-600 hover:bg-violet-50 transition-colors"
+              className="p-2 rounded-xl text-[#6e6e73] transition-colors hover:text-violet-600 hover:bg-violet-50"
             >
-              <Play className="w-4 h-4" />
+              <Play className="size-4" />
             </button>
 
             {/* Pin Toggle */}
@@ -237,10 +237,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               className={`p-2 rounded-xl transition-colors ${
                 task.isPinned
                   ? 'text-cyan-600 bg-cyan-50'
-                  : 'text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/[0.04]'
+                  : 'text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/4'
               }`}
             >
-              <Pin className="w-4 h-4" />
+              <Pin className="size-4" />
             </button>
 
             {/* Delete */}
@@ -253,18 +253,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   onClose();
                 }
               }}
-              className="p-2 rounded-xl text-[#8d8d93] hover:text-red-600 hover:bg-red-50 transition-colors"
+              className="p-2 rounded-xl text-[#8d8d93] transition-colors hover:text-red-600 hover:bg-red-50"
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="size-4" />
             </button>
 
             {/* Close */}
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition-colors"
+              className="p-2 rounded-xl text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
             >
-              <X className="w-4 h-4" />
+              <X className="size-4" />
             </button>
           </div>
         </div>
@@ -279,20 +279,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               onChange={(e) => setTitle(e.target.value)}
               onBlur={handleTitleBlur}
               placeholder="Task Title..."
-              className={`w-full bg-transparent text-lg sm:text-xl font-bold tracking-tight text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none resize-none leading-snug ${
+              className={`w-full bg-transparent font-bold tracking-tight text-[#1d1d1f] resize-none text-lg/snug sm:text-xl placeholder:text-[#8d8d93] focus:outline-none ${
                 task.completed ? 'line-through text-[#8d8d93]' : ''
               }`}
             />
           </div>
 
           {/* ── Metadata Matrix (Priority, List, Due Date, Recurrence) ── */}
-          <div className="p-4 rounded-2xl bg-[#f5f5f7] border border-black/[0.06] space-y-3">
+          <div className="p-4 rounded-2xl bg-[#f5f5f7] border border-black/6 space-y-3">
             {/* Priority & List Row */}
             <div className="grid grid-cols-2 gap-3">
               {/* Priority */}
               <div className="space-y-1">
                 <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Flag className="w-3 h-3 text-violet-600" />
+                  <Flag className="text-violet-600 size-3" />
                   <span>Priority</span>
                 </label>
                 <select
@@ -303,7 +303,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { priority: e.target.value as PriorityLevel }
                     });
                   }}
-                  className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold capitalize focus:outline-none cursor-pointer ${priorityColors}`}
+                  className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold capitalize cursor-pointer focus:outline-none ${priorityColors}`}
                 >
                   <option value="urgent">Urgent</option>
                   <option value="high">High</option>
@@ -316,7 +316,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {/* List */}
               <div className="space-y-1">
                 <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Folder className="w-3 h-3 text-indigo-600" />
+                  <Folder className="text-indigo-600 size-3" />
                   <span>List / Project</span>
                 </label>
                 <select
@@ -327,7 +327,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { listId: e.target.value || undefined }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/[0.08] text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/8 text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500"
                 >
                   <option value="">Inbox (No List)</option>
                   {lists.map((l) => (
@@ -340,11 +340,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             </div>
 
             {/* Date & Time Row */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-black/[0.06]">
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-black/6">
               {/* Due Date */}
               <div className="space-y-1">
                 <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Calendar className="w-3 h-3 text-violet-600" />
+                  <Calendar className="text-violet-600 size-3" />
                   <span>Due Date</span>
                 </label>
                 <input
@@ -356,14 +356,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: e.target.value || undefined }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/[0.08] text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/8 text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500"
                 />
               </div>
 
               {/* Due Time */}
               <div className="space-y-1">
                 <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Clock className="w-3 h-3 text-amber-600" />
+                  <Clock className="text-amber-600 size-3" />
                   <span>Due Time</span>
                 </label>
                 <input
@@ -376,8 +376,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueTime: e.target.value || undefined }
                     });
                   }}
-                  className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 cursor-pointer ${
-                    task.isAllDay ? 'bg-black/[0.04] text-[#8d8d93] border-transparent' : 'bg-white border-black/[0.08]'
+                  className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500 ${
+                    task.isAllDay ? 'bg-black/4 text-[#8d8d93] border-transparent' : 'bg-white border-black/8'
                   }`}
                 />
               </div>
@@ -399,7 +399,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
                     });
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/[0.08] text-[10px] text-[#6e6e73] hover:text-violet-600 hover:border-violet-300 font-medium transition-colors"
+                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
                 >
                   +15m
                 </button>
@@ -415,7 +415,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
                     });
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/[0.08] text-[10px] text-[#6e6e73] hover:text-violet-600 hover:border-violet-300 font-medium transition-colors"
+                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
                 >
                   +1h
                 </button>
@@ -431,7 +431,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
                     });
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/[0.08] text-[10px] text-[#6e6e73] hover:text-violet-600 hover:border-violet-300 font-medium transition-colors"
+                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
                 >
                   +3h
                 </button>
@@ -443,7 +443,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: getIsoDate(1), dueTime: task.dueTime || '09:00' }
                     });
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/[0.08] text-[10px] text-[#6e6e73] hover:text-violet-600 hover:border-violet-300 font-medium transition-colors"
+                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
                 >
                   Tomorrow
                 </button>
@@ -451,7 +451,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             )}
 
             {/* All-Day and Annoying Alert Switches */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-black/[0.06]">
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-black/6">
               <label className="flex items-center space-x-2 text-xs text-[#1d1d1f] font-medium cursor-pointer">
                 <input
                   type="checkbox"
@@ -465,7 +465,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   className="rounded text-violet-600 focus:ring-violet-500"
                 />
                 <span className="flex items-center space-x-1">
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
+                  <Sun className="text-amber-500 size-3.5" />
                   <span>All-Day Task</span>
                 </span>
               </label>
@@ -487,7 +487,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 />
                 <span className="flex items-center space-x-1">
                   <BellRing
-                    className={`w-3.5 h-3.5 ${
+                    className={`size-3.5 ${
                       task.annoyingAlert ? 'text-rose-600 animate-pulse' : 'text-[#8d8d93]'
                     }`}
                   />
@@ -499,9 +499,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             </div>
 
             {/* Recurrence Pattern */}
-            <div className="pt-2 border-t border-black/[0.06] space-y-1.5">
+            <div className="pt-2 border-t border-black/6 space-y-1.5">
               <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                <Repeat className="w-3 h-3 text-violet-600" />
+                <Repeat className="text-violet-600 size-3" />
                 <span>Recurrence</span>
               </label>
               <select
@@ -512,7 +512,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     data: { recurrence: e.target.value as RecurrencePattern }
                   });
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/[0.08] text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-violet-500 cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/8 text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500"
               >
                 <option value="none">Does not repeat</option>
                 <option value="daily">Daily</option>
@@ -525,7 +525,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {task.recurrence && task.recurrence !== 'none' && (
                 <div className="flex items-center justify-between text-xs pt-1">
                   <span className="text-[10px] uppercase font-bold text-[#6e6e73]">Repeat From:</span>
-                  <div className="inline-flex rounded-lg bg-black/[0.04] p-0.5">
+                  <div className="inline-flex rounded-lg bg-black/4 p-0.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -567,7 +567,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           {/* ── Finance OS Link ── */}
           <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-500/20 space-y-3">
             <div className="flex items-center space-x-2 text-xs font-bold text-emerald-800 uppercase tracking-wider">
-              <Wallet className="w-4 h-4 text-emerald-600" />
+              <Wallet className="text-emerald-600 size-4" />
               <span>Finance OS Integration</span>
             </div>
 
@@ -607,7 +607,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { budgetCategory: e.target.value }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs text-[#1d1d1f] focus:outline-none focus:border-emerald-500 cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-emerald-500"
                 >
                   <option value="">Unassigned</option>
                   {BUDGET_CATEGORIES.map((cat) => (
@@ -622,8 +622,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
           {/* ── Mode Switcher: Subtasks Checklist vs Markdown Note ── */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between border-b border-black/[0.06] pb-2">
-              <div className="flex items-center space-x-1 bg-[#f5f5f7] p-1 rounded-xl border border-black/[0.06]">
+            <div className="flex items-center justify-between border-b border-black/6 pb-2">
+              <div className="flex items-center space-x-1 bg-[#f5f5f7] p-1 rounded-xl border border-black/6">
                 <button
                   type="button"
                   onClick={() => setEditorMode('checklist')}
@@ -633,7 +633,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       : 'text-[#6e6e73] hover:text-[#1d1d1f]'
                   }`}
                 >
-                  <CheckSquare className="w-3.5 h-3.5 text-violet-600" />
+                  <CheckSquare className="text-violet-600 size-3.5" />
                   <span>Subtasks ({subtasks.length})</span>
                 </button>
                 <button
@@ -645,7 +645,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       : 'text-[#6e6e73] hover:text-[#1d1d1f]'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5 text-violet-600" />
+                  <FileText className="text-violet-600 size-3.5" />
                   <span>Notes</span>
                 </button>
               </div>
@@ -654,7 +654,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsMarkdownPreview(!isMarkdownPreview)}
-                  className="text-xs text-violet-600 hover:text-violet-700 font-semibold"
+                  className="text-xs text-violet-600 font-semibold hover:text-violet-700"
                 >
                   {isMarkdownPreview ? 'Edit' : 'Preview'}
                 </button>
@@ -673,9 +673,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         {completedCount} of {subtasks.length} ({progressPercent}%)
                       </span>
                     </div>
-                    <div className="w-full h-2 bg-[#f5f5f7] rounded-full overflow-hidden border border-black/[0.04]">
+                    <div className="w-full h-2 bg-[#f5f5f7] rounded-full overflow-hidden border border-black/4">
                       <div
-                        className="h-full bg-gradient-to-r from-violet-600 to-indigo-500 transition-all duration-300 rounded-full"
+                        className="h-full bg-linear-to-r from-violet-600 to-indigo-500 transition-all duration-300 rounded-full"
                         style={{ width: `${progressPercent}%` }}
                       />
                     </div>
@@ -687,7 +687,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   {subtasks.map((st) => (
                     <div
                       key={st.id}
-                      className="group flex items-center justify-between p-2.5 rounded-xl bg-[#f5f5f7] border border-black/[0.04] hover:bg-white hover:border-black/[0.08] hover:shadow-xs transition-all"
+                      className="group flex items-center justify-between p-2.5 rounded-xl bg-[#f5f5f7] border border-black/4 transition-all hover:bg-white hover:border-black/8 hover:shadow-xs"
                     >
                       <div className="flex items-center space-x-2.5 min-w-0 flex-1">
                         <button
@@ -698,12 +698,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               subtaskId: st.id
                             });
                           }}
-                          className="text-[#8d8d93] hover:text-violet-600 shrink-0 transition-colors"
+                          className="text-[#8d8d93] shrink-0 transition-colors hover:text-violet-600"
                         >
                           {st.completed ? (
-                            <CheckCircle2 className="w-4 h-4 text-violet-600 fill-violet-600/20" />
+                            <CheckCircle2 className="text-violet-600 fill-violet-600/20 size-4" />
                           ) : (
-                            <Circle className="w-4 h-4" />
+                            <Circle className="size-4" />
                           )}
                         </button>
                         <span
@@ -723,9 +723,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             subtaskId: st.id
                           });
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-[#8d8d93] hover:text-red-600 transition-opacity"
+                        className="opacity-0 p-1 text-[#8d8d93] transition-opacity group-hover:opacity-100 hover:text-red-600"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="size-3.5" />
                       </button>
                     </div>
                   ))}
@@ -738,12 +738,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     placeholder="Add a subtask..."
                     value={newSubtaskTitle}
                     onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                    className="flex-1 px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white"
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white"
                   />
                   <button
                     type="submit"
                     disabled={!newSubtaskTitle.trim()}
-                    className="px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-xs text-white font-semibold shadow-sm transition-colors"
+                    className="px-3.5 py-1.5 rounded-xl bg-violet-600 text-xs text-white font-semibold shadow-sm transition-colors hover:bg-violet-700 disabled:opacity-40"
                   >
                     Add
                   </button>
@@ -755,7 +755,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             {editorMode === 'markdown' && (
               <div>
                 {isMarkdownPreview ? (
-                  <div className="p-4 rounded-2xl bg-[#f5f5f7] border border-black/[0.06] min-h-[160px] text-xs text-[#1d1d1f] prose prose-sm max-w-none">
+                  <div className="p-4 rounded-2xl bg-[#f5f5f7] border border-black/6 min-h-40 text-xs text-[#1d1d1f] prose prose-sm max-w-none">
                     {notes ? (
                       <ReactMarkdown>{notes}</ReactMarkdown>
                     ) : (
@@ -769,7 +769,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     onChange={(e) => setNotes(e.target.value)}
                     onBlur={handleNotesBlur}
                     placeholder="Type notes here... Supports # headers, - lists, `code`, **bold**"
-                    className="w-full p-3.5 rounded-2xl bg-[#f5f5f7] border border-black/[0.06] text-xs text-[#1d1d1f] font-mono placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white resize-y leading-relaxed"
+                    className="w-full p-3.5 rounded-2xl bg-[#f5f5f7] border border-black/6 text-[#1d1d1f] font-mono resize-y text-caption-1-medium/relaxed placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white"
                   />
                 )}
               </div>
@@ -778,7 +778,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         </div>
 
         {/* ── Bottom Action Toolbar ── */}
-        <div className="p-4 border-t border-black/[0.06] bg-[#f5f5f7]/90 flex items-center justify-between">
+        <div className="p-4 border-t border-black/6 bg-[#f5f5f7]/90 flex items-center justify-between">
           <div className="text-[11px] text-[#8d8d93]">
             Created {new Date(task.createdAt).toLocaleDateString()}
           </div>
@@ -788,9 +788,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             onClick={() => {
               if (onStartFocus) onStartFocus(task);
             }}
-            className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-semibold text-xs flex items-center space-x-2 shadow-md shadow-violet-600/20 active:scale-95 transition-all"
+            className="px-4 py-2 rounded-xl bg-violet-600 text-white font-semibold text-xs flex items-center space-x-2 shadow-md shadow-violet-600/20 transition-all hover:bg-violet-700 active:scale-95"
           >
-            <Play className="w-3.5 h-3.5" />
+            <Play className="size-3.5" />
             <span>Start Focus Session</span>
           </button>
         </div>

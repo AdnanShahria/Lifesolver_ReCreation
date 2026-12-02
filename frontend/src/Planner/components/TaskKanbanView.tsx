@@ -1,16 +1,11 @@
 import React, { useState } from 'react';
 import {
   Plus,
-  Circle,
-  CheckCircle2,
   Calendar,
-  Clock,
   CheckSquare,
   Tag,
-  Flag,
   Wallet,
   Play,
-  Ban,
   BellRing,
   Sun
 } from 'lucide-react';
@@ -21,6 +16,10 @@ import {
   useToggleTaskComplete,
   formatDueDateLabel
 } from '../hooks/usePlanner';
+import { BenchoTaskCheckbox } from '@/components/libraries/bencho/BenchoTaskCheckbox';
+import { ProgressTrack } from '@/components/base/progress/progress';
+import { toast } from '@/components/base/toast/toast';
+import { cx } from '@/utils/cx';
 
 interface TaskKanbanViewProps {
   tasks: Task[];
@@ -54,11 +53,9 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
   const createTaskMutation = useCreateTask();
   const toggleCompleteMutation = useToggleTaskComplete();
 
-  // Inline quick add per column
   const [addingInColumn, setAddingInColumn] = useState<TaskStatus | null>(null);
   const [newCardTitle, setNewCardTitle] = useState('');
 
-  // Drag and drop state
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<TaskStatus | null>(null);
 
@@ -67,28 +64,38 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
       case 'urgent':
         return {
           border: 'border-l-red-500',
-          badge: 'text-red-700 bg-red-50 border-red-200'
+          badge: 'bg-status-rose-background text-status-rose-text',
+          completedBg: 'bg-red-500',
+          ring: 'border-red-500 hover:bg-red-500/10'
         };
       case 'high':
         return {
           border: 'border-l-amber-500',
-          badge: 'text-amber-700 bg-amber-50 border-amber-200'
+          badge: 'bg-status-orange-background text-status-orange-text',
+          completedBg: 'bg-amber-500',
+          ring: 'border-amber-500 hover:bg-amber-500/10'
         };
       case 'medium':
         return {
           border: 'border-l-violet-500',
-          badge: 'text-violet-700 bg-violet-50 border-violet-200'
+          badge: 'bg-status-purple-background text-status-purple-text',
+          completedBg: 'bg-violet-500',
+          ring: 'border-violet-500 hover:bg-violet-500/10'
         };
       case 'none':
         return {
-          border: 'border-l-gray-300 dark:border-l-zinc-700',
-          badge: 'text-gray-600 bg-gray-50 border-gray-200'
+          border: 'border-l-neutral-300 dark:border-l-zinc-700',
+          badge: 'bg-background-tertiary-default text-text-secondary',
+          completedBg: 'bg-[#4772FA]',
+          ring: 'border-neutral-300 dark:border-zinc-600'
         };
       case 'low':
       default:
         return {
           border: 'border-l-blue-400',
-          badge: 'text-blue-700 bg-blue-50 border-blue-200'
+          badge: 'bg-status-blue-background text-status-blue-text',
+          completedBg: 'bg-blue-500',
+          ring: 'border-blue-400 hover:bg-blue-500/10'
         };
     }
   };
@@ -106,6 +113,7 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
       priority: 'medium'
     });
 
+    toast.success('Card added', { description: newCardTitle.trim() });
     setNewCardTitle('');
     setAddingInColumn(null);
   };
@@ -122,6 +130,22 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
     }
   };
 
+  const moveTaskToStatus = (taskId: string, targetStatus: TaskStatus) => {
+    const colLabel = COLUMNS.find((c) => c.id === targetStatus)?.title || targetStatus;
+    updateTaskMutation.mutate(
+      {
+        taskId,
+        data: {
+          status: targetStatus,
+          completed: targetStatus === 'done'
+        }
+      },
+      {
+        onSuccess: () => toast.info(`Moved to ${colLabel}`)
+      }
+    );
+  };
+
   const handleDrop = (e: React.DragEvent, targetStatus: TaskStatus) => {
     e.preventDefault();
     const taskId = e.dataTransfer.getData('text/plain') || draggedTaskId;
@@ -129,18 +153,12 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
     setDraggedTaskId(null);
 
     if (taskId) {
-      updateTaskMutation.mutate({
-        taskId,
-        data: {
-          status: targetStatus,
-          completed: targetStatus === 'done'
-        }
-      });
+      moveTaskToStatus(taskId, targetStatus);
     }
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-start font-sans">
+    <div className="grid grid-cols-1 gap-5 items-start font-sans md:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map((col) => {
         const columnTasks = tasks.filter((t) => {
           const isWontDo = t.wontDo || t.status === 'wont_do';
@@ -159,20 +177,21 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
             onDragOver={(e) => handleDragOver(e, col.id)}
             onDragLeave={() => setDragOverColumn(null)}
             onDrop={(e) => handleDrop(e, col.id)}
-            className={`flex flex-col rounded-3xl p-4 transition-all min-h-[550px] ${
+            className={cx(
+              'flex flex-col rounded-3xl p-3.5 transition-all min-h-72 sm:p-4 md:min-h-105 xl:min-h-137.5',
               isOver
-                ? 'bg-violet-50/60 border-2 border-dashed border-violet-400 shadow-lg'
-                : 'bg-[#f5f5f7] border border-black/[0.06]'
-            }`}
+                ? 'bg-accent-500/10 border-2 border-dashed border-accent-500 shadow-lg scale-101'
+                : 'bg-background-secondary-default/80 border border-border-button-default backdrop-blur-md'
+            )}
           >
             {/* Column Header */}
             <div className="flex items-center justify-between px-2 py-1.5 mb-3">
               <div className="flex items-center space-x-2">
-                <span className={`w-2.5 h-2.5 rounded-full ${col.dotColor} ring-1 ring-black/[0.08]`} />
-                <h3 className="text-xs font-bold tracking-wider uppercase text-[#1d1d1f]">
+                <span className={`rounded-full size-2.5 ${col.dotColor} ring-1 ring-black/8`} />
+                <h3 className="text-xs font-bold tracking-wider uppercase text-text-primary">
                   {col.title}
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white text-[#6e6e73] shadow-xs border border-black/[0.04]">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-background-primary-default text-text-secondary shadow-xs border border-separator-border">
                   {columnTasks.length}
                 </span>
               </div>
@@ -188,15 +207,14 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                     setNewCardTitle('');
                   }
                 }}
-                className="p-1 rounded-lg text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition-colors"
+                className="p-1 rounded-lg text-text-tertiary transition-colors hover:text-text-primary hover:bg-background-primary-default"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="size-4" />
               </button>
             </div>
 
-            {/* Quick Add Form in Column */}
             {addingInColumn === col.id && (
-              <div className="mb-3 p-3 rounded-2xl bg-white border border-violet-300 shadow-md space-y-2 animate-in fade-in">
+              <div className="td-popover-enter mb-3 p-3 rounded-2xl bg-background-primary-default border border-accent-400 shadow-md space-y-2">
                 <textarea
                   autoFocus
                   rows={2}
@@ -209,20 +227,20 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                       handleCreateInColumn(col.id);
                     }
                   }}
-                  className="w-full bg-[#f5f5f7] border border-black/[0.06] rounded-xl p-2.5 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white resize-none"
+                  className="w-full bg-background-secondary-default border border-border-button-default rounded-xl p-2.5 text-xs text-text-primary resize-none placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
                 />
                 <div className="flex items-center justify-end space-x-2">
                   <button
                     type="button"
                     onClick={() => setAddingInColumn(null)}
-                    className="px-2.5 py-1 text-xs text-[#6e6e73] hover:text-[#1d1d1f]"
+                    className="px-2.5 py-1 text-xs text-text-secondary hover:text-text-primary"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={() => handleCreateInColumn(col.id)}
-                    className="px-3 py-1 text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-lg shadow-sm"
+                    className="px-3 py-1 text-xs font-semibold bg-accent-600 text-text-white rounded-lg shadow-sm hover:bg-accent-700"
                   >
                     Add Card
                   </button>
@@ -239,6 +257,8 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                 const dateMeta = formatDueDateLabel(task.dueDate);
                 const completedSubtasks = (task.subtasks || []).filter((s) => s.completed).length;
                 const totalSubtasks = (task.subtasks || []).length;
+                const subtaskPct =
+                  totalSubtasks > 0 ? Math.round((completedSubtasks / totalSubtasks) * 100) : 0;
 
                 return (
                   <div
@@ -246,149 +266,139 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                     draggable
                     onDragStart={(e) => handleDragStart(e, task.id)}
                     onClick={() => onSelectTask(task.id)}
-                    className={`group relative p-3.5 rounded-2xl border-l-4 cursor-grab active:cursor-grabbing transition-all select-none ${prioStyle.border} ${
+                    className={cx(
+                      'td-card-interactive group relative p-3.5 rounded-2xl border-l-4 cursor-grab select-none active:cursor-grabbing',
+                      prioStyle.border,
+                      draggedTaskId === task.id && 'opacity-50 scale-98',
                       isSelected
-                        ? 'bg-violet-50/70 border-t border-r border-b border-violet-300 shadow-md ring-2 ring-violet-500/20'
+                        ? 'bg-accent-500/10 border border-l-4 border-accent-500/40 shadow-md ring-1 ring-accent-500/30'
                         : isWontDo
-                        ? 'bg-slate-50/70 border-t border-r border-b border-black/[0.04] opacity-60 hover:opacity-90'
+                        ? 'bg-background-primary-default/55 border border-l-4 border-separator-border opacity-60 hover:opacity-90'
                         : task.completed
-                        ? 'bg-white/60 border-t border-r border-b border-black/[0.04] opacity-70 hover:opacity-100'
-                        : 'bg-white border-t border-r border-b border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5'
-                    }`}
+                        ? 'bg-background-primary-default/70 border border-l-4 border-separator-border opacity-75 hover:opacity-100'
+                        : 'bg-background-primary-default border border-l-4 border-border-button-default shadow-card hover:shadow-md hover:border-border-button-hover'
+                    )}
                   >
-                    {/* Header: Title + Check */}
                     <div className="flex items-start space-x-2.5">
-                      <button
-                        type="button"
+                      <BenchoTaskCheckbox
+                        checked={task.completed}
+                        wontDo={isWontDo}
+                        ringClassName={prioStyle.ring}
+                        completedBgClassName={prioStyle.completedBg}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (isWontDo) {
-                            updateTaskMutation.mutate({
-                              taskId: task.id,
-                              data: { status: 'todo', completed: false }
-                            });
+                            moveTaskToStatus(task.id, 'todo');
                           } else {
                             toggleCompleteMutation.mutate(task.id);
                           }
                         }}
-                        className="mt-0.5 text-[#8d8d93] hover:text-violet-600 shrink-0 transition-colors"
-                      >
-                        {isWontDo ? (
-                          <Ban className="w-4 h-4 text-slate-500" />
-                        ) : task.completed ? (
-                          <CheckCircle2 className="w-4 h-4 text-violet-600 fill-violet-600/20" />
-                        ) : (
-                          <Circle className="w-4 h-4" />
-                        )}
-                      </button>
+                      />
 
                       <div className="flex-1 min-w-0">
                         <h4
-                          className={`text-xs font-semibold leading-snug line-clamp-2 ${
+                          className={cx(
+                            'text-xs font-semibold line-clamp-2',
                             isWontDo
-                              ? 'line-through italic text-slate-400'
+                              ? 'line-through italic text-text-tertiary'
                               : task.completed
-                              ? 'line-through text-[#8d8d93]'
-                              : 'text-[#1d1d1f]'
-                          }`}
+                              ? 'line-through text-text-tertiary'
+                              : 'text-text-primary'
+                          )}
                         >
                           {task.title}
                         </h4>
                       </div>
                     </div>
 
+                    {totalSubtasks > 0 && (
+                      <div className="mt-2.5 space-y-1">
+                        <div className="flex items-center justify-between text-[10px] text-text-secondary font-mono">
+                          <span className="inline-flex items-center gap-1">
+                            <CheckSquare className="text-accent-500 size-2.5" />
+                            <span>Subtasks</span>
+                          </span>
+                          <span>
+                            {completedSubtasks}/{totalSubtasks}
+                          </span>
+                        </div>
+                        <ProgressTrack percentage={subtaskPct} size="sm" />
+                      </div>
+                    )}
+
                     {/* Metadata chips */}
-                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2 border-t border-black/[0.04] text-[10px]">
-                      {/* Won't do badge */}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2 border-t border-separator-border text-[10px]">
                       {isWontDo && (
-                        <span className="px-1.5 py-0.5 rounded font-bold uppercase bg-slate-100 text-slate-600 border border-slate-200">
+                        <span className="px-1.5 py-0.5 rounded font-bold uppercase bg-background-tertiary-default text-text-secondary">
                           Won&apos;t Do
                         </span>
                       )}
 
-                      {/* Persistent Annoying Alert */}
                       {task.annoyingAlert && (
                         <span
                           title="Persistent Annoying Alert"
-                          className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200 animate-pulse"
+                          className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-status-rose-background text-status-rose-text animate-pulse"
                         >
-                          <BellRing className="w-2.5 h-2.5 text-red-600" />
+                          <BellRing className="size-2.5" />
                         </span>
                       )}
 
-                      {/* All-day badge */}
                       {task.isAllDay && (
-                        <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                          <Sun className="w-2.5 h-2.5 text-amber-600" />
+                        <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-status-yellow-background text-status-yellow-text">
+                          <Sun className="size-2.5" />
                           <span>All-day</span>
                         </span>
                       )}
 
-                      {/* Priority */}
                       {task.priority && task.priority !== 'none' && (
-                        <span className={`px-1.5 py-0.5 rounded font-bold uppercase border ${prioStyle.badge}`}>
+                        <span className={`px-1.5 py-0.5 rounded font-bold uppercase ${prioStyle.badge}`}>
                           {task.priority}
                         </span>
                       )}
 
-                      {/* Due date */}
                       {task.dueDate && (
                         <span
-                          className={`inline-flex items-center space-x-1 px-1.5 py-0.5 rounded border ${
+                          className={cx(
+                            'inline-flex items-center space-x-1 px-1.5 py-0.5 rounded',
                             dateMeta.isOverdue
-                              ? 'bg-red-50 text-red-600 border-red-200 font-semibold'
-                              : 'bg-[#f5f5f7] text-[#6e6e73] border-black/[0.04]'
-                          }`}
+                              ? 'bg-status-rose-background text-status-rose-text font-semibold'
+                              : 'bg-background-secondary-default text-text-secondary'
+                          )}
                         >
-                          <Calendar className="w-2.5 h-2.5" />
+                          <Calendar className="size-2.5" />
                           <span>{dateMeta.label}</span>
                         </span>
                       )}
 
-                      {/* Subtasks */}
-                      {totalSubtasks > 0 && (
-                        <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-[#f5f5f7] text-[#6e6e73] border border-black/[0.04]">
-                          <CheckSquare className="w-2.5 h-2.5 text-violet-600" />
-                          <span>
-                            {completedSubtasks}/{totalSubtasks}
-                          </span>
-                        </span>
-                      )}
-
-                      {/* Expected Cost */}
                       {task.expectedCost !== undefined && task.expectedCost > 0 && (
-                        <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <Wallet className="w-2.5 h-2.5" />
+                        <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-status-lime-background text-status-lime-text">
+                          <Wallet className="size-2.5" />
                           <span>${task.expectedCost}</span>
                         </span>
                       )}
 
-                      {/* Tags */}
                       {(task.tags || []).slice(0, 2).map((tg) => (
                         <span
                           key={tg}
-                          className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded-full text-[#6e6e73] bg-[#f5f5f7] border border-black/[0.04]"
+                          className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded-full text-text-secondary bg-background-secondary-default"
                         >
-                          <Tag className="w-2 h-2 text-cyan-600" />
+                          <Tag className="text-cyan-500 size-2" />
                           <span>#{tg}</span>
                         </span>
                       ))}
                     </div>
 
                     {/* Status quick mover bar */}
-                    <div className="flex items-center justify-between mt-2 pt-1 text-[10px] text-[#8d8d93]">
+                    <div className="flex items-center justify-between mt-2 pt-1 text-[10px] text-text-tertiary">
                       <div className="flex items-center space-x-1 flex-wrap gap-y-1">
                         {col.id !== 'todo' && (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              updateTaskMutation.mutate({
-                                taskId: task.id,
-                                data: { status: 'todo', completed: false }
-                              });
+                              moveTaskToStatus(task.id, 'todo');
                             }}
-                            className="px-1.5 py-0.5 rounded-md hover:bg-black/[0.04] hover:text-[#1d1d1f] font-medium"
+                            className="px-1.5 py-0.5 rounded-md font-medium hover:bg-background-secondary-default hover:text-text-primary"
                           >
                             To Do
                           </button>
@@ -398,12 +408,9 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              updateTaskMutation.mutate({
-                                taskId: task.id,
-                                data: { status: 'in_progress', completed: false }
-                              });
+                              moveTaskToStatus(task.id, 'in_progress');
                             }}
-                            className="px-1.5 py-0.5 rounded-md hover:bg-sky-50 hover:text-sky-700 font-medium"
+                            className="px-1.5 py-0.5 rounded-md font-medium hover:bg-sky-500/15 hover:text-sky-500"
                           >
                             In Progress
                           </button>
@@ -413,12 +420,9 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              updateTaskMutation.mutate({
-                                taskId: task.id,
-                                data: { status: 'done', completed: true }
-                              });
+                              moveTaskToStatus(task.id, 'done');
                             }}
-                            className="px-1.5 py-0.5 rounded-md hover:bg-emerald-50 hover:text-emerald-700 font-medium"
+                            className="px-1.5 py-0.5 rounded-md font-medium hover:bg-emerald-500/15 hover:text-emerald-500"
                           >
                             Done
                           </button>
@@ -428,12 +432,9 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              updateTaskMutation.mutate({
-                                taskId: task.id,
-                                data: { status: 'wont_do', completed: false }
-                              });
+                              moveTaskToStatus(task.id, 'wont_do');
                             }}
-                            className="px-1.5 py-0.5 rounded-md hover:bg-slate-100 hover:text-slate-800 font-medium"
+                            className="px-1.5 py-0.5 rounded-md font-medium hover:bg-background-secondary-default hover:text-text-primary"
                           >
                             Won&apos;t Do
                           </button>
@@ -448,9 +449,9 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                             e.stopPropagation();
                             onStartFocus(task);
                           }}
-                          className="p-1 rounded-lg text-[#8d8d93] hover:text-violet-600 hover:bg-violet-50 transition-colors"
+                          className="p-1 rounded-lg text-text-tertiary transition-colors hover:text-accent-500 hover:bg-accent-500/10"
                         >
-                          <Play className="w-3 h-3" />
+                          <Play className="size-3" />
                         </button>
                       )}
                     </div>
@@ -459,7 +460,7 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
               })}
 
               {columnTasks.length === 0 && (
-                <div className="py-12 text-center text-xs text-[#8d8d93] border border-dashed border-black/[0.08] rounded-2xl bg-white/40">
+                <div className="py-12 text-center text-xs text-text-tertiary border border-dashed border-border-button-default rounded-2xl bg-background-primary-default/40">
                   Drop cards here
                 </div>
               )}

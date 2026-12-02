@@ -1,0 +1,61 @@
+/* ---------------------------------------------------------------------------
+ * Transitions.dev — Lightweight Pure-CSS Motion Recipes for LifeSolver
+ * Origin-aware popovers, spring card lift, sliding badges, reduced-motion safe.
+ * --------------------------------------------------------------------------- */
+
+@keyframes td-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes td-spring-badge {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(3px);
+  }
+  70% {
+    transform: scale(1.03) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.td-popover-enter {
+  animation: td-pop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top center;
+}
+
+.td-badge-enter {
+  animation: td-spring-badge 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.td-card-interactive {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+.td-card-interactive:hover {
+  transform: translateY(-1.5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .td-popover-enter,
+  .td-badge-enter {
+    animation: none !important;
+  }
+  .td-card-interactive:hover {
+    transform: none;
+  }
+}

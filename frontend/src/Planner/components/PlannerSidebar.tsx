@@ -205,16 +205,16 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
         className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all group select-none ${
           isSelected
             ? isDark
-              ? 'bg-white/[0.12] text-white shadow-xs border border-white/[0.14] font-semibold'
+              ? 'bg-white/12 text-white shadow-xs border border-white/[0.14] font-semibold'
               : 'bg-white text-zinc-950 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-gray-200/80 font-semibold'
             : isDark
-            ? 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-            : 'text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.04]'
+            ? 'text-zinc-400 hover:text-white hover:bg-white/4'
+            : 'text-zinc-600 hover:text-zinc-950 hover:bg-black/4'
         }`}
       >
         <div className="flex items-center space-x-2.5 min-w-0">
           <Icon
-            className={`w-4 h-4 shrink-0 transition-colors ${
+            className={`shrink-0 transition-colors size-4 ${
               iconColor || (isSelected ? 'text-[#4772FA]' : 'text-zinc-400')
             }`}
           />
@@ -227,7 +227,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                 ? 'bg-blue-100 text-[#4772FA] dark:bg-blue-950 dark:text-blue-300'
                 : isDark
                 ? 'bg-zinc-800 text-zinc-400'
-                : 'bg-black/[0.06] text-zinc-600 group-hover:text-zinc-950'
+                : 'bg-black/6 text-zinc-600 group-hover:text-zinc-950'
             }`}
           >
             {count}
@@ -245,11 +245,11 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
         className={`group flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-all select-none ${
           isSelected
             ? isDark
-              ? 'bg-zinc-800 text-white shadow-xs border border-white/[0.08] font-semibold'
-              : 'bg-white text-zinc-950 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-black/[0.06] font-semibold'
+              ? 'bg-zinc-800 text-white shadow-xs border border-white/8 font-semibold'
+              : 'bg-white text-zinc-950 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-black/6 font-semibold'
             : isDark
-            ? 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-            : 'text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.04]'
+            ? 'text-zinc-400 hover:text-white hover:bg-white/4'
+            : 'text-zinc-600 hover:text-zinc-950 hover:bg-black/4'
         }`}
         onClick={() => {
           onSelectListId(list.id);
@@ -260,7 +260,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       >
         <div className="flex items-center space-x-2.5 min-w-0">
           <span
-            className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm ring-1 ring-black/[0.08]"
+            className="rounded-full shrink-0 shadow-sm ring-1 ring-black/8 size-2.5"
             style={{ backgroundColor: list.color }}
           />
           <span className="truncate">{list.name}</span>
@@ -270,7 +270,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           {list.taskCount !== undefined && list.taskCount > 0 && (
             <span
               className={`px-1.5 py-0.5 text-[10px] font-mono rounded-full ${
-                isSelected ? 'bg-violet-100 text-violet-700' : 'bg-black/[0.06] text-[#6e6e73]'
+                isSelected ? 'bg-violet-100 text-violet-700' : 'bg-black/6 text-[#6e6e73]'
               }`}
             >
               {list.taskCount}
@@ -289,9 +289,9 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                 }
               }
             }}
-            className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-[#8d8d93] hover:text-red-500 hover:bg-red-50 transition-opacity"
+            className="opacity-0 p-1 rounded-md text-[#8d8d93] transition-opacity group-hover:opacity-100 hover:text-red-500 hover:bg-red-50"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="size-3.5" />
           </button>
         </div>
       </div>
@@ -309,7 +309,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       )}
 
       <aside
-        className={`fixed lg:static top-0 bottom-0 left-0 z-40 w-72 shrink-0 flex flex-col transition-transform duration-300 font-sans apple-sidebar-material ${
+        className={`fixed top-0 bottom-0 left-0 z-50 w-[86vw] max-w-xs shrink-0 flex flex-col transition-transform duration-300 font-sans apple-sidebar-material lg:static lg:z-20 sm:w-72 ${
           isDark ? 'text-zinc-100' : 'text-zinc-900'
         } ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -317,7 +317,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       >
         {/* Mobile Header Close */}
         <div className={`lg:hidden flex items-center justify-between p-4 border-b ${
-          isDark ? 'bg-[#12131a] border-white/[0.08]' : 'bg-white border-black/[0.06]'
+          isDark ? 'bg-[#12131a] border-white/8' : 'bg-white border-black/6'
         }`}>
           <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             Planner Navigation
@@ -327,7 +327,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
             onClick={onCloseMobile}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
           >
-            <X className="w-4 h-4" />
+            <X className="size-4" />
           </button>
         </div>
 
@@ -336,23 +336,23 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           {/* ── MiniCalendar (Apple Calendar Style) ── */}
           <div className="rounded-2xl p-3.5 apple-card-glass">
             <div className="flex items-center justify-between mb-2.5 px-1">
-              <span className="text-xs font-bold text-zinc-900 dark:text-white tracking-tight">
+              <span className="text-xs font-bold text-zinc-900 tracking-tight dark:text-white">
                 {monthName}
               </span>
               <div className="flex items-center space-x-1">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
-                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+                  className="p-1 rounded-lg text-zinc-400 transition-colors hover:text-zinc-900 hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft className="size-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={handleNextMonth}
-                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+                  className="p-1 rounded-lg text-zinc-400 transition-colors hover:text-zinc-900 hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
                 >
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="size-3.5" />
                 </button>
               </div>
             </div>
@@ -393,16 +393,16 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                       isSelected
                         ? 'bg-violet-600 text-white font-bold shadow-md shadow-violet-600/30'
                         : isToday
-                        ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 font-bold border border-violet-500/30'
+                        ? 'bg-violet-500/15 text-violet-700 font-bold border border-violet-500/30 dark:text-violet-300'
                         : cell.isCurrentMonth
-                        ? isDark ? 'text-zinc-200 hover:bg-white/[0.06]' : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                        ? isDark ? 'text-zinc-200 hover:bg-white/6' : 'text-[#1d1d1f] hover:bg-black/4'
                         : 'text-[#c7c7cc] dark:text-zinc-600 hover:text-[#8d8d93]'
                     }`}
                   >
                     <span>{cell.dayNum}</span>
                     {hasTasks && (
                       <span
-                        className={`absolute bottom-0.5 w-1 h-1 rounded-full ${
+                        className={`absolute bottom-0.5 rounded-full size-1 ${
                           isSelected ? 'bg-white' : 'bg-violet-500'
                         }`}
                       />
@@ -439,17 +439,17 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                   type="button"
                   title="New Folder"
                   onClick={() => setIsAddingFolder(true)}
-                  className="p-1 rounded-lg text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition-colors"
+                  className="p-1 rounded-lg text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
                 >
-                  <FolderPlus className="w-3.5 h-3.5" />
+                  <FolderPlus className="size-3.5" />
                 </button>
                 <button
                   type="button"
                   title="New List"
                   onClick={() => setIsAddingList(true)}
-                  className="p-1 rounded-lg text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition-colors"
+                  className="p-1 rounded-lg text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="size-3.5" />
                 </button>
               </div>
             </div>
@@ -458,7 +458,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
             {isAddingFolder && (
               <form
                 onSubmit={handleCreateFolder}
-                className="p-3 rounded-2xl bg-white border border-black/[0.08] shadow-sm space-y-2 animate-in fade-in"
+                className="p-3 rounded-2xl bg-white border border-black/8 shadow-sm space-y-2 animate-in fade-in"
               >
                 <input
                   type="text"
@@ -466,7 +466,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                   placeholder="Folder Name..."
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
+                  className="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
                 />
                 <div className="flex items-center justify-end space-x-1.5">
                   <button
@@ -478,7 +478,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-3 py-1 text-[11px] bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-semibold shadow-sm"
+                    className="px-3 py-1 text-[11px] bg-violet-600 text-white rounded-lg font-semibold shadow-sm hover:bg-violet-700"
                   >
                     Create
                   </button>
@@ -490,7 +490,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
             {isAddingList && (
               <form
                 onSubmit={handleCreateList}
-                className="p-3 rounded-2xl bg-white border border-black/[0.08] shadow-sm space-y-2.5 animate-in fade-in"
+                className="p-3 rounded-2xl bg-white border border-black/8 shadow-sm space-y-2.5 animate-in fade-in"
               >
                 <input
                   type="text"
@@ -498,7 +498,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                   placeholder="List Name..."
                   value={newListName}
                   onChange={(e) => setNewListName(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
+                  className="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
                 />
 
                 {/* Color picker */}
@@ -508,7 +508,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                       key={c}
                       type="button"
                       onClick={() => setNewListColor(c)}
-                      className={`w-4 h-4 rounded-full transition-transform ${
+                      className={`rounded-full transition-transform size-4 ${
                         newListColor === c ? 'scale-125 ring-2 ring-violet-500 ring-offset-1' : 'opacity-80 hover:opacity-100'
                       }`}
                       style={{ backgroundColor: c }}
@@ -521,7 +521,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                   <select
                     value={newListFolderId}
                     onChange={(e) => setNewListFolderId(e.target.value)}
-                    className="w-full px-2.5 py-1 rounded-xl bg-[#f5f5f7] border border-black/[0.06] text-[11px] text-[#1d1d1f] focus:outline-none cursor-pointer"
+                    className="w-full px-2.5 py-1 rounded-xl bg-[#f5f5f7] border border-black/6 text-[11px] text-[#1d1d1f] cursor-pointer focus:outline-none"
                   >
                     <option value="">No Folder (Root)</option>
                     {folders.map((f) => (
@@ -542,7 +542,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-3 py-1 text-[11px] bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-semibold shadow-sm"
+                    className="px-3 py-1 text-[11px] bg-violet-600 text-white rounded-lg font-semibold shadow-sm hover:bg-violet-700"
                   >
                     Save List
                   </button>
@@ -561,22 +561,22 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleFolderMutation.mutate(folder.id)}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition-colors"
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#6e6e73] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
                     >
                       <div className="flex items-center space-x-2 truncate">
                         {isCollapsed ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-[#8d8d93] shrink-0" />
+                          <ChevronRight className="text-[#8d8d93] shrink-0 size-3.5" />
                         ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-[#8d8d93] shrink-0" />
+                          <ChevronDown className="text-[#8d8d93] shrink-0 size-3.5" />
                         )}
-                        <Folder className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        <Folder className="text-indigo-500 shrink-0 size-3.5" />
                         <span className="truncate">{folder.name}</span>
                       </div>
                       <span className="text-[10px] text-[#8d8d93]">{folderLists.length}</span>
                     </button>
 
                     {!isCollapsed && (
-                      <div className="pl-3.5 space-y-0.5 border-l border-black/[0.06] ml-3">
+                      <div className="pl-3.5 space-y-0.5 border-l border-black/6 ml-3">
                         {folderLists.map((l) => renderListRow(l))}
                       </div>
                     )}
@@ -621,10 +621,10 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                       className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
                         isSelected
                           ? 'bg-cyan-500/15 text-cyan-800 border border-cyan-500/30 font-semibold shadow-sm'
-                          : 'bg-white text-[#6e6e73] border border-black/[0.06] hover:text-[#1d1d1f] hover:border-black/[0.12]'
+                          : 'bg-white text-[#6e6e73] border border-black/6 hover:text-[#1d1d1f] hover:border-black/12'
                       }`}
                     >
-                      <Tag className="w-3 h-3 text-cyan-600" />
+                      <Tag className="text-cyan-600 size-3" />
                       <span>#{tag}</span>
                     </button>
                   );

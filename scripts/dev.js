@@ -26,14 +26,31 @@ import process from 'node:process';
 
 // ── Detect Package Manager (pnpm preferred, npm fallback) ────────────────────
 let pm = 'pnpm';
+let pmExecutable = 'pnpm';
 try {
-  execSync(process.platform === 'win32' ? 'where pnpm' : 'which pnpm', { stdio: 'ignore' });
+  const resolved = execSync(process.platform === 'win32' ? 'where pnpm' : 'which pnpm', {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  })
+    .trim()
+    .split(/\r?\n/)[0];
+  if (resolved) pmExecutable = resolved;
 } catch {
   pm = 'npm';
+  try {
+    const resolvedNpm = execSync(process.platform === 'win32' ? 'where npm' : 'which npm', {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+      .trim()
+      .split(/\r?\n/)[0];
+    if (resolvedNpm) pmExecutable = resolvedNpm;
+  } catch {
+    pmExecutable = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  }
 }
 
-const isWindows = process.platform === 'win32';
-const pmExecutable = isWindows ? `${pm}.cmd` : pm;
+const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(pmExecutable);
 
 // ── ANSI Styling Tokens (High-Contrast Cyber Palette) ────────────────────────
 const ESC = '\x1b[';
@@ -167,6 +184,7 @@ function pushLog(serviceId, text, isError = false) {
   if (!cleanText) return;
 
   const lines = cleanText.split('\n');
+  const addedLines = [];
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -176,6 +194,7 @@ function pushLog(serviceId, text, isError = false) {
       timestamp: getTimestamp(),
       isError
     });
+    addedLines.push(trimmed);
   }
 
   // Keep max logs buffer
@@ -186,7 +205,9 @@ function pushLog(serviceId, text, isError = false) {
   if (process.stdout.isTTY) {
     renderDashboard();
   } else {
-    console.log(`[${serviceId}] ${trimmed}`);
+    for (const line of addedLines) {
+      console.log(`[${serviceId}] ${line}`);
+    }
   }
 }
 
@@ -199,11 +220,15 @@ function startService(service) {
     ? ['--filter', service.pkgName, 'dev']
     : ['--prefix', service.dir, 'run', 'dev'];
 
-  const child = spawn(pmExecutable, args, {
-    stdio: 'pipe',
-    shell: true,
-    env: { ...process.env, FORCE_COLOR: '1' }
-  });
+  const child = isWinBatch
+    ? spawn('cmd.exe', ['/d', '/s', '/c', pmExecutable, ...args], {
+        stdio: 'pipe',
+        env: { ...process.env, FORCE_COLOR: '1' }
+      })
+    : spawn(pmExecutable, args, {
+        stdio: 'pipe',
+        env: { ...process.env, FORCE_COLOR: '1' }
+      });
 
   childProcesses.set(service.id, child);
   serviceStates[service.id].pid = child.pid || null;
@@ -294,31 +319,34 @@ function renderDashboard() {
   out += `${ESC}?25l`; // Hide cursor
   out += `${ESC}H`;    // Move to (0,0)
 
+  const stripAnsi = (str) => String(str).replace(/\x1b\[[0-9;]*m/g, '');
+  const pad = (str, len) => {
+    const visibleLength = stripAnsi(str).length;
+    if (visibleLength > len) {
+      return stripAnsi(str).slice(0, Math.max(0, len - 1)) + '…';
+    }
+    return str + ' '.repeat(Math.max(0, len - visibleLength));
+  };
+
   // 1. Header Banner
-  const title = ` ${BOLD}${FG_WHITE}L I F E S O L V E R   C O M M A N D   C O C K P I T${RESET}  ${FG_VIOLET}[v3.2.0]${RESET} `;
+  const title = ` ${BOLD}${FG_WHITE}L I F E S O L V E R   C O M M A N D   C O C K P I T${RESET}  ${FG_VIOLET}[v3.2.0]${RESET}`;
   const borderTop = `${FG_DARK}${BOX.tl}${BOX.h.repeat(innerWidth)}${BOX.tr}${RESET}\n`;
-  const bannerLine = `${FG_DARK}${BOX.v}${RESET}  ${FG_EMERALD}⚡${RESET} ${title}${' '.repeat(Math.max(0, innerWidth - 56))}${FG_DARK}${BOX.v}${RESET}\n`;
-  
-  const subLineText = `Edge Ecosystem (${pm.toUpperCase()})  ${FG_DARK}│${RESET}  Node ${process.version}  ${FG_DARK}│${RESET}  Uptime: ${FG_CYAN}${getUptime()}${RESET}  ${FG_DARK}│${RESET}  Filter: ${FG_AMBER}${activeLogFilter.toUpperCase()}${RESET}`;
-  const subLinePadded = `  ${subLineText}${' '.repeat(Math.max(0, innerWidth - 68))}`;
-  const subLine = `${FG_DARK}${BOX.v}${RESET}${subLinePadded}${FG_DARK}${BOX.v}${RESET}\n`;
+  const bannerLine = `${FG_DARK}${BOX.v}${RESET}${pad(`  ${FG_EMERALD}*${RESET}${title}`, innerWidth)}${FG_DARK}${BOX.v}${RESET}\n`;
+
+  const subLineText = `  Edge Ecosystem (${pm.toUpperCase()})  ${FG_DARK}│${RESET}  Node ${process.version}  ${FG_DARK}│${RESET}  Uptime: ${FG_CYAN}${getUptime()}${RESET}  ${FG_DARK}│${RESET}  Filter: ${FG_AMBER}${activeLogFilter.toUpperCase()}${RESET}`;
+  const subLine = `${FG_DARK}${BOX.v}${RESET}${pad(subLineText, innerWidth)}${FG_DARK}${BOX.v}${RESET}\n`;
   const borderMid = `${FG_DARK}${BOX.vl}${BOX.h.repeat(innerWidth)}${BOX.vr}${RESET}\n`;
 
   out += borderTop + bannerLine + subLine + borderMid;
 
   // 2. Services Table Header
-  const colName = 16;
-  const colTarget = 24;
-  const colPort = 8;
-  const colStatus = 14;
-  const colHealth = innerWidth - (colName + colTarget + colPort + colStatus + 6);
+  const colName = 15;
+  const colTarget = 23;
+  const colPort = 7;
+  const colStatus = 12;
+  const colHealth = Math.max(10, innerWidth - (colName + colTarget + colPort + colStatus + 7));
 
-  const pad = (str, len) => {
-    const visibleLength = String(str).replace(/\x1b\[[0-9;]*m/g, '').length;
-    return str + ' '.repeat(Math.max(0, len - visibleLength));
-  };
-
-  const headerRow = `  ${BOLD}${FG_MUTED}SERVICE${RESET}         ${BOLD}${FG_MUTED}TARGET / URL${RESET}            ${BOLD}${FG_MUTED}PORT${RESET}    ${BOLD}${FG_MUTED}STATUS${RESET}        ${BOLD}${FG_MUTED}HEALTH${RESET}`;
+  const headerRow = `  ${pad(`${BOLD}${FG_MUTED}SERVICE${RESET}`, colName)} ${pad(`${BOLD}${FG_MUTED}TARGET / URL${RESET}`, colTarget)} ${pad(`${BOLD}${FG_MUTED}PORT${RESET}`, colPort)} ${pad(`${BOLD}${FG_MUTED}STATUS${RESET}`, colStatus)} ${pad(`${BOLD}${FG_MUTED}HEALTH${RESET}`, colHealth)}`;
   out += `${FG_DARK}${BOX.v}${RESET}${pad(headerRow, innerWidth)}${FG_DARK}${BOX.v}${RESET}\n`;
   out += `${FG_DARK}${BOX.vl}${BOX.h.repeat(innerWidth)}${BOX.vr}${RESET}\n`;
 

@@ -206,7 +206,7 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full rounded-2xl transition-all duration-200 font-sans bg-white dark:bg-[#1f2024] border border-gray-200/80 dark:border-zinc-800 shadow-[0_4px_24px_rgba(0,0,0,0.06)] ${
+      className={`relative w-full rounded-2xl transition-all duration-200 font-sans bg-white border border-gray-200/80 shadow-[0_4px_24px_rgba(0,0,0,0.06)] dark:bg-[#1f2024] dark:border-zinc-800 ${
         isFocused
           ? 'ring-2 ring-[#4772FA]/30 border-[#4772FA] shadow-[0_8px_32px_rgba(71,114,250,0.12)]'
           : 'hover:border-gray-300 dark:hover:border-zinc-700'
@@ -215,8 +215,8 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
       <form onSubmit={handleFormSubmit} className="p-3 sm:p-3.5">
         {/* Input Row */}
         <div className="flex items-center space-x-3">
-          <div className="w-7 h-7 rounded-full bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center shrink-0 text-[#4772FA]">
-            <Plus className="w-4 h-4 stroke-[2.5]" />
+          <div className="rounded-full bg-blue-50 flex items-center justify-center shrink-0 text-[#4772FA] size-7 dark:bg-blue-950/50">
+            <Plus className="stroke-[2.5] size-4" />
           </div>
 
           <input
@@ -227,7 +227,7 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
             placeholder={placeholder}
-            className="flex-1 bg-transparent text-[14px] text-gray-900 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none font-medium"
+            className="flex-1 bg-transparent text-[14px] text-gray-900 font-medium dark:text-gray-100 placeholder:text-gray-400 focus:outline-none"
           />
 
           {onOpenFullModal && (
@@ -235,9 +235,9 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
               type="button"
               title="Open full task creator sheet"
               onClick={onOpenFullModal}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+              className="p-1.5 rounded-lg text-gray-400 transition-colors hover:text-gray-700 hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="size-4" />
             </button>
           )}
 
@@ -245,17 +245,17 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
           <button
             type="submit"
             disabled={!rawText.trim() || createTaskMutation.isPending}
-            className="w-8 h-8 rounded-full bg-[#4772FA] hover:bg-blue-600 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-white shadow-sm transition-transform active:scale-90"
+            className="rounded-full bg-[#4772FA] flex items-center justify-center text-white shadow-sm transition-transform size-8 hover:bg-blue-600 disabled:opacity-30 disabled:cursor-not-allowed active:scale-90"
             title="Add Task (Enter)"
           >
-            <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+            <ArrowRight className="stroke-[2.5] size-4" />
           </button>
         </div>
 
         {/* ── Active Parsed Badges & Quick Action Controls ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2 border-t border-black/[0.06] text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2 border-t border-black/6 text-xs">
           {/* Left: Active Chips */}
-          <div className="flex flex-wrap items-center gap-1.5 min-h-[26px]">
+          <div className="flex flex-wrap items-center gap-1.5 min-h-6.5">
             {/* Priority Chip */}
             <div className="relative">
               <button
@@ -263,13 +263,13 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                 onClick={() => setOpenPicker(openPicker === 'priority' ? null : 'priority')}
                 className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all shadow-sm ${priorityColor}`}
               >
-                <Flag className="w-3 h-3" />
+                <Flag className="size-3" />
                 <span className="capitalize">{effectivePriority}</span>
               </button>
 
               {/* Priority Dropdown */}
               {openPicker === 'priority' && (
-                <div className="absolute top-full mt-2 left-0 z-50 w-36 p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 shadow-xl space-y-0.5 animate-in fade-in">
+                <div className="absolute top-full mt-2 left-0 z-50 w-36 p-1.5 rounded-2xl bg-white border border-gray-200 shadow-xl space-y-0.5 animate-in fade-in dark:bg-zinc-900 dark:border-zinc-800">
                   {(['urgent', 'high', 'medium', 'low', 'none'] as PriorityLevel[]).map((p) => (
                     <button
                       key={p}
@@ -278,10 +278,10 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                         setManualPriority(p);
                         setOpenPicker(null);
                       }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center space-x-2 capitalize transition-colors"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold text-gray-800 flex items-center space-x-2 capitalize transition-colors dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-zinc-800"
                     >
                       <Flag
-                        className={`w-3.5 h-3.5 ${
+                        className={`size-3.5 ${
                           p === 'urgent' || p === 'high'
                             ? 'text-[#E03131]'
                             : p === 'medium'
@@ -305,8 +305,8 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                 onClick={() => setOpenPicker(openPicker === 'date' ? null : 'date')}
                 className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all ${
                   effectiveDueDate
-                    ? 'bg-blue-50 text-[#4772FA] border-blue-200 dark:bg-blue-950/40 dark:border-blue-900/50 font-semibold shadow-2xs'
-                    : 'bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 border-transparent hover:text-gray-900'
+                    ? 'bg-blue-50 text-[#4772FA] border-blue-200 font-semibold shadow-2xs dark:bg-blue-950/40 dark:border-blue-900/50'
+                    : 'bg-gray-100 text-gray-500 border-transparent dark:bg-zinc-800 dark:text-gray-400 hover:text-gray-900'
                 }`}
               >
                 <Calendar className="w-3 h-3 text-[#4772FA]" />
@@ -325,23 +325,23 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                     }}
                     className="hover:text-red-600 ml-0.5"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="size-3" />
                   </span>
                 )}
               </button>
 
               {/* Date Dropdown */}
               {openPicker === 'date' && (
-                <div className="absolute top-full mt-2 left-0 z-50 w-40 p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.12] shadow-[0_12px_36px_rgba(0,0,0,0.15)] space-y-0.5 animate-in fade-in">
+                <div className="absolute top-full mt-2 left-0 z-50 w-40 p-1.5 rounded-2xl bg-white border border-black/8 shadow-[0_12px_36px_rgba(0,0,0,0.15)] space-y-0.5 animate-in fade-in dark:bg-zinc-900 dark:border-white/12">
                   <button
                     type="button"
                     onClick={() => {
                       setManualDueDate(getIsoDate(0));
                       setOpenPicker(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/[0.06] flex items-center space-x-2"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
                   >
-                    <Clock className="w-3.5 h-3.5 text-violet-600" />
+                    <Clock className="text-violet-600 size-3.5" />
                     <span>Today</span>
                   </button>
                   <button
@@ -350,9 +350,9 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                       setManualDueDate(getIsoDate(1));
                       setOpenPicker(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/[0.06] flex items-center space-x-2"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
                   >
-                    <Calendar className="w-3.5 h-3.5 text-cyan-600" />
+                    <Calendar className="text-cyan-600 size-3.5" />
                     <span>Tomorrow</span>
                   </button>
                   <button
@@ -361,9 +361,9 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                       setManualDueDate(getIsoDate(7));
                       setOpenPicker(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/[0.06] flex items-center space-x-2"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
                   >
-                    <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                    <Calendar className="text-indigo-600 size-3.5" />
                     <span>Next Week</span>
                   </button>
                   <button
@@ -372,9 +372,9 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                       setManualDueDate(null);
                       setOpenPicker(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#8d8d93] dark:text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 flex items-center space-x-2"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#8d8d93] flex items-center space-x-2 dark:text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="size-3.5" />
                     <span>No Date</span>
                   </button>
                 </div>
@@ -388,17 +388,17 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                 onClick={() => setOpenPicker(openPicker === 'list' ? null : 'list')}
                 className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all ${
                   selectedList
-                    ? 'bg-white text-[#1d1d1f] border-black/[0.08] shadow-sm font-semibold'
-                    : 'bg-[#f5f5f7] text-[#6e6e73] border-black/[0.04] hover:text-[#1d1d1f]'
+                    ? 'bg-white text-[#1d1d1f] border-black/8 shadow-sm font-semibold'
+                    : 'bg-[#f5f5f7] text-[#6e6e73] border-black/4 hover:text-[#1d1d1f]'
                 }`}
               >
                 {selectedList ? (
                   <span
-                    className="w-2 h-2 rounded-full ring-1 ring-black/[0.1]"
+                    className="rounded-full ring-1 ring-black/10 size-2"
                     style={{ backgroundColor: selectedList.color }}
                   />
                 ) : (
-                  <Folder className="w-3 h-3 text-[#8d8d93]" />
+                  <Folder className="text-[#8d8d93] size-3" />
                 )}
                 <span>{selectedList ? selectedList.name : 'Select List'}</span>
                 {selectedList && (
@@ -409,21 +409,21 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                     }}
                     className="hover:text-red-600 ml-0.5"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="size-3" />
                   </span>
                 )}
               </button>
 
               {/* List Dropdown */}
               {openPicker === 'list' && (
-                <div className="absolute top-full mt-2 left-0 z-50 w-48 max-h-56 overflow-y-auto p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.12] shadow-[0_12px_36px_rgba(0,0,0,0.15)] space-y-0.5 animate-in fade-in">
+                <div className="absolute top-full mt-2 left-0 z-50 w-48 max-h-56 overflow-y-auto p-1.5 rounded-2xl bg-white border border-black/8 shadow-[0_12px_36px_rgba(0,0,0,0.15)] space-y-0.5 animate-in fade-in dark:bg-zinc-900 dark:border-white/12">
                   <button
                     type="button"
                     onClick={() => {
                       setManualListId(null);
                       setOpenPicker(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#6e6e73] dark:text-zinc-400 hover:text-[#1d1d1f] dark:hover:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/[0.06]"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#6e6e73] dark:text-zinc-400 hover:text-[#1d1d1f] hover:bg-[#f5f5f7] dark:hover:text-zinc-100 dark:hover:bg-white/6"
                   >
                     No List (Inbox)
                   </button>
@@ -435,10 +435,10 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                         setManualListId(list.id);
                         setOpenPicker(null);
                       }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#1d1d1f] dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/[0.06] flex items-center space-x-2"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
                     >
                       <span
-                        className="w-2 h-2 rounded-full"
+                        className="rounded-full size-2"
                         style={{ backgroundColor: list.color }}
                       />
                       <span className="truncate">{list.name}</span>
@@ -454,7 +454,7 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                 key={tag}
                 className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-800 border border-cyan-500/30 text-[11px] font-medium"
               >
-                <Tag className="w-2.5 h-2.5" />
+                <Tag className="size-2.5" />
                 <span>#{tag}</span>
                 <button
                   type="button"
@@ -463,19 +463,19 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
                   }}
                   className="hover:text-red-600"
                 >
-                  <X className="w-2.5 h-2.5" />
+                  <X className="size-2.5" />
                 </button>
               </span>
             ))}
           </div>
 
           {/* Right helper info */}
-          <div className="text-[10px] text-[#8d8d93] font-mono hidden md:flex items-center space-x-2">
+          <div className="text-[10px] text-[#8d8d93] font-mono hidden items-center space-x-2 md:flex">
             <span className="flex items-center space-x-1">
-              <Sparkles className="w-3 h-3 text-violet-500" />
+              <Sparkles className="text-violet-500 size-3" />
               <span>Smart detection</span>
             </span>
-            <kbd className="px-1.5 py-0.5 bg-[#f5f5f7] rounded-md border border-black/[0.06] text-[#6e6e73]">
+            <kbd className="px-1.5 py-0.5 bg-[#f5f5f7] rounded-md border border-black/6 text-[#6e6e73]">
               ↵ Enter
             </kbd>
           </div>

@@ -1,11 +1,9 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
 import type { Env, AppVariables } from './types';
 import { authMiddleware } from './_core/auth.middleware';
-import { adminMiddleware } from './_core/admin.middleware';
 import { subscriptionMiddleware } from './_core/subscription.middleware';
-import { jsonOk } from './_core/response';
+import { jsonOk, jsonError } from './_core/response';
 import { authRouter } from './Auth';
 import { plannerRouter } from './Planner';
 import { financeRouter } from './Finance';
@@ -13,26 +11,67 @@ import { adminRouter } from './Admin/AdminRouter';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-const honoLogger = logger();
+// Structured JSON request logging for Cloudflare Workers Logs (skip noisy health probes)
 app.use('*', async (c, next) => {
-  // Silence noisy telemetry and health probes from console logs
   if (c.req.path === '/api/system/probe') {
     return next();
   }
-  return honoLogger(c, next);
+  const start = Date.now();
+  await next();
+  console.log(
+    JSON.stringify({
+      level: 'info',
+      event: 'http_request',
+      method: c.req.method,
+      path: c.req.path,
+      status: c.res.status,
+      durationMs: Date.now() - start
+    })
+  );
 });
-app.use('*', cors({
-  origin: '*',
+
+const apiCors = cors({
+  origin: (origin, c) => {
+    if (!origin) return '*';
+    const allowedOrigins = [
+      c.env.FRONTEND_URL,
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      'http://localhost:8788',
+      'http://127.0.0.1:8788'
+    ].filter(Boolean);
+    if (allowedOrigins.includes(origin) || origin.startsWith('chrome-extension://')) {
+      return origin;
+    }
+    return c.env.FRONTEND_URL || 'https://lifesolver-recreation.workers.dev';
+  },
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization'],
   credentials: true
-}));
+});
+
+app.use('/api/*', apiCors);
+app.use('/adm/api/*', apiCors);
+
+app.onError((err, c) => {
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      event: 'unhandled_worker_error',
+      method: c.req.method,
+      path: c.req.path,
+      error: err instanceof Error ? err.message : String(err)
+    })
+  );
+  return jsonError(c, 'Internal server error', 'INTERNAL_ERROR', 500);
+});
 
 // ── System Diagnostics Probe ──────────────────────
 app.get('/api/system/probe', (c) => {
   return jsonOk(c, {
     status: 'online',
     version: '3.2.0',
+    environment: c.env.ENVIRONMENT || 'production',
     timestamp: new Date().toISOString(),
     cloudflareEdge: true,
     bindings: {
@@ -42,7 +81,8 @@ app.get('/api/system/probe', (c) => {
       r2: !!c.env.R2_BUCKET,
       ai: !!c.env.AI,
       vectorize: !!c.env.VECTORIZE_INDEX,
-      queue: !!c.env.NOTIFICATION_QUEUE
+      queue: !!c.env.NOTIFICATION_QUEUE,
+      assets: !!c.env.ASSETS
     }
   });
 });
@@ -103,5 +143,41 @@ app.get('/api/billing/plans', async (c) => {
 app.route('/api/admin', adminRouter);
 app.route('/adm/api', adminRouter);
 
+// ── Single-Worker SPA Static Asset Fallback ──────
+app.all('/api/*', (c) => jsonError(c, 'API route not found', 'NOT_FOUND', 404));
+app.all('/adm/api/*', (c) => jsonError(c, 'API route not found', 'NOT_FOUND', 404));
+
+app.get('*', async (c) => {
+  if (!c.env.ASSETS) {
+    return c.notFound();
+  }
+  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  if (assetRes.status !== 404) {
+    return assetRes;
+  }
+  // SPA client-side route fallback (e.g. /planner, /finance, /auth) -> /index.html
+  const spaUrl = new URL('/index.html', c.req.url);
+  return c.env.ASSETS.fetch(new Request(spaUrl.toString(), { method: 'GET', headers: c.req.raw.headers }));
+});
+
 export { app };
-export default app;
+
+export default {
+  fetch: app.fetch,
+
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      (async () => {
+        console.log(
+          JSON.stringify({
+            level: 'info',
+            event: 'cron_triggered',
+            cron: controller.cron,
+            scheduledTime: new Date(controller.scheduledTime).toISOString(),
+            environment: env.ENVIRONMENT || 'production'
+          })
+        );
+      })()
+    );
+  }
+} satisfies ExportedHandler<Env>;
