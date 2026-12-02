@@ -64,8 +64,16 @@ export const PlannerPage: React.FC = () => {
 
   // Search & Command Palette
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Selected Task for Detail Drawer
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -138,7 +146,7 @@ export const PlannerPage: React.FC = () => {
         : undefined,
     listId: activeListId || undefined,
     tag: activeTag || undefined,
-    search: searchQuery
+    search: debouncedSearchQuery
   });
 
   const { data: lists = [] } = useTaskLists();

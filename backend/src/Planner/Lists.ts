@@ -13,12 +13,11 @@ import {
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const listsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-listsRoute.use('*', authMiddleware, subscriptionMiddleware);
+listsRoute.use('*', authMiddleware);
 
 // ── Validation Schemas ──────────────────────────────
 const createListSchema = z.object({
@@ -84,72 +83,87 @@ listsRoute.get('/', async (c) => {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
 
-    // 1. Fetch Folders
-    const folders = await db
-      .select()
-      .from(taskFoldersTable)
-      .where(eq(taskFoldersTable.userId, userId))
-      .orderBy(asc(taskFoldersTable.orderIndex), asc(taskFoldersTable.createdAt));
+    const todayStr = getTodayIso();
+    const tomorrowStr = getTomorrowIso();
+    const next7DaysStr = getNext7DaysIso();
 
-    // 2. Fetch Lists
-    let lists = await db
-      .select()
-      .from(taskListsTable)
-      .where(eq(taskListsTable.userId, userId))
-      .orderBy(asc(taskListsTable.orderIndex), asc(taskListsTable.createdAt));
+    // Run folders, lists, columns, per-list counts, and smart view counts in a single parallel roundtrip
+    const [folders, rawLists, columnRows, taskCounts, smartCountRow] = await Promise.all([
+      db
+        .select()
+        .from(taskFoldersTable)
+        .where(eq(taskFoldersTable.userId, userId))
+        .orderBy(asc(taskFoldersTable.orderIndex), asc(taskFoldersTable.createdAt)),
+      db
+        .select()
+        .from(taskListsTable)
+        .where(eq(taskListsTable.userId, userId))
+        .orderBy(asc(taskListsTable.orderIndex), asc(taskListsTable.createdAt)),
+      db
+        .select({ column: taskColumnsTable })
+        .from(taskColumnsTable)
+        .innerJoin(taskListsTable, eq(taskColumnsTable.listId, taskListsTable.id))
+        .where(eq(taskListsTable.userId, userId))
+        .orderBy(asc(taskColumnsTable.orderIndex)),
+      db
+        .select({
+          listId: tasksTable.listId,
+          activeCount: sql<number>`SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END)`,
+          totalCount: sql<number>`count(*)`
+        })
+        .from(tasksTable)
+        .where(eq(tasksTable.userId, userId))
+        .groupBy(tasksTable.listId),
+      db
+        .select({
+          today: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) <= ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
+          tomorrow: sql<number>`COALESCE(SUM(CASE WHEN substr(${tasksTable.dueDate}, 1, 10) = ${tomorrowStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
+          next7Days: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) >= ${todayStr} AND substr(${tasksTable.dueDate}, 1, 10) <= ${next7DaysStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
+          all: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
+          completed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' THEN 1 ELSE 0 END), 0)`,
+          wontDo: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'wont_do' THEN 1 ELSE 0 END), 0)`
+        })
+        .from(tasksTable)
+        .where(eq(tasksTable.userId, userId))
+        .get()
+    ]);
 
-    // 3. Ensure Default Inbox Exists
+    let lists = rawLists;
+
+    // Ensure Default Inbox Exists
     let inboxList = lists.find((l) => l.isInbox === 1);
     if (!inboxList) {
       const inboxId = crypto.randomUUID();
-      const defaultInbox = {
-        id: inboxId,
-        userId,
-        name: 'Inbox',
-        color: '#8b5cf6',
-        icon: 'inbox',
-        folderId: null,
-        isInbox: 1,
-        viewMode: 'list',
-        orderIndex: 0,
-        isArchived: 0
-      };
-      await db.insert(taskListsTable).values(defaultInbox);
-      inboxList = await db.select().from(taskListsTable).where(eq(taskListsTable.id, inboxId)).get();
-      if (inboxList) {
-        lists = [inboxList, ...lists];
+      const insertedInbox = await db
+        .insert(taskListsTable)
+        .values({
+          id: inboxId,
+          userId,
+          name: 'Inbox',
+          color: '#8b5cf6',
+          icon: 'inbox',
+          folderId: null,
+          isInbox: 1,
+          viewMode: 'list',
+          orderIndex: 0,
+          isArchived: 0
+        })
+        .returning()
+        .get();
+      if (insertedInbox) {
+        inboxList = insertedInbox;
+        lists = [insertedInbox, ...lists];
       }
     }
 
-    // 4. Fetch Columns for All User Lists
-    const listIds = lists.map((l) => l.id);
-    let columns: TaskColumn[] = [];
-    if (listIds.length > 0) {
-      columns = await db
-        .select()
-        .from(taskColumnsTable)
-        .where(inArray(taskColumnsTable.listId, listIds))
-        .orderBy(asc(taskColumnsTable.orderIndex));
-    }
-
     const columnsMap = new Map<string, TaskColumn[]>();
-    for (const col of columns) {
+    for (const row of columnRows) {
+      const col = row.column;
       if (!columnsMap.has(col.listId)) {
         columnsMap.set(col.listId, []);
       }
       columnsMap.get(col.listId)!.push(col);
     }
-
-    // 5. Aggregate Task Counts Per List
-    const taskCounts = await db
-      .select({
-        listId: tasksTable.listId,
-        activeCount: sql<number>`SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END)`,
-        totalCount: sql<number>`count(*)`
-      })
-      .from(tasksTable)
-      .where(eq(tasksTable.userId, userId))
-      .groupBy(tasksTable.listId);
 
     const countsMap = new Map<string, { activeCount: number; totalCount: number }>();
     for (const row of taskCounts) {
@@ -171,85 +185,14 @@ listsRoute.get('/', async (c) => {
       };
     });
 
-    // 6. Compute Smart View Counts
-    const todayStr = getTodayIso();
-    const tomorrowStr = getTomorrowIso();
-    const next7DaysStr = getNext7DaysIso();
-
-    const [
-      todayCountRow,
-      tomorrowCountRow,
-      next7DaysCountRow,
-      allActiveCountRow,
-      completedCountRow,
-      wontDoCountRow
-    ] = await Promise.all([
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(
-          and(
-            eq(tasksTable.userId, userId),
-            sql`${tasksTable.dueDate} IS NOT NULL`,
-            sql`substr(${tasksTable.dueDate}, 1, 10) <= ${todayStr}`,
-            sql`${tasksTable.status} NOT IN ('done', 'wont_do', 'archived')`
-          )
-        )
-        .get(),
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(
-          and(
-            eq(tasksTable.userId, userId),
-            sql`substr(${tasksTable.dueDate}, 1, 10) = ${tomorrowStr}`,
-            sql`${tasksTable.status} NOT IN ('done', 'wont_do', 'archived')`
-          )
-        )
-        .get(),
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(
-          and(
-            eq(tasksTable.userId, userId),
-            sql`${tasksTable.dueDate} IS NOT NULL`,
-            sql`substr(${tasksTable.dueDate}, 1, 10) >= ${todayStr}`,
-            sql`substr(${tasksTable.dueDate}, 1, 10) <= ${next7DaysStr}`,
-            sql`${tasksTable.status} NOT IN ('done', 'wont_do', 'archived')`
-          )
-        )
-        .get(),
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(
-          and(
-            eq(tasksTable.userId, userId),
-            sql`${tasksTable.status} NOT IN ('done', 'wont_do', 'archived')`
-          )
-        )
-        .get(),
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(and(eq(tasksTable.userId, userId), eq(tasksTable.status, 'done')))
-        .get(),
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(and(eq(tasksTable.userId, userId), eq(tasksTable.status, 'wont_do')))
-        .get()
-    ]);
-
     const smartCounts = {
-      today: Number(todayCountRow?.count || 0),
-      tomorrow: Number(tomorrowCountRow?.count || 0),
-      next7Days: Number(next7DaysCountRow?.count || 0),
-      all: Number(allActiveCountRow?.count || 0),
+      today: Number(smartCountRow?.today || 0),
+      tomorrow: Number(smartCountRow?.tomorrow || 0),
+      next7Days: Number(smartCountRow?.next7Days || 0),
+      all: Number(smartCountRow?.all || 0),
       inbox: inboxList ? (countsMap.get(inboxList.id)?.activeCount || 0) : 0,
-      completed: Number(completedCountRow?.count || 0),
-      wontDo: Number(wontDoCountRow?.count || 0)
+      completed: Number(smartCountRow?.completed || 0),
+      wontDo: Number(smartCountRow?.wontDo || 0)
     };
 
     return jsonOk(c, {

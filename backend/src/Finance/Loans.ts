@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { loansTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const loansRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-loansRoute.use('*', authMiddleware, subscriptionMiddleware);
+loansRoute.use('*', authMiddleware);
 
 const createLoanSchema = z.object({
   type: z.enum(['given', 'taken']),
@@ -147,16 +146,16 @@ loansRoute.post('/loans/:id/repay', async (c) => {
     const newPaidAmount = currentPaid + parsed.data.repaymentAmount;
     const newStatus = newPaidAmount >= loan.principalAmount ? 'settled' : loan.status;
 
-    // 1. Update loan paidAmount & status
-    await db
-      .update(loansTable)
-      .set({
-        paidAmount: newPaidAmount,
-        status: newStatus
-      })
-      .where(eq(loansTable.id, id));
+    const batchOperations: [any, ...any[]] = [
+      db
+        .update(loansTable)
+        .set({
+          paidAmount: newPaidAmount,
+          status: newStatus
+        })
+        .where(eq(loansTable.id, id))
+    ];
 
-    // 2. Log to general ledger if requested
     let ledgerTx = null;
     if (parsed.data.logToLedger) {
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -180,17 +179,13 @@ loansRoute.post('/loans/:id/repay', async (c) => {
         taskId: null
       };
 
-      await db.insert(financeTable).values(ledgerTx);
+      batchOperations.push(db.insert(financeTable).values(ledgerTx));
     }
 
-    const updatedLoan = await db
-      .select()
-      .from(loansTable)
-      .where(eq(loansTable.id, id))
-      .get();
+    await db.batch(batchOperations);
 
     return jsonOk(c, {
-      loan: updatedLoan,
+      loan: { ...loan, paidAmount: newPaidAmount, status: newStatus },
       transaction: ledgerTx,
       message: newStatus === 'settled' ? 'Loan fully settled!' : 'Loan repayment recorded successfully'
     });

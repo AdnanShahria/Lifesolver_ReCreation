@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { billsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const billsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-billsRoute.use('*', authMiddleware, subscriptionMiddleware);
+billsRoute.use('*', authMiddleware);
 
 const createBillSchema = z.object({
   name: z.string().trim().min(1, 'Bill name is required'),
@@ -142,13 +141,7 @@ billsRoute.post('/bills/:id/pay', async (c) => {
       return jsonError(c, 'Bill not found', 'NOT_FOUND', 404);
     }
 
-    // 1. Mark bill status = 'paid'
-    await db
-      .update(billsTable)
-      .set({ status: 'paid' })
-      .where(eq(billsTable.id, id));
-
-    // 2. Automatically insert an expense record into financeTable
+    // Atomically mark bill paid and log ledger expense in a single batch
     const todayStr = new Date().toISOString().slice(0, 10);
     const txId = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const newTx = {
@@ -164,16 +157,13 @@ billsRoute.post('/bills/:id/pay', async (c) => {
       taskId: null
     };
 
-    await db.insert(financeTable).values(newTx);
-
-    const updatedBill = await db
-      .select()
-      .from(billsTable)
-      .where(eq(billsTable.id, id))
-      .get();
+    await db.batch([
+      db.update(billsTable).set({ status: 'paid' }).where(eq(billsTable.id, id)),
+      db.insert(financeTable).values(newTx)
+    ]);
 
     return jsonOk(c, {
-      bill: updatedBill,
+      bill: { ...bill, status: 'paid' },
       transaction: newTx,
       message: 'Bill marked as paid and logged to ledger'
     });

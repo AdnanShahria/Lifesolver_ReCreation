@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { budgetsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const budgetsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-budgetsRoute.use('*', authMiddleware, subscriptionMiddleware);
+budgetsRoute.use('*', authMiddleware);
 
 const createBudgetSchema = z.object({
   name: z.string().trim().min(1, 'Budget name is required'),
@@ -22,63 +21,73 @@ const createBudgetSchema = z.object({
 
 const updateBudgetSchema = createBudgetSchema.partial();
 
+export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: string) {
+  const currentMonthPrefix = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
+
+  // Fetch budgets and aggregated current-month expenses in 2 parallel queries (eliminates N+1)
+  const [budgets, expenseGroups] = await Promise.all([
+    db
+      .select()
+      .from(budgetsTable)
+      .where(and(eq(budgetsTable.userId, userId), eq(budgetsTable.type, 'budget'))),
+    db
+      .select({
+        budgetId: financeTable.budgetId,
+        category: financeTable.category,
+        total: sql<number>`SUM(${financeTable.amount})`
+      })
+      .from(financeTable)
+      .where(
+        and(
+          eq(financeTable.userId, userId),
+          eq(financeTable.type, 'expense'),
+          sql`${financeTable.date} LIKE ${currentMonthPrefix + '%'}`
+        )
+      )
+      .groupBy(financeTable.budgetId, financeTable.category)
+  ]);
+
+  const enhancedBudgets = budgets.map((b) => {
+    let actualSpent = 0;
+    for (const row of expenseGroups) {
+      if (row.budgetId === b.id || row.category === b.category) {
+        actualSpent += Number(row.total || 0);
+      }
+    }
+
+    const percent = b.targetAmount > 0 ? Math.min(Math.round((actualSpent / b.targetAmount) * 100), 999) : 0;
+    const status = percent >= 100 ? 'exceeded' : percent >= 80 ? 'warning' : 'on-track';
+
+    return {
+      ...b,
+      currentAmount: actualSpent,
+      percentSpent: percent,
+      status,
+      remaining: Math.max(0, b.targetAmount - actualSpent)
+    };
+  });
+
+  const totalTarget = enhancedBudgets.reduce((acc, b) => acc + b.targetAmount, 0);
+  const totalSpent = enhancedBudgets.reduce((acc, b) => acc + b.currentAmount, 0);
+
+  return {
+    budgets: enhancedBudgets,
+    overview: {
+      totalTarget,
+      totalSpent,
+      totalRemaining: Math.max(0, totalTarget - totalSpent),
+      overallPercent: totalTarget > 0 ? Math.round((totalSpent / totalTarget) * 100) : 0
+    }
+  };
+}
+
 // ── GET /budgets ──────────────────────────────────────────────────
 budgetsRoute.get('/budgets', async (c) => {
   try {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
-    const currentMonthPrefix = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
-
-    // Fetch user budgets
-    const budgets = await db
-      .select()
-      .from(budgetsTable)
-      .where(and(eq(budgetsTable.userId, userId), eq(budgetsTable.type, 'budget')));
-
-    // For each budget, compute actual spent in current month
-    const enhancedBudgets = await Promise.all(
-      budgets.map(async (b) => {
-        const spendRow = await db
-          .select({
-            spent: sql<number>`SUM(${financeTable.amount})`
-          })
-          .from(financeTable)
-          .where(
-            and(
-              eq(financeTable.userId, userId),
-              eq(financeTable.type, 'expense'),
-              sql`${financeTable.date} LIKE ${currentMonthPrefix + '%'}`,
-              sql`(${financeTable.budgetId} = ${b.id} OR ${financeTable.category} = ${b.category})`
-            )
-          )
-          .get();
-
-        const actualSpent = Number(spendRow?.spent || 0);
-        const percent = b.targetAmount > 0 ? Math.min(Math.round((actualSpent / b.targetAmount) * 100), 999) : 0;
-        const status = percent >= 100 ? 'exceeded' : percent >= 80 ? 'warning' : 'on-track';
-
-        return {
-          ...b,
-          currentAmount: actualSpent,
-          percentSpent: percent,
-          status,
-          remaining: Math.max(0, b.targetAmount - actualSpent)
-        };
-      })
-    );
-
-    const totalTarget = enhancedBudgets.reduce((acc, b) => acc + b.targetAmount, 0);
-    const totalSpent = enhancedBudgets.reduce((acc, b) => acc + b.currentAmount, 0);
-
-    return jsonOk(c, {
-      budgets: enhancedBudgets,
-      overview: {
-        totalTarget,
-        totalSpent,
-        totalRemaining: Math.max(0, totalTarget - totalSpent),
-        overallPercent: totalTarget > 0 ? Math.round((totalSpent / totalTarget) * 100) : 0
-      }
-    });
+    const result = await fetchBudgetsData(db, userId);
+    return jsonOk(c, result);
   } catch (error: any) {
     console.error('Fetch budgets error:', error);
     return jsonError(c, error?.message || 'Failed to fetch budgets', 'BUDGET_ERROR', 500);

@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { accountsTable, transfersTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const transfersRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-transfersRoute.use('*', authMiddleware, subscriptionMiddleware);
+transfersRoute.use('*', authMiddleware);
 
 // ── Validation Schemas ──────────────────────────────────────────────
 const createTransferSchema = z.object({
@@ -43,23 +42,23 @@ transfersRoute.get('/transfers', async (c) => {
       );
     }
 
-    const rows = await db
-      .select()
-      .from(transfersTable)
-      .where(and(...filters))
-      .orderBy(desc(transfersTable.date), desc(transfersTable.createdAt))
-      .limit(limit);
-
-    // Fetch user accounts to map account names cleanly
-    const accounts = await db
-      .select({
-        id: accountsTable.id,
-        name: accountsTable.name,
-        currency: accountsTable.currency,
-        color: accountsTable.color
-      })
-      .from(accountsTable)
-      .where(eq(accountsTable.userId, userId));
+    const [rows, accounts] = await Promise.all([
+      db
+        .select()
+        .from(transfersTable)
+        .where(and(...filters))
+        .orderBy(desc(transfersTable.date), desc(transfersTable.createdAt))
+        .limit(limit),
+      db
+        .select({
+          id: accountsTable.id,
+          name: accountsTable.name,
+          currency: accountsTable.currency,
+          color: accountsTable.color
+        })
+        .from(accountsTable)
+        .where(eq(accountsTable.userId, userId))
+    ]);
 
     const accountMap = new Map<string, { name: string; currency: string; color: string | null }>();
     for (const acc of accounts) {

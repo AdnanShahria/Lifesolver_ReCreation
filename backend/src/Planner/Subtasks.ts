@@ -9,12 +9,11 @@ import {
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const subtasksRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-subtasksRoute.use('*', authMiddleware, subscriptionMiddleware);
+subtasksRoute.use('*', authMiddleware);
 
 // ── Validation Schemas ──────────────────────────────
 const createSubtaskSchema = z.object({

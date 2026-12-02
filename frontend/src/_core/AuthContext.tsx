@@ -31,6 +31,8 @@ export interface UserSubscription {
 interface AuthResponse {
   token: string;
   user: User;
+  settings?: UserSettings | null;
+  subscription?: UserSubscription | null;
   requiresVerification?: boolean;
   message?: string;
 }
@@ -216,13 +218,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const applySessionMetadata = useCallback((nextSettings?: UserSettings | null, nextSub?: UserSubscription | null) => {
+    if (nextSettings) {
+      setSettings(nextSettings);
+      localStorage.setItem('ls_settings', JSON.stringify(nextSettings));
+    }
+    if (nextSub) {
+      setSubscription(nextSub);
+      localStorage.setItem('ls_subscription', JSON.stringify(nextSub));
+    }
+  }, []);
+
   const loginWithCredentials = async (email: string, password: string): Promise<User> => {
     setIsLoading(true);
     try {
       const res = await api.post<AuthResponse>('/api/auth/login', { email, password });
       login(res.token, res.user);
-      // Fetch full profile / settings in background
-      refreshUser().catch(() => {});
+      if (res.settings !== undefined || res.subscription !== undefined) {
+        applySessionMetadata(res.settings, res.subscription);
+      } else {
+        refreshUser().catch(() => {});
+      }
       return res.user;
     } finally {
       setIsLoading(false);
@@ -234,6 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.post<AuthResponse>('/api/auth/register', { name, email, password });
       login(res.token, res.user);
+      applySessionMetadata(res.settings, res.subscription);
       return {
         user: res.user,
         requiresVerification: Boolean(res.requiresVerification)

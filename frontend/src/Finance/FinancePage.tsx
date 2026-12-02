@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 
 import { 
+  useFinanceBootstrap,
   useLedger, 
   useBudgets, 
   useSavings, 
@@ -67,21 +68,30 @@ export const FinancePage: React.FC = () => {
   const [currency, setCurrency] = useState<'BDT' | 'USD' | 'EUR' | 'INR'>('BDT');
   const [ledgerSubMode, setLedgerSubMode] = useState<'regular' | 'special'>('regular');
 
+  // Consolidated single-request bootstrap for initial render
+  const { data: bootstrapData, isError: isBootstrapError } = useFinanceBootstrap({ isSpecial: 0 });
+  const isBootstrapped = Boolean(bootstrapData) || isBootstrapError;
+
   // Financial Accounts
-  const { data: accountsData, isLoading: isAccountsLoading } = useAccounts();
+  const { data: accountsData, isLoading: isAccountsLoading } = useAccounts({ enabled: isBootstrapped });
   const accounts = accountsData?.accounts ?? DEFAULT_ACCOUNTS;
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
 
-  // Queries
-  const { data: ledgerData, isLoading: isLedgerLoading } = useLedger({
-    isSpecial: ledgerSubMode === 'regular' ? 0 : 1,
-    accountId: selectedAccountId || undefined
+  // Queries (hydrated by bootstrap; lazy-loaded per tab for bills & loans)
+  const { data: ledgerData, isLoading: isLedgerLoading } = useLedger(
+    {
+      isSpecial: ledgerSubMode === 'regular' ? 0 : 1,
+      accountId: selectedAccountId || undefined
+    },
+    { enabled: isBootstrapped }
+  );
+  const { data: budgetsData, isLoading: isBudgetsLoading } = useBudgets({ enabled: isBootstrapped });
+  const { data: savingsData, isLoading: isSavingsLoading } = useSavings({ enabled: isBootstrapped });
+  const { data: billsData, isLoading: isBillsLoading } = useBills({ enabled: activeTab === 'bills' });
+  const { data: loansData, isLoading: isLoansLoading } = useLoans({
+    enabled: activeTab === 'loans' || activeTab === 'ledger'
   });
-  const { data: budgetsData, isLoading: isBudgetsLoading } = useBudgets();
-  const { data: savingsData, isLoading: isSavingsLoading } = useSavings();
-  const { data: billsData, isLoading: isBillsLoading } = useBills();
-  const { data: loansData, isLoading: isLoansLoading } = useLoans();
-  const { data: analyticsData, isLoading: isAnalyticsLoading } = useFinanceAnalytics();
+  const { data: analyticsData, isLoading: isAnalyticsLoading } = useFinanceAnalytics({ enabled: isBootstrapped });
 
   // Modal states
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -138,9 +148,9 @@ export const FinancePage: React.FC = () => {
     setRepaymentModalOpen(true);
   };
 
-  // Counts for badge notifications
-  const overdueBillsCount = billsData?.summary?.overdueCount ?? 0;
-  const activeLoansCount = loansData?.summary?.totalLoansCount ?? 0;
+  // Counts for badge notifications (sourced immediately from bootstrap, updated when tab fetches)
+  const overdueBillsCount = billsData?.summary?.overdueCount ?? bootstrapData?.counts?.overdueBillsCount ?? 0;
+  const activeLoansCount = loansData?.summary?.totalLoansCount ?? bootstrapData?.counts?.activeLoansCount ?? 0;
 
   return (
     <div className={`h-screen w-screen overflow-hidden flex transition-colors duration-200 font-sans ${
@@ -183,7 +193,7 @@ export const FinancePage: React.FC = () => {
                 <button
                   key={curr}
                   onClick={() => setCurrency(curr)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl font-mono font-bold transition-all ${
+                  className={`min-h-9 px-3 py-1.5 rounded-xl font-mono font-bold transition-all ${
                     currency === curr
                       ? 'bg-cyan-500 text-zinc-950 shadow-sm'
                       : isDark
@@ -203,7 +213,7 @@ export const FinancePage: React.FC = () => {
           }`}>
             <button
               onClick={() => setActiveTab('overview')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'overview'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -217,7 +227,7 @@ export const FinancePage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('ledger')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'ledger'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -231,7 +241,7 @@ export const FinancePage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('budgets')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'budgets'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -245,7 +255,7 @@ export const FinancePage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('savings')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'savings'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -259,7 +269,7 @@ export const FinancePage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('bills')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'bills'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -278,7 +288,7 @@ export const FinancePage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('loans')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'loans'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -297,7 +307,7 @@ export const FinancePage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('analytics')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
+              className={`min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-2 transition-all shrink-0 ${
                 activeTab === 'analytics'
                   ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
                   : isDark
@@ -355,7 +365,7 @@ export const FinancePage: React.FC = () => {
                   }`}>
                     <button
                       onClick={() => setLedgerSubMode('regular')}
-                      className={`min-h-[40px] px-4 py-2 rounded-xl font-medium transition-all ${
+                      className={`min-h-10 px-4 py-2 rounded-xl font-medium transition-all ${
                         ledgerSubMode === 'regular'
                           ? 'bg-cyan-500 text-zinc-950 font-bold shadow-md'
                           : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600 hover:text-zinc-950'
@@ -366,7 +376,7 @@ export const FinancePage: React.FC = () => {
 
                     <button
                       onClick={() => setLedgerSubMode('special')}
-                      className={`min-h-[40px] px-4 py-2 rounded-xl font-medium transition-all ${
+                      className={`min-h-10 px-4 py-2 rounded-xl font-medium transition-all ${
                         ledgerSubMode === 'special'
                           ? 'bg-indigo-600 text-white font-bold shadow-md'
                           : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600 hover:text-zinc-950'
@@ -452,7 +462,7 @@ export const FinancePage: React.FC = () => {
       }`}>
         <button
           onClick={() => setActiveTab('overview')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
             activeTab === 'overview' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >
@@ -462,7 +472,7 @@ export const FinancePage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('ledger')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
             activeTab === 'ledger' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >
@@ -472,7 +482,7 @@ export const FinancePage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('budgets')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
             activeTab === 'budgets' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >
@@ -482,7 +492,7 @@ export const FinancePage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('savings')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
             activeTab === 'savings' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >
@@ -492,7 +502,7 @@ export const FinancePage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('bills')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all relative ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all relative ${
             activeTab === 'bills' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >
@@ -505,7 +515,7 @@ export const FinancePage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('loans')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
             activeTab === 'loans' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >
@@ -515,7 +525,7 @@ export const FinancePage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('analytics')}
-          className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
+          className={`min-h-12 min-w-12 flex flex-col items-center justify-center rounded-xl px-2 py-1 transition-all ${
             activeTab === 'analytics' ? 'text-cyan-400 bg-cyan-500/10' : 'text-zinc-500'
           }`}
         >

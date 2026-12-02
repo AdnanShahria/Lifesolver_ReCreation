@@ -61,8 +61,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isSpecial, setIsSpecial] = useState<number>(defaultIsSpecial);
 
-  // Accounts query
-  const { data: accountsData } = useAccounts();
+  // Accounts query (only fetch when modal is open)
+  const { data: accountsData } = useAccounts({ enabled: isOpen });
   const accounts = accountsData?.accounts && accountsData.accounts.length > 0 
     ? accountsData.accounts 
     : DEFAULT_ACCOUNTS;
@@ -121,7 +121,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-5 right-5 min-h-[40px] min-w-[40px] flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+          className="absolute top-5 right-5 min-h-10 min-w-10 flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -141,7 +141,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <button
               type="button"
               onClick={() => setType('income')}
-              className={`min-h-[42px] rounded-xl font-bold text-xs flex items-center justify-center space-x-2 transition-all ${
+              className={`min-h-10.5 rounded-xl font-bold text-xs flex items-center justify-center space-x-2 transition-all ${
                 type === 'income' 
                   ? 'bg-emerald-600 text-white shadow-md' 
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -154,7 +154,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <button
               type="button"
               onClick={() => setType('expense')}
-              className={`min-h-[42px] rounded-xl font-bold text-xs flex items-center justify-center space-x-2 transition-all ${
+              className={`min-h-10.5 rounded-xl font-bold text-xs flex items-center justify-center space-x-2 transition-all ${
                 type === 'expense' 
                   ? 'bg-rose-600 text-white shadow-md' 
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -180,14 +180,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 placeholder="0.00"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full px-4 py-2.5 text-xl font-bold font-mono rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-violet-500 min-h-[46px]"
+                className="w-full px-4 py-2.5 text-xl font-bold font-mono rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-violet-500 min-h-11.5"
               />
             </div>
           </div>
 
           {/* Account Selector Dropdown */}
           <div>
-            <label className="block text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center justify-between">
+            <label className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center justify-between">
               <span className="flex items-center space-x-1.5">
                 <Wallet className="w-3.5 h-3.5 text-violet-500" />
                 <span>Account / Wallet</span>
@@ -197,7 +197,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <select
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-[44px]"
+              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-11"
             >
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
@@ -238,13 +238,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   placeholder="Enter custom category name..."
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-[44px]"
+                  className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-11"
                 />
               ) : (
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-[44px]"
+                  className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-11"
                 >
                   {DEFAULT_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -258,7 +258,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
           {/* Payee / Merchant Input */}
           <div>
-            <label className="block text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
+            <label className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
               <User className="w-3.5 h-3.5 text-zinc-400" />
               <span>Payee / Merchant (Optional)</span>
             </label>
@@ -267,13 +267,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               placeholder="e.g. Unimart, Starbucks, Steam, Landlord..."
               value={payee}
               onChange={(e) => setPayee(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-[44px]"
+              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-11"
             />
           </div>
 
           {/* Notes / Description */}
           <div>
-            <label className="block text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
+            <label className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
               <FileText className="w-3.5 h-3.5 text-zinc-400" />
               <span>Notes / Description (Optional)</span>
             </label>
@@ -282,14 +282,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               placeholder="e.g. Weekly supermarket groceries, monthly subscription..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-[44px]"
+              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-11"
             />
           </div>
 
           {/* Date & Ledger Vault Split */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
+              <label className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
                 <Calendar className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Date</span>
               </label>
@@ -298,19 +298,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-[44px]"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-11"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
+              <label className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1.5 flex items-center space-x-1.5">
                 <Landmark className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Ledger Vault</span>
               </label>
               <select
                 value={isSpecial}
                 onChange={(e) => setIsSpecial(parseInt(e.target.value, 10))}
-                className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-[44px]"
+                className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:border-violet-500 min-h-11"
               >
                 <option value={0}>Everyday Cash (Regular)</option>
                 <option value={1}>Capital Vault (Special)</option>
@@ -323,7 +323,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <button
               type="submit"
               disabled={createMutation.isPending}
-              className="w-full min-h-[46px] rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white font-bold text-sm flex items-center justify-center space-x-2 transition-all shadow-lg shadow-violet-500/20 disabled:opacity-50"
+              className="w-full min-h-11.5 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white font-bold text-sm flex items-center justify-center space-x-2 transition-all shadow-lg shadow-violet-500/20 disabled:opacity-50"
             >
               <span>{createMutation.isPending ? 'Recording Transaction...' : 'Record Transaction'}</span>
             </button>

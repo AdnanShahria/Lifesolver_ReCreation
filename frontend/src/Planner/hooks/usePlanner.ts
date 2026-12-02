@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../_core/api';
 import type {
@@ -181,6 +182,114 @@ export function calculatePlannerStats(tasks: Task[]): PlannerStats {
 
 // ── Query Hooks (Backed by Cloudflare D1 & Hono) ──────────────────
 
+const PLANNER_STALE_TIME = 1000 * 60 * 2; // 2 minutes (mutations keep cache synced)
+export const PLANNER_LISTS_BUNDLE_KEY = ['planner', 'lists-bundle'] as const;
+
+interface PlannerListsBundleResponse {
+  lists?: any[];
+  folders?: any[];
+  smartCounts?: {
+    today?: number;
+    tomorrow?: number;
+    next7Days?: number;
+    all?: number;
+    inbox?: number;
+    completed?: number;
+    wontDo?: number;
+  };
+  inboxId?: string | null;
+}
+
+function selectTaskLists(res: PlannerListsBundleResponse): TaskList[] {
+  const rawLists = Array.isArray(res?.lists) ? res.lists : [];
+  return rawLists.map((l: any) => ({
+    id: l.id,
+    name: l.name,
+    color: l.color || '#8b5cf6',
+    icon: l.icon || 'List',
+    folderId: l.folderId || undefined,
+    taskCount: l.activeCount ?? l.totalCount ?? 0
+  }));
+}
+
+function selectTaskFolders(res: PlannerListsBundleResponse): TaskFolder[] {
+  const rawFolders = Array.isArray(res?.folders) ? res.folders : [];
+  return rawFolders.map((f: any) => ({
+    id: f.id,
+    name: f.name,
+    isCollapsed: Boolean(f.isCollapsed)
+  }));
+}
+
+function selectPlannerStats(res: PlannerListsBundleResponse): PlannerStats {
+  const sc = res?.smartCounts;
+  if (sc) {
+    return {
+      inboxCount: Number(sc.inbox || 0),
+      todayCount: Number(sc.today || 0),
+      tomorrowCount: Number(sc.tomorrow || 0),
+      next7DaysCount: Number(sc.next7Days || 0),
+      allCount: Number(sc.all || 0),
+      overdueCount: 0,
+      completedCount: Number(sc.completed || 0),
+      wontDoCount: Number(sc.wontDo || 0)
+    };
+  }
+  return {
+    inboxCount: 0,
+    todayCount: 0,
+    tomorrowCount: 0,
+    next7DaysCount: 0,
+    allCount: 0,
+    overdueCount: 0,
+    completedCount: 0,
+    wontDoCount: 0
+  };
+}
+
+function buildNormalizedTaskParams(filter?: {
+  smartView?: SmartView;
+  listId?: string;
+  search?: string;
+}) {
+  const serverFilter: { search?: string; listId?: string; dueDate?: string; status?: string } = {};
+
+  if (filter?.search && filter.search.trim()) {
+    serverFilter.search = filter.search.trim();
+  }
+  if (filter?.listId) {
+    serverFilter.listId = filter.listId;
+  }
+  if (filter?.smartView) {
+    switch (filter.smartView) {
+      case 'inbox':
+        serverFilter.listId = 'inbox';
+        break;
+      case 'today':
+        serverFilter.dueDate = 'today';
+        break;
+      case 'tomorrow':
+        serverFilter.dueDate = 'tomorrow';
+        break;
+      case '7days':
+        serverFilter.dueDate = '7days';
+        break;
+      case 'wont_do':
+        serverFilter.status = 'wont_do';
+        break;
+      case 'completed':
+        serverFilter.status = 'done';
+        break;
+      case 'all':
+      case 'matrix':
+      default:
+        break;
+    }
+  }
+
+  return serverFilter;
+}
+
 export function useTasks(filter?: {
   smartView?: SmartView;
   listId?: string;
@@ -188,167 +297,84 @@ export function useTasks(filter?: {
   search?: string;
   quadrant?: 'q1' | 'q2' | 'q3' | 'q4';
 }) {
+  const serverFilter = buildNormalizedTaskParams(filter);
+  const tagFilter = filter?.tag;
+  const quadrantFilter = filter?.quadrant;
+
+  const selectFilteredTasks = useCallback(
+    (tasks: Task[]): Task[] => {
+      let result = tasks;
+      if (tagFilter) {
+        const cleanTag = tagFilter.replace(/^#/, '').toLowerCase();
+        result = result.filter((t) => t.tags.some((tg) => tg.toLowerCase() === cleanTag));
+      }
+      if (quadrantFilter) {
+        result = result.filter((t) => {
+          if (quadrantFilter === 'q1') return t.priority === 'urgent';
+          if (quadrantFilter === 'q2') return t.priority === 'high';
+          if (quadrantFilter === 'q3') return t.priority === 'medium';
+          if (quadrantFilter === 'q4') return t.priority === 'low';
+          return true;
+        });
+      }
+      return result;
+    },
+    [tagFilter, quadrantFilter]
+  );
+
   return useQuery({
-    queryKey: ['planner', 'tasks', filter],
+    queryKey: ['planner', 'tasks', serverFilter],
     queryFn: async (): Promise<Task[]> => {
       const params = new URLSearchParams();
-
-      if (filter?.search && filter.search.trim()) {
-        params.set('search', filter.search.trim());
-      }
-
-      if (filter?.listId) {
-        params.set('listId', filter.listId);
-      }
-
-      if (filter?.smartView) {
-        switch (filter.smartView) {
-          case 'inbox':
-            params.set('listId', 'inbox');
-            break;
-          case 'today':
-            params.set('dueDate', 'today');
-            break;
-          case 'tomorrow':
-            params.set('dueDate', 'tomorrow');
-            break;
-          case '7days':
-            params.set('dueDate', '7days');
-            break;
-          case 'wont_do':
-            params.set('status', 'wont_do');
-            break;
-          case 'completed':
-            params.set('status', 'done');
-            break;
-          case 'all':
-          case 'matrix':
-          default:
-            break;
-        }
-      }
+      if (serverFilter.search) params.set('search', serverFilter.search);
+      if (serverFilter.listId) params.set('listId', serverFilter.listId);
+      if (serverFilter.dueDate) params.set('dueDate', serverFilter.dueDate);
+      if (serverFilter.status) params.set('status', serverFilter.status);
 
       const qs = params.toString();
       const endpoint = `/api/planner/tasks${qs ? `?${qs}` : ''}`;
       const res = await api.get<{ tasks?: any[]; total?: number }>(endpoint);
       const rawTasks = Array.isArray(res?.tasks) ? res.tasks : [];
-      let tasks = rawTasks.map(normalizeTask);
-
-      // Client-side tag filtering
-      if (filter?.tag) {
-        const cleanTag = filter.tag.replace(/^#/, '').toLowerCase();
-        tasks = tasks.filter((t) => t.tags.some((tg) => tg.toLowerCase() === cleanTag));
-      }
-
-      // Client-side quadrant filtering for Eisenhower matrix
-      if (filter?.quadrant) {
-        tasks = tasks.filter((t) => {
-          if (filter.quadrant === 'q1') return t.priority === 'urgent';
-          if (filter.quadrant === 'q2') return t.priority === 'high';
-          if (filter.quadrant === 'q3') return t.priority === 'medium';
-          if (filter.quadrant === 'q4') return t.priority === 'low';
-          return true;
-        });
-      }
-
-      return tasks;
+      return rawTasks.map(normalizeTask);
     },
-    staleTime: 1000 * 5
+    select: tagFilter || quadrantFilter ? selectFilteredTasks : undefined,
+    staleTime: PLANNER_STALE_TIME
+  });
+}
+
+function usePlannerListsBundle<T>(select: (res: PlannerListsBundleResponse) => T) {
+  return useQuery({
+    queryKey: PLANNER_LISTS_BUNDLE_KEY,
+    queryFn: () => api.get<PlannerListsBundleResponse>('/api/planner/lists'),
+    select,
+    staleTime: PLANNER_STALE_TIME
   });
 }
 
 export function useTaskLists() {
-  return useQuery({
-    queryKey: ['planner', 'lists'],
-    queryFn: async (): Promise<TaskList[]> => {
-      const res = await api.get<{
-        lists?: any[];
-        folders?: any[];
-        smartCounts?: any;
-        inboxId?: string | null;
-      }>('/api/planner/lists');
-
-      const rawLists = Array.isArray(res?.lists) ? res.lists : [];
-      return rawLists.map((l: any) => ({
-        id: l.id,
-        name: l.name,
-        color: l.color || '#8b5cf6',
-        icon: l.icon || 'List',
-        folderId: l.folderId || undefined,
-        taskCount: l.activeCount ?? l.totalCount ?? 0
-      }));
-    },
-    staleTime: 1000 * 10
-  });
+  return usePlannerListsBundle(selectTaskLists);
 }
 
 export function useTaskFolders() {
-  return useQuery({
-    queryKey: ['planner', 'folders'],
-    queryFn: async (): Promise<TaskFolder[]> => {
-      const res = await api.get<{
-        lists?: any[];
-        folders?: any[];
-        smartCounts?: any;
-      }>('/api/planner/lists');
-
-      const rawFolders = Array.isArray(res?.folders) ? res.folders : [];
-      return rawFolders.map((f: any) => ({
-        id: f.id,
-        name: f.name,
-        isCollapsed: Boolean(f.isCollapsed)
-      }));
-    },
-    staleTime: 1000 * 10
-  });
+  return usePlannerListsBundle(selectTaskFolders);
 }
 
 export function usePlannerStats() {
-  return useQuery({
-    queryKey: ['planner', 'stats'],
-    queryFn: async (): Promise<PlannerStats> => {
-      const res = await api.get<{
-        smartCounts?: {
-          today?: number;
-          tomorrow?: number;
-          next7Days?: number;
-          all?: number;
-          inbox?: number;
-          completed?: number;
-          wontDo?: number;
-        };
-      }>('/api/planner/lists');
-
-      const sc = res?.smartCounts;
-      if (sc) {
-        return {
-          inboxCount: Number(sc.inbox || 0),
-          todayCount: Number(sc.today || 0),
-          tomorrowCount: Number(sc.tomorrow || 0),
-          next7DaysCount: Number(sc.next7Days || 0),
-          allCount: Number(sc.all || 0),
-          overdueCount: 0,
-          completedCount: Number(sc.completed || 0),
-          wontDoCount: Number(sc.wontDo || 0)
-        };
-      }
-
-      return {
-        inboxCount: 0,
-        todayCount: 0,
-        tomorrowCount: 0,
-        next7DaysCount: 0,
-        allCount: 0,
-        overdueCount: 0,
-        completedCount: 0,
-        wontDoCount: 0
-      };
-    },
-    staleTime: 1000 * 5
-  });
+  return usePlannerListsBundle(selectPlannerStats);
 }
 
 // ── Task Mutations (Real D1 Database Persistence) ─────────────────
+
+function patchCachedTask(
+  queryClient: ReturnType<typeof useQueryClient>,
+  taskId: string,
+  updater: (task: Task) => Task
+) {
+  queryClient.setQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] }, (old) => {
+    if (!Array.isArray(old)) return old;
+    return old.map((t) => (t.id === taskId ? updater(t) : t));
+  });
+}
 
 export function useCreateTask() {
   const queryClient = useQueryClient();
@@ -384,7 +410,8 @@ export function useCreateTask() {
       return normalizeTask(res.task);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
 }
@@ -399,8 +426,10 @@ export function useSetTaskWontDo() {
       });
       return normalizeTask(res.task);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+    onSuccess: (updatedTask) => {
+      patchCachedTask(queryClient, updatedTask.id, () => updatedTask);
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
 }
@@ -417,7 +446,8 @@ export function useBatchTasks() {
       return await api.post<{ success: boolean; count: number }>('/api/planner/tasks/batch', payload);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
 }
@@ -439,8 +469,17 @@ export function useUpdateTask() {
       const res = await api.put<{ task: any }>(`/api/planner/tasks/${taskId}`, payload);
       return normalizeTask(res.task);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+    onSuccess: (updatedTask, { data }) => {
+      patchCachedTask(queryClient, updatedTask.id, () => updatedTask);
+      const membershipChanged =
+        data.status !== undefined ||
+        data.completed !== undefined ||
+        data.dueDate !== undefined ||
+        data.listId !== undefined;
+      if (membershipChanged) {
+        queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+        queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+      }
     }
   });
 }
@@ -453,8 +492,21 @@ export function useDeleteTask() {
       await api.delete(`/api/planner/tasks/${taskId}`);
       return taskId;
     },
+    onMutate: async (taskId) => {
+      await queryClient.cancelQueries({ queryKey: ['planner', 'tasks'] });
+      const previous = queryClient.getQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] });
+      queryClient.setQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] }, (old) =>
+        Array.isArray(old) ? old.filter((t) => t.id !== taskId) : old
+      );
+      return { previous };
+    },
+    onError: (_err, _taskId, context) => {
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
 }
@@ -467,8 +519,29 @@ export function useToggleTaskComplete() {
       const res = await api.patch<{ task: any }>(`/api/planner/tasks/${taskId}/status`, {});
       return normalizeTask(res.task);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+    onMutate: async (taskId) => {
+      await queryClient.cancelQueries({ queryKey: ['planner', 'tasks'] });
+      const previous = queryClient.getQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] });
+      patchCachedTask(queryClient, taskId, (t) => {
+        const nextCompleted = !(t.completed || t.status === 'done');
+        return {
+          ...t,
+          completed: nextCompleted,
+          wontDo: false,
+          status: nextCompleted ? 'done' : 'todo'
+        };
+      });
+      return { previous };
+    },
+    onError: (_err, _taskId, context) => {
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
+    },
+    onSuccess: (updatedTask) => {
+      patchCachedTask(queryClient, updatedTask.id, () => updatedTask);
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
 }
@@ -503,8 +576,11 @@ export function useAddSubtask() {
         createdAt: st.createdAt || new Date().toISOString()
       };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+    onSuccess: (newSubtask, { taskId }) => {
+      patchCachedTask(queryClient, taskId, (t) => ({
+        ...t,
+        subtasks: [...(t.subtasks || []), newSubtask]
+      }));
     }
   });
 }
@@ -514,7 +590,6 @@ export function useToggleSubtask() {
 
   return useMutation({
     mutationFn: async ({
-      taskId,
       subtaskId,
       completed
     }: {
@@ -527,8 +602,21 @@ export function useToggleSubtask() {
         isCompleted: isCompletedVal
       });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+    onMutate: async ({ taskId, subtaskId, completed }) => {
+      await queryClient.cancelQueries({ queryKey: ['planner', 'tasks'] });
+      const previous = queryClient.getQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] });
+      patchCachedTask(queryClient, taskId, (t) => ({
+        ...t,
+        subtasks: (t.subtasks || []).map((st) =>
+          st.id === subtaskId ? { ...st, completed: completed ?? !st.completed } : st
+        )
+      }));
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
     }
   });
 }
@@ -538,7 +626,6 @@ export function useDeleteSubtask() {
 
   return useMutation({
     mutationFn: async ({
-      taskId,
       subtaskId
     }: {
       taskId: string;
@@ -546,8 +633,19 @@ export function useDeleteSubtask() {
     }): Promise<void> => {
       await api.delete(`/api/planner/tasks/subtasks/${subtaskId}`);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+    onMutate: async ({ taskId, subtaskId }) => {
+      await queryClient.cancelQueries({ queryKey: ['planner', 'tasks'] });
+      const previous = queryClient.getQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] });
+      patchCachedTask(queryClient, taskId, (t) => ({
+        ...t,
+        subtasks: (t.subtasks || []).filter((st) => st.id !== subtaskId)
+      }));
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
     }
   });
 }
@@ -583,8 +681,14 @@ export function useCreateList() {
         taskCount: 0
       };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner', 'lists'] });
+    onSuccess: (createdList) => {
+      queryClient.setQueryData<PlannerListsBundleResponse>(PLANNER_LISTS_BUNDLE_KEY, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          lists: [...(old.lists || []), { ...createdList, activeCount: 0, totalCount: 0 }]
+        };
+      });
     }
   });
 }
@@ -598,7 +702,8 @@ export function useDeleteList() {
       return listId;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner'] });
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
 }
@@ -608,14 +713,23 @@ export function useToggleFolderCollapse() {
 
   return useMutation({
     mutationFn: async (folderId: string): Promise<void> => {
-      // Toggle folder locally and in state
-      queryClient.setQueryData<TaskFolder[]>(['planner', 'folders'], (old) => {
-        if (!old) return [];
-        return old.map((f) => (f.id === folderId ? { ...f, isCollapsed: !f.isCollapsed } : f));
+      const bundle = queryClient.getQueryData<PlannerListsBundleResponse>(PLANNER_LISTS_BUNDLE_KEY);
+      const target = bundle?.folders?.find((f: any) => f.id === folderId);
+      const nextCollapsed = target ? !Boolean(target.isCollapsed) : true;
+
+      queryClient.setQueryData<PlannerListsBundleResponse>(PLANNER_LISTS_BUNDLE_KEY, (old) => {
+        if (!old || !Array.isArray(old.folders)) return old;
+        return {
+          ...old,
+          folders: old.folders.map((f: any) =>
+            f.id === folderId ? { ...f, isCollapsed: nextCollapsed ? 1 : 0 } : f
+          )
+        };
       });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner', 'folders'] });
+
+      await api.put(`/api/planner/lists/folders/${folderId}`, {
+        isCollapsed: nextCollapsed ? 1 : 0
+      });
     }
   });
 }
@@ -637,8 +751,14 @@ export function useCreateFolder() {
         isCollapsed: Boolean(f.isCollapsed)
       };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['planner', 'folders'] });
+    onSuccess: (createdFolder) => {
+      queryClient.setQueryData<PlannerListsBundleResponse>(PLANNER_LISTS_BUNDLE_KEY, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          folders: [...(old.folders || []), { ...createdFolder, isCollapsed: createdFolder.isCollapsed ? 1 : 0 }]
+        };
+      });
     }
   });
 }

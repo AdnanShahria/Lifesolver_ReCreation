@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { financeTable, budgetsTable, accountsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const ledgerRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-ledgerRoute.use('*', authMiddleware, subscriptionMiddleware);
+ledgerRoute.use('*', authMiddleware);
 
 // ── Validation Schemas ──────────────────────────────────────────────
 const createTransactionSchema = z.object({
@@ -28,101 +27,58 @@ const createTransactionSchema = z.object({
 
 const updateTransactionSchema = createTransactionSchema.partial();
 
-// ── GET /ledger (Transactions + Real-time Computed Balances) ──────
-ledgerRoute.get('/ledger', async (c) => {
-  try {
-    const userId = c.get('userId')!;
-    const db = getDb(c.env);
+export interface FetchLedgerOptions {
+  isSpecial?: string;
+  type?: string;
+  category?: string;
+  accountId?: string;
+  limit?: number;
+  cursor?: string;
+}
 
-    const isSpecialParam = c.req.query('isSpecial');
-    const typeParam = c.req.query('type');
-    const categoryParam = c.req.query('category');
-    const accountIdParam = c.req.query('accountId');
-    const limit = Math.min(parseInt(c.req.query('limit') || '50', 10), 100);
-    const cursor = c.req.query('cursor');
+export async function fetchLedgerData(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  opts: FetchLedgerOptions = {}
+) {
+  const limit = Math.min(opts.limit ?? 50, 100);
+  const currentMonthPrefix = new Date().toISOString().slice(0, 7); // YYYY-MM
 
-    // 1. Compute dynamic balances server-side
-    const balanceFilters = [eq(financeTable.userId, userId)];
-    if (accountIdParam) {
-      balanceFilters.push(eq(financeTable.accountId, accountIdParam));
-    }
+  const balanceFilters = [eq(financeTable.userId, userId)];
+  if (opts.accountId) {
+    balanceFilters.push(eq(financeTable.accountId, opts.accountId));
+  }
 
-    const balanceRows = await db
+  const filters = [eq(financeTable.userId, userId)];
+  if (opts.isSpecial !== undefined && opts.isSpecial !== 'all') {
+    filters.push(eq(financeTable.isSpecial, parseInt(opts.isSpecial, 10)));
+  }
+  if (opts.type === 'income' || opts.type === 'expense') {
+    filters.push(eq(financeTable.type, opts.type));
+  }
+  if (opts.category) {
+    filters.push(eq(financeTable.category, opts.category));
+  }
+  if (opts.accountId) {
+    filters.push(eq(financeTable.accountId, opts.accountId));
+  }
+  if (opts.cursor) {
+    filters.push(lt(financeTable.createdAt, opts.cursor));
+  }
+
+  // Run combined balance+monthly aggregation and paginated rows in parallel
+  const [summaryRows, rows] = await Promise.all([
+    db
       .select({
         type: financeTable.type,
         isSpecial: financeTable.isSpecial,
-        total: sql<number>`SUM(${financeTable.amount})`
+        total: sql<number>`SUM(${financeTable.amount})`,
+        monthlyTotal: sql<number>`SUM(CASE WHEN ${financeTable.date} LIKE ${currentMonthPrefix + '%'} THEN ${financeTable.amount} ELSE 0 END)`
       })
       .from(financeTable)
       .where(and(...balanceFilters))
-      .groupBy(financeTable.type, financeTable.isSpecial);
-
-    let regularIncome = 0;
-    let regularExpense = 0;
-    let specialIncome = 0;
-    let specialExpense = 0;
-
-    for (const row of balanceRows) {
-      const amount = Number(row.total || 0);
-      if (row.isSpecial === 1) {
-        if (row.type === 'income') specialIncome += amount;
-        else specialExpense += amount;
-      } else {
-        if (row.type === 'income') regularIncome += amount;
-        else regularExpense += amount;
-      }
-    }
-
-    const regularBalance = regularIncome - regularExpense;
-    const specialBalance = specialIncome - specialExpense;
-    const totalBalance = regularBalance + specialBalance;
-
-    // Current month metrics
-    const currentMonthPrefix = new Date().toISOString().slice(0, 7); // YYYY-MM
-    const currentMonthFilters = [
-      eq(financeTable.userId, userId),
-      sql`${financeTable.date} LIKE ${currentMonthPrefix + '%'}`
-    ];
-    if (accountIdParam) {
-      currentMonthFilters.push(eq(financeTable.accountId, accountIdParam));
-    }
-
-    const currentMonthRows = await db
-      .select({
-        type: financeTable.type,
-        total: sql<number>`SUM(${financeTable.amount})`
-      })
-      .from(financeTable)
-      .where(and(...currentMonthFilters))
-      .groupBy(financeTable.type);
-
-    let monthlyIncome = 0;
-    let monthlyExpense = 0;
-    for (const r of currentMonthRows) {
-      if (r.type === 'income') monthlyIncome += Number(r.total || 0);
-      else monthlyExpense += Number(r.total || 0);
-    }
-
-    // 2. Fetch paginated transactions with account info
-    const filters = [eq(financeTable.userId, userId)];
-
-    if (isSpecialParam !== undefined && isSpecialParam !== 'all') {
-      filters.push(eq(financeTable.isSpecial, parseInt(isSpecialParam, 10)));
-    }
-    if (typeParam === 'income' || typeParam === 'expense') {
-      filters.push(eq(financeTable.type, typeParam));
-    }
-    if (categoryParam) {
-      filters.push(eq(financeTable.category, categoryParam));
-    }
-    if (accountIdParam) {
-      filters.push(eq(financeTable.accountId, accountIdParam));
-    }
-    if (cursor) {
-      filters.push(lt(financeTable.createdAt, cursor));
-    }
-
-    const rows = await db
+      .groupBy(financeTable.type, financeTable.isSpecial),
+    db
       .select({
         id: financeTable.id,
         userId: financeTable.userId,
@@ -147,28 +103,72 @@ ledgerRoute.get('/ledger', async (c) => {
       .leftJoin(accountsTable, eq(financeTable.accountId, accountsTable.id))
       .where(and(...filters))
       .orderBy(desc(financeTable.date), desc(financeTable.createdAt))
-      .limit(limit + 1);
+      .limit(limit + 1)
+  ]);
 
-    const hasMore = rows.length > limit;
-    const transactions = hasMore ? rows.slice(0, limit) : rows;
-    const nextCursor = hasMore ? transactions[transactions.length - 1].createdAt : null;
+  let regularIncome = 0;
+  let regularExpense = 0;
+  let specialIncome = 0;
+  let specialExpense = 0;
+  let monthlyIncome = 0;
+  let monthlyExpense = 0;
 
-    return jsonOk(c, {
-      transactions,
-      nextCursor,
-      summary: {
-        totalBalance,
-        regularBalance,
-        regularIncome,
-        regularExpense,
-        specialBalance,
-        specialIncome,
-        specialExpense,
-        monthlyIncome,
-        monthlyExpense,
-        netSavingsRate: monthlyIncome > 0 ? Math.round(((monthlyIncome - monthlyExpense) / monthlyIncome) * 100) : 0
-      }
+  for (const row of summaryRows) {
+    const amount = Number(row.total || 0);
+    const monthly = Number(row.monthlyTotal || 0);
+    if (row.type === 'income') {
+      monthlyIncome += monthly;
+      if (row.isSpecial === 1) specialIncome += amount;
+      else regularIncome += amount;
+    } else {
+      monthlyExpense += monthly;
+      if (row.isSpecial === 1) specialExpense += amount;
+      else regularExpense += amount;
+    }
+  }
+
+  const regularBalance = regularIncome - regularExpense;
+  const specialBalance = specialIncome - specialExpense;
+  const totalBalance = regularBalance + specialBalance;
+
+  const hasMore = rows.length > limit;
+  const transactions = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? transactions[transactions.length - 1].createdAt : null;
+
+  return {
+    transactions,
+    nextCursor,
+    summary: {
+      totalBalance,
+      regularBalance,
+      regularIncome,
+      regularExpense,
+      specialBalance,
+      specialIncome,
+      specialExpense,
+      monthlyIncome,
+      monthlyExpense,
+      netSavingsRate: monthlyIncome > 0 ? Math.round(((monthlyIncome - monthlyExpense) / monthlyIncome) * 100) : 0
+    }
+  };
+}
+
+// ── GET /ledger (Transactions + Real-time Computed Balances) ──────
+ledgerRoute.get('/ledger', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const db = getDb(c.env);
+
+    const result = await fetchLedgerData(db, userId, {
+      isSpecial: c.req.query('isSpecial'),
+      type: c.req.query('type'),
+      category: c.req.query('category'),
+      accountId: c.req.query('accountId'),
+      limit: parseInt(c.req.query('limit') || '50', 10),
+      cursor: c.req.query('cursor')
     });
+
+    return jsonOk(c, result);
   } catch (error: any) {
     console.error('Fetch ledger error:', error);
     return jsonError(c, error?.message || 'Failed to fetch financial ledger', 'LEDGER_ERROR', 500);

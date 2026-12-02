@@ -40,22 +40,10 @@ registerRoute.post('/register', async (c) => {
     // Hash password with Web Crypto PBKDF2 (100k iterations + 16-byte random salt)
     const { hashHex, saltHex } = await hashPassword(password);
     const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-
-    // 1. Create User (Instant Verification Enabled)
-    await db.insert(usersTable).values({
-      id: userId,
-      name,
-      email,
-      passwordHash: hashHex,
-      passwordSalt: saltHex,
-      preferences: '{}',
-      avatarUrl: null,
-      isVerified: 1
-    });
-
-    // 2. Initialize Default Settings
     const settingId = `set_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    await db.insert(settingsTable).values({
+    const subId = `sub_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+
+    const defaultSettings = {
       id: settingId,
       userId,
       theme: 'dark',
@@ -64,18 +52,32 @@ registerRoute.post('/register', async (c) => {
       notificationsEnabled: 1,
       monthlyBudget: 0,
       dockShortcuts: JSON.stringify(['planner', 'mind', 'finance', 'health'])
-    });
+    };
 
-    // 3. Initialize Free Subscription
-    const subId = `sub_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    await db.insert(subscriptionsTable).values({
+    const defaultSubscription = {
       id: subId,
       userId,
       planId: 'free',
       status: 'active'
-    });
+    };
 
-    // 4. Sign JWT Session
+    // Batch user, settings, and free subscription creation in a single D1 roundtrip
+    await db.batch([
+      db.insert(usersTable).values({
+        id: userId,
+        name,
+        email,
+        passwordHash: hashHex,
+        passwordSalt: saltHex,
+        preferences: '{}',
+        avatarUrl: null,
+        isVerified: 1
+      }),
+      db.insert(settingsTable).values(defaultSettings),
+      db.insert(subscriptionsTable).values(defaultSubscription)
+    ]);
+
+    // Sign JWT Session
     const token = await signUserToken(
       { id: userId, email, name },
       c.env.JWT_SECRET
@@ -91,6 +93,11 @@ registerRoute.post('/register', async (c) => {
           email,
           isVerified: true,
           avatarUrl: null
+        },
+        settings: defaultSettings,
+        subscription: {
+          planId: 'free',
+          status: 'active'
         },
         requiresVerification: false,
         message: 'Account created successfully.'

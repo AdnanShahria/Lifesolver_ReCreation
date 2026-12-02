@@ -16,7 +16,7 @@ import type { Env, AppVariables } from '../types';
 
 export const tasksRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-tasksRoute.use('*', authMiddleware, subscriptionMiddleware);
+tasksRoute.use('*', authMiddleware);
 
 // ── Validation Schemas ──────────────────────────────
 const createTaskSchema = z.object({
@@ -277,21 +277,22 @@ tasksRoute.get('/:id', async (c) => {
     const id = c.req.param('id');
     const db = getDb(c.env);
 
-    const task = await db
-      .select()
-      .from(tasksTable)
-      .where(and(eq(tasksTable.id, id), eq(tasksTable.userId, userId)))
-      .get();
+    const [task, subtasks] = await Promise.all([
+      db
+        .select()
+        .from(tasksTable)
+        .where(and(eq(tasksTable.id, id), eq(tasksTable.userId, userId)))
+        .get(),
+      db
+        .select()
+        .from(taskSubtasksTable)
+        .where(eq(taskSubtasksTable.taskId, id))
+        .orderBy(asc(taskSubtasksTable.orderIndex), asc(taskSubtasksTable.createdAt))
+    ]);
 
     if (!task) {
       return jsonError(c, 'Task not found', 'NOT_FOUND', 404);
     }
-
-    const subtasks = await db
-      .select()
-      .from(taskSubtasksTable)
-      .where(eq(taskSubtasksTable.taskId, id))
-      .orderBy(asc(taskSubtasksTable.orderIndex), asc(taskSubtasksTable.createdAt));
 
     return jsonOk(c, {
       task: formatTaskResponse(task, subtasks)
@@ -303,7 +304,7 @@ tasksRoute.get('/:id', async (c) => {
 });
 
 // ── POST / (Create Task) ────────────────────────────
-tasksRoute.post('/', async (c) => {
+tasksRoute.post('/', subscriptionMiddleware, async (c) => {
   try {
     const userId = c.get('userId')!;
     const body = await c.req.json();
@@ -318,16 +319,36 @@ tasksRoute.post('/', async (c) => {
     }
 
     const db = getDb(c.env);
-
-    // 1. Subscription Tier Limit Check
     const userPlan = c.get('userPlan');
-    if (userPlan && userPlan.limits.tasks !== -1) {
-      const activeCountResult = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(tasksTable)
-        .where(and(eq(tasksTable.userId, userId), ne(tasksTable.status, 'done')))
-        .get();
+    const needsLimitCheck = Boolean(userPlan && userPlan.limits.tasks !== -1);
+    let listId = parsed.data.listId;
 
+    // 1. Run plan limit check + inbox lookup (or maxOrder lookup) in parallel
+    const [activeCountResult, inboxList, initialMaxOrder] = await Promise.all([
+      needsLimitCheck
+        ? db
+            .select({ count: sql<number>`count(*)` })
+            .from(tasksTable)
+            .where(and(eq(tasksTable.userId, userId), ne(tasksTable.status, 'done')))
+            .get()
+        : Promise.resolve(undefined),
+      !listId
+        ? db
+            .select()
+            .from(taskListsTable)
+            .where(and(eq(taskListsTable.userId, userId), eq(taskListsTable.isInbox, 1)))
+            .get()
+        : Promise.resolve(undefined),
+      listId && parsed.data.orderIndex === undefined
+        ? db
+            .select({ maxOrder: sql<number>`max(${tasksTable.orderIndex})` })
+            .from(tasksTable)
+            .where(and(eq(tasksTable.userId, userId), eq(tasksTable.listId, listId)))
+            .get()
+        : Promise.resolve(undefined)
+    ]);
+
+    if (needsLimitCheck && userPlan) {
       const activeCount = Number(activeCountResult?.count || 0);
       if (activeCount >= userPlan.limits.tasks) {
         return jsonError(
@@ -340,14 +361,7 @@ tasksRoute.post('/', async (c) => {
     }
 
     // 2. Resolve default list (Inbox) if not provided
-    let listId = parsed.data.listId;
     if (!listId) {
-      const inboxList = await db
-        .select()
-        .from(taskListsTable)
-        .where(and(eq(taskListsTable.userId, userId), eq(taskListsTable.isInbox, 1)))
-        .get();
-
       if (!inboxList) {
         const inboxId = crypto.randomUUID();
         await db.insert(taskListsTable).values({
@@ -369,12 +383,16 @@ tasksRoute.post('/', async (c) => {
     // 3. Compute orderIndex if not explicitly provided
     let orderIndex = parsed.data.orderIndex;
     if (orderIndex === undefined) {
-      const maxOrderResult = await db
-        .select({ maxOrder: sql<number>`max(${tasksTable.orderIndex})` })
-        .from(tasksTable)
-        .where(and(eq(tasksTable.userId, userId), listId ? eq(tasksTable.listId, listId) : sql`1=1`))
-        .get();
-      orderIndex = (maxOrderResult?.maxOrder ?? -1) + 1;
+      if (initialMaxOrder !== undefined) {
+        orderIndex = (initialMaxOrder?.maxOrder ?? -1) + 1;
+      } else {
+        const maxOrderResult = await db
+          .select({ maxOrder: sql<number>`max(${tasksTable.orderIndex})` })
+          .from(tasksTable)
+          .where(and(eq(tasksTable.userId, userId), listId ? eq(tasksTable.listId, listId) : sql`1=1`))
+          .get();
+        orderIndex = (maxOrderResult?.maxOrder ?? -1) + 1;
+      }
     }
 
     // 4. Resolve field aliases
@@ -446,11 +464,9 @@ tasksRoute.post('/', async (c) => {
       completedAt: isDone ? nowIso : null
     };
 
-    await db.insert(tasksTable).values(newTask);
-
-    // Insert initial subtasks if supplied
+    // Prepare subtasks batch if supplied
     const rawSubtasks = parsed.data.subtasks;
-    const createdSubtasks: TaskSubtask[] = [];
+    const subtaskRecords: Array<typeof taskSubtasksTable.$inferInsert> = [];
     if (Array.isArray(rawSubtasks) && rawSubtasks.length > 0) {
       for (let i = 0; i < rawSubtasks.length; i++) {
         const item = rawSubtasks[i];
@@ -458,31 +474,25 @@ tasksRoute.post('/', async (c) => {
         if (!subtaskTitle) continue;
         const subtaskId = crypto.randomUUID();
         const isComp = typeof item === 'object' && (item.isCompleted === true || item.isCompleted === 1) ? 1 : 0;
-        const subDueDate = typeof item === 'object' ? item.dueDate || null : null;
-        const subReminderTime = typeof item === 'object' ? item.reminderTime || null : null;
-        const subSnoozeReminderTime = typeof item === 'object' ? item.snoozeReminderTime || null : null;
-        const subTimeZone = typeof item === 'object' ? item.timeZone || null : null;
-        const stRecord = {
+        subtaskRecords.push({
           id: subtaskId,
           taskId,
           title: subtaskTitle,
           isCompleted: isComp,
           orderIndex: i,
-          dueDate: subDueDate,
-          reminderTime: subReminderTime,
-          snoozeReminderTime: subSnoozeReminderTime,
-          timeZone: subTimeZone
-        };
-        await db.insert(taskSubtasksTable).values(stRecord);
-        createdSubtasks.push(stRecord as any);
+          dueDate: typeof item === 'object' ? item.dueDate || null : null,
+          reminderTime: typeof item === 'object' ? item.reminderTime || null : null,
+          snoozeReminderTime: typeof item === 'object' ? item.snoozeReminderTime || null : null,
+          timeZone: typeof item === 'object' ? item.timeZone || null : null
+        });
       }
     }
 
-    const created = await db
-      .select()
-      .from(tasksTable)
-      .where(eq(tasksTable.id, taskId))
-      .get();
+    const created = await db.insert(tasksTable).values(newTask).returning().get();
+    let createdSubtasks: TaskSubtask[] = [];
+    if (subtaskRecords.length > 0) {
+      createdSubtasks = await db.insert(taskSubtasksTable).values(subtaskRecords).returning();
+    }
 
     return jsonOk(
       c,
@@ -661,19 +671,14 @@ tasksRoute.put('/:id', async (c) => {
       }
     }
 
-    await db.update(tasksTable).set(updates).where(eq(tasksTable.id, id));
-
-    const updatedTask = await db
-      .select()
-      .from(tasksTable)
-      .where(eq(tasksTable.id, id))
-      .get();
-
-    const subtasks = await db
-      .select()
-      .from(taskSubtasksTable)
-      .where(eq(taskSubtasksTable.taskId, id))
-      .orderBy(asc(taskSubtasksTable.orderIndex), asc(taskSubtasksTable.createdAt));
+    const [updatedTask, subtasks] = await Promise.all([
+      db.update(tasksTable).set(updates).where(eq(tasksTable.id, id)).returning().get(),
+      db
+        .select()
+        .from(taskSubtasksTable)
+        .where(eq(taskSubtasksTable.taskId, id))
+        .orderBy(asc(taskSubtasksTable.orderIndex), asc(taskSubtasksTable.createdAt))
+    ]);
 
     return jsonOk(c, {
       task: formatTaskResponse(updatedTask!, subtasks)
@@ -692,7 +697,7 @@ tasksRoute.delete('/:id', async (c) => {
     const db = getDb(c.env);
 
     const existing = await db
-      .select()
+      .select({ id: tasksTable.id })
       .from(tasksTable)
       .where(and(eq(tasksTable.id, id), eq(tasksTable.userId, userId)))
       .get();
@@ -701,11 +706,10 @@ tasksRoute.delete('/:id', async (c) => {
       return jsonError(c, 'Task not found', 'NOT_FOUND', 404);
     }
 
-    // Delete associated subtasks first
-    await db.delete(taskSubtasksTable).where(eq(taskSubtasksTable.taskId, id));
-
-    // Delete task
-    await db.delete(tasksTable).where(eq(tasksTable.id, id));
+    await db.batch([
+      db.delete(taskSubtasksTable).where(eq(taskSubtasksTable.taskId, id)),
+      db.delete(tasksTable).where(eq(tasksTable.id, id))
+    ]);
 
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {
@@ -768,19 +772,14 @@ tasksRoute.patch('/:id/status', async (c) => {
       progress: isDone ? 100 : (isWontDo ? existing.progress : (existing.progress === 100 ? 0 : existing.progress))
     };
 
-    await db.update(tasksTable).set(updates).where(eq(tasksTable.id, id));
-
-    const updated = await db
-      .select()
-      .from(tasksTable)
-      .where(eq(tasksTable.id, id))
-      .get();
-
-    const subtasks = await db
-      .select()
-      .from(taskSubtasksTable)
-      .where(eq(taskSubtasksTable.taskId, id))
-      .orderBy(asc(taskSubtasksTable.orderIndex), asc(taskSubtasksTable.createdAt));
+    const [updated, subtasks] = await Promise.all([
+      db.update(tasksTable).set(updates).where(eq(tasksTable.id, id)).returning().get(),
+      db
+        .select()
+        .from(taskSubtasksTable)
+        .where(eq(taskSubtasksTable.taskId, id))
+        .orderBy(asc(taskSubtasksTable.orderIndex), asc(taskSubtasksTable.createdAt))
+    ]);
 
     return jsonOk(c, {
       task: formatTaskResponse(updated!, subtasks)
@@ -830,13 +829,7 @@ tasksRoute.post('/:id/reorder', async (c) => {
       updates.listId = parsed.data.listId;
     }
 
-    await db.update(tasksTable).set(updates).where(eq(tasksTable.id, id));
-
-    const updated = await db
-      .select()
-      .from(tasksTable)
-      .where(eq(tasksTable.id, id))
-      .get();
+    const updated = await db.update(tasksTable).set(updates).where(eq(tasksTable.id, id)).returning().get();
 
     return jsonOk(c, { task: formatTaskResponse(updated!, []) });
   } catch (error: any) {

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { usersTable } from '@lifesolver/database';
+import { usersTable, settingsTable, subscriptionsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { verifyPassword, signUserToken } from './crypto';
 import type { Env, AppVariables } from '../types';
@@ -42,11 +42,15 @@ loginRoute.post('/login', async (c) => {
       return jsonError(c, 'Invalid email or password', 'INVALID_CREDENTIALS', 401);
     }
 
-    // Issue JWT Token
-    const token = await signUserToken(
-      { id: user.id, email: user.email, name: user.name },
-      c.env.JWT_SECRET
-    );
+    // Issue JWT Token & fetch user settings/subscription in parallel
+    const [token, settings, subscription] = await Promise.all([
+      signUserToken(
+        { id: user.id, email: user.email, name: user.name },
+        c.env.JWT_SECRET
+      ),
+      db.select().from(settingsTable).where(eq(settingsTable.userId, user.id)).get(),
+      db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, user.id)).get()
+    ]);
 
     return jsonOk(c, {
       token,
@@ -56,6 +60,11 @@ loginRoute.post('/login', async (c) => {
         email: user.email,
         isVerified: Boolean(user.isVerified),
         avatarUrl: user.avatarUrl
+      },
+      settings: settings || null,
+      subscription: subscription || {
+        planId: 'free',
+        status: 'active'
       }
     });
   } catch (error: any) {

@@ -17,35 +17,35 @@ meRoute.get('/me', authMiddleware, async (c) => {
 
     const db = getDb(c.env);
 
-    const user = await db
-      .select({
-        id: usersTable.id,
-        name: usersTable.name,
-        email: usersTable.email,
-        avatarUrl: usersTable.avatarUrl,
-        preferences: usersTable.preferences,
-        isVerified: usersTable.isVerified,
-        createdAt: usersTable.createdAt
-      })
-      .from(usersTable)
-      .where(eq(usersTable.id, userId))
-      .get();
+    const [user, settings, subscription] = await Promise.all([
+      db
+        .select({
+          id: usersTable.id,
+          name: usersTable.name,
+          email: usersTable.email,
+          avatarUrl: usersTable.avatarUrl,
+          preferences: usersTable.preferences,
+          isVerified: usersTable.isVerified,
+          createdAt: usersTable.createdAt
+        })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .get(),
+      db
+        .select()
+        .from(settingsTable)
+        .where(eq(settingsTable.userId, userId))
+        .get(),
+      db
+        .select()
+        .from(subscriptionsTable)
+        .where(eq(subscriptionsTable.userId, userId))
+        .get()
+    ]);
 
     if (!user) {
       return jsonError(c, 'User account not found', 'NOT_FOUND', 404);
     }
-
-    const settings = await db
-      .select()
-      .from(settingsTable)
-      .where(eq(settingsTable.userId, userId))
-      .get();
-
-    const subscription = await db
-      .select()
-      .from(subscriptionsTable)
-      .where(eq(subscriptionsTable.userId, userId))
-      .get();
 
     return jsonOk(c, {
       user: {

@@ -68,7 +68,77 @@ export const DEFAULT_ACCOUNTS: FinancialAccount[] = [
   { id: 'acc_crypto', userId: '', name: 'Binance Crypto', type: 'crypto', subtype: 'crypto', currency: 'BTC', currentBalance: 0.24, initialBalance: 0.24, color: '#8b5cf6', icon: 'Coins', isActive: 1, excludeFromNetWorth: 0, createdAt: '' }
 ];
 
-export function useAccounts() {
+export const FINANCE_STALE_TIME = 1000 * 60 * 2; // 2 minutes (mutations invalidate affected keys)
+
+export interface QueryOptions {
+  enabled?: boolean;
+}
+
+export interface FinanceBootstrapResponse {
+  accounts: AccountsResponse;
+  ledger: LedgerResponse;
+  budgets: BudgetsResponse;
+  savings: SavingsResponse;
+  analytics: FinanceAnalyticsResponse;
+  counts: {
+    overdueBillsCount: number;
+    activeLoansCount: number;
+  };
+}
+
+export function normalizeLedgerFilters(filters?: LedgerFilters): LedgerFilters | undefined {
+  if (!filters) return undefined;
+  const normalized: LedgerFilters = {};
+  if (filters.accountId) normalized.accountId = filters.accountId;
+  if (filters.isSpecial !== undefined) normalized.isSpecial = filters.isSpecial;
+  if (filters.type) normalized.type = filters.type;
+  if (filters.category) normalized.category = filters.category;
+  if (filters.limit) normalized.limit = filters.limit;
+  if (filters.cursor) normalized.cursor = filters.cursor;
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+export function useFinanceBootstrap(initialLedgerFilters?: LedgerFilters) {
+  const queryClient = useQueryClient();
+  const normalizedFilters = normalizeLedgerFilters(initialLedgerFilters);
+
+  return useQuery({
+    queryKey: ['finance', 'bootstrap'],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (normalizedFilters?.isSpecial !== undefined) {
+        params.set('isSpecial', String(normalizedFilters.isSpecial));
+      }
+      if (normalizedFilters?.accountId) {
+        params.set('accountId', normalizedFilters.accountId);
+      }
+      const qs = params.toString();
+      const data = await api.get<FinanceBootstrapResponse>(`/api/finance/bootstrap${qs ? `?${qs}` : ''}`);
+
+      // Hydrate individual React Query caches so child components read locally without extra HTTP calls
+      if (data?.accounts) {
+        queryClient.setQueryData(['finance', 'accounts'], data.accounts);
+      }
+      if (data?.ledger) {
+        queryClient.setQueryData(['finance', 'ledger', normalizedFilters], data.ledger);
+      }
+      if (data?.budgets) {
+        queryClient.setQueryData(['finance', 'budgets'], data.budgets);
+      }
+      if (data?.savings) {
+        queryClient.setQueryData(['finance', 'savings'], data.savings);
+      }
+      if (data?.analytics) {
+        queryClient.setQueryData(['finance', 'analytics'], data.analytics);
+      }
+
+      return data;
+    },
+    staleTime: FINANCE_STALE_TIME
+  });
+}
+
+export function useAccounts(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'accounts'],
     queryFn: async () => {
@@ -80,8 +150,19 @@ export function useAccounts() {
       }
       return { accounts: DEFAULT_ACCOUNTS };
     },
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
+}
+
+function invalidateFinanceKeys(
+  queryClient: ReturnType<typeof useQueryClient>,
+  keys: Array<readonly string[]>
+) {
+  for (const queryKey of keys) {
+    queryClient.invalidateQueries({ queryKey });
+  }
+  queryClient.invalidateQueries({ queryKey: ['finance', 'bootstrap'], refetchType: 'none' });
 }
 
 export function useCreateAccount() {
@@ -90,9 +171,11 @@ export function useCreateAccount() {
     mutationFn: (data: CreateAccountInput) =>
       api.post<{ account: FinancialAccount; message: string }>('/api/finance/accounts', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'accounts'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -106,9 +189,11 @@ export function useUpdateAccount() {
     }: { id: string } & UpdateAccountInput) =>
       api.put<{ account: FinancialAccount; message: string }>(`/api/finance/accounts/${id}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'accounts'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -119,9 +204,11 @@ export function useDeleteAccount() {
     mutationFn: (id: string) =>
       api.delete<{ message: string }>(`/api/finance/accounts/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'accounts'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -135,9 +222,11 @@ export function useAdjustAccountBalance() {
         data
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'accounts'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -150,7 +239,7 @@ export interface TransferFilters {
   limit?: number;
 }
 
-export function useTransfers(filters?: TransferFilters) {
+export function useTransfers(filters?: TransferFilters, options?: QueryOptions) {
   const queryParams = new URLSearchParams();
   if (filters?.fromAccountId) queryParams.set('fromAccountId', filters.fromAccountId);
   if (filters?.toAccountId) queryParams.set('toAccountId', filters.toAccountId);
@@ -162,7 +251,8 @@ export function useTransfers(filters?: TransferFilters) {
   return useQuery({
     queryKey: ['finance', 'transfers', filters],
     queryFn: () => api.get<TransfersResponse>(endpoint),
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }
 
@@ -172,10 +262,12 @@ export function useCreateTransfer() {
     mutationFn: (data: TransferInput) =>
       api.post<{ transfer: AccountTransfer; message: string }>('/api/finance/transfers', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'transfers'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'accounts'],
+        ['finance', 'transfers'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -186,10 +278,12 @@ export function useDeleteTransfer() {
     mutationFn: (id: string) =>
       api.delete<{ message: string }>(`/api/finance/transfers/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'transfers'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'accounts'],
+        ['finance', 'transfers'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -205,27 +299,38 @@ export interface LedgerFilters {
   cursor?: string;
 }
 
-export function useLedger(filters?: LedgerFilters) {
+export function useLedger(filters?: LedgerFilters, options?: QueryOptions) {
+  const normalizedFilters = normalizeLedgerFilters(filters);
   const queryParams = new URLSearchParams();
-  if (filters?.accountId) queryParams.set('accountId', filters.accountId);
-  if (filters?.isSpecial !== undefined) queryParams.set('isSpecial', String(filters.isSpecial));
-  if (filters?.type) queryParams.set('type', filters.type);
-  if (filters?.category) queryParams.set('category', filters.category);
-  if (filters?.limit) queryParams.set('limit', String(filters.limit));
-  if (filters?.cursor) queryParams.set('cursor', filters.cursor);
+  if (normalizedFilters?.accountId) queryParams.set('accountId', normalizedFilters.accountId);
+  if (normalizedFilters?.isSpecial !== undefined) queryParams.set('isSpecial', String(normalizedFilters.isSpecial));
+  if (normalizedFilters?.type) queryParams.set('type', normalizedFilters.type);
+  if (normalizedFilters?.category) queryParams.set('category', normalizedFilters.category);
+  if (normalizedFilters?.limit) queryParams.set('limit', String(normalizedFilters.limit));
+  if (normalizedFilters?.cursor) queryParams.set('cursor', normalizedFilters.cursor);
 
   const qs = queryParams.toString();
   const endpoint = `/api/finance/ledger${qs ? `?${qs}` : ''}`;
 
   return useQuery({
-    queryKey: ['finance', 'ledger', filters],
+    queryKey: ['finance', 'ledger', normalizedFilters],
     queryFn: () => api.get<LedgerResponse>(endpoint),
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }
 
 // Alias for flexibility across components
 export const useTransactions = useLedger;
+
+function invalidateTransactionDependents(queryClient: ReturnType<typeof useQueryClient>) {
+  invalidateFinanceKeys(queryClient, [
+    ['finance', 'accounts'],
+    ['finance', 'ledger'],
+    ['finance', 'budgets'],
+    ['finance', 'analytics']
+  ]);
+}
 
 export function useCreateTransaction() {
   const queryClient = useQueryClient();
@@ -245,7 +350,7 @@ export function useCreateTransaction() {
       tags?: string[];
     }) => api.post<{ transaction: Transaction; message: string }>('/api/finance/transactions', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
+      invalidateTransactionDependents(queryClient);
     }
   });
 }
@@ -272,7 +377,7 @@ export function useUpdateTransaction() {
       tags?: string[];
     }) => api.put<{ transaction: Transaction; message: string }>(`/api/finance/transactions/${id}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
+      invalidateTransactionDependents(queryClient);
     }
   });
 }
@@ -282,18 +387,19 @@ export function useDeleteTransaction() {
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/transactions/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
+      invalidateTransactionDependents(queryClient);
     }
   });
 }
 
 // ── Budgets Queries & Mutations ───────────────────────────────────
 
-export function useBudgets() {
+export function useBudgets(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'budgets'],
     queryFn: () => api.get<BudgetsResponse>('/api/finance/budgets'),
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }
 
@@ -308,7 +414,7 @@ export function useCreateBudget() {
       isSpecial?: number;
     }) => api.post<{ budget: Budget; message: string }>('/api/finance/budgets', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'budgets'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
     }
   });
 }
@@ -327,7 +433,7 @@ export function useUpdateBudget() {
       period?: 'weekly' | 'monthly' | 'yearly';
     }) => api.put<{ budget: Budget; message: string }>(`/api/finance/budgets/${id}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'budgets'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
     }
   });
 }
@@ -337,18 +443,19 @@ export function useDeleteBudget() {
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/budgets/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'budgets'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
     }
   });
 }
 
 // ── Savings Pots Queries & Mutations ──────────────────────────────
 
-export function useSavings() {
+export function useSavings(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'savings'],
     queryFn: () => api.get<SavingsResponse>('/api/finance/savings'),
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }
 
@@ -363,7 +470,7 @@ export function useCreateSavingsPot() {
       isSpecial?: number;
     }) => api.post<{ pot: SavingsPot; message: string }>('/api/finance/savings', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'savings'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
     }
   });
 }
@@ -387,9 +494,11 @@ export function useDepositSavings() {
       logToLedger
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'savings'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'savings'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -413,9 +522,11 @@ export function useWithdrawSavings() {
       logToLedger
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'savings'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'savings'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -425,18 +536,19 @@ export function useDeleteSavingsPot() {
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/savings/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'savings'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
     }
   });
 }
 
 // ── Bills & Subscriptions Queries & Mutations ─────────────────────
 
-export function useBills() {
+export function useBills(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'bills'],
     queryFn: () => api.get<BillsResponse>('/api/finance/bills'),
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }
 
@@ -452,7 +564,7 @@ export function useCreateBill() {
       autoPay?: boolean | number;
     }) => api.post<{ bill: Bill; message: string }>('/api/finance/bills', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'bills'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
     }
   });
 }
@@ -462,9 +574,11 @@ export function usePayBill() {
   return useMutation({
     mutationFn: (id: string) => api.post<{ bill: Bill; transaction: Transaction; message: string }>(`/api/finance/bills/${id}/pay`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'bills'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'bills'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -486,7 +600,7 @@ export function useUpdateBill() {
       status?: 'paid' | 'unpaid' | 'overdue';
     }) => api.put<{ bill: Bill; message: string }>(`/api/finance/bills/${id}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'bills'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
     }
   });
 }
@@ -496,18 +610,19 @@ export function useDeleteBill() {
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/bills/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'bills'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
     }
   });
 }
 
 // ── Loans & Debt Tracker Queries & Mutations ──────────────────────
 
-export function useLoans() {
+export function useLoans(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'loans'],
     queryFn: () => api.get<LoansResponse>('/api/finance/loans'),
-    staleTime: 1000 * 30
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }
 
@@ -524,7 +639,7 @@ export function useCreateLoan() {
       notes?: string | null;
     }) => api.post<{ loan: Loan; message: string }>('/api/finance/loans', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'loans'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
     }
   });
 }
@@ -545,9 +660,11 @@ export function useRepayLoan() {
       logToLedger
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'loans'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'ledger'] });
-      queryClient.invalidateQueries({ queryKey: ['finance', 'analytics'] });
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'loans'],
+        ['finance', 'ledger'],
+        ['finance', 'analytics']
+      ]);
     }
   });
 }
@@ -557,17 +674,18 @@ export function useDeleteLoan() {
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/loans/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance', 'loans'] });
+      invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
     }
   });
 }
 
 // ── Financial Analytics ───────────────────────────────────────────
 
-export function useFinanceAnalytics() {
+export function useFinanceAnalytics(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'analytics'],
     queryFn: () => api.get<FinanceAnalyticsResponse>('/api/finance/analytics'),
-    staleTime: 1000 * 60
+    enabled: options?.enabled ?? true,
+    staleTime: FINANCE_STALE_TIME
   });
 }

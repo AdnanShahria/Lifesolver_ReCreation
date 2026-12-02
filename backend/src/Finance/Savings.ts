@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { budgetsTable, savingsTransactionsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const savingsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-savingsRoute.use('*', authMiddleware, subscriptionMiddleware);
+savingsRoute.use('*', authMiddleware);
 
 const createSavingsSchema = z.object({
   name: z.string().trim().min(1, 'Savings pot name is required'),
@@ -26,57 +25,70 @@ const depositWithdrawSchema = z.object({
   logToLedger: z.boolean().optional().default(false)
 });
 
+export async function fetchSavingsData(db: ReturnType<typeof getDb>, userId: string) {
+  const [pots, allTransactions] = await Promise.all([
+    db
+      .select()
+      .from(budgetsTable)
+      .where(and(eq(budgetsTable.userId, userId), eq(budgetsTable.type, 'savings')))
+      .orderBy(desc(budgetsTable.createdAt)),
+    db
+      .select()
+      .from(savingsTransactionsTable)
+      .where(eq(savingsTransactionsTable.userId, userId))
+      .orderBy(desc(savingsTransactionsTable.date), desc(savingsTransactionsTable.createdAt))
+  ]);
+
+  const txMap = new Map<string, typeof allTransactions>();
+  for (const tx of allTransactions) {
+    const list = txMap.get(tx.savingsId);
+    if (list) {
+      list.push(tx);
+    } else {
+      txMap.set(tx.savingsId, [tx]);
+    }
+  }
+
+  const enhancedPots = pots.map((pot) => {
+    const currentAmount = Number(pot.currentAmount || 0);
+    const targetAmount = Number(pot.targetAmount || 0);
+    const progressPercentage = targetAmount > 0 ? Math.min(Math.round((currentAmount / targetAmount) * 100), 100) : 0;
+    const remainingTarget = Math.max(0, targetAmount - currentAmount);
+
+    return {
+      ...pot,
+      currentAmount,
+      targetAmount,
+      progressPercentage,
+      remainingTarget,
+      transactions: txMap.get(pot.id) || []
+    };
+  });
+
+  const totalSaved = enhancedPots.reduce((acc, p) => acc + p.currentAmount, 0);
+  const totalTarget = enhancedPots.reduce((acc, p) => acc + p.targetAmount, 0);
+  const totalRemaining = Math.max(0, totalTarget - totalSaved);
+  const overallProgress = totalTarget > 0 ? Math.round((totalSaved / totalTarget) * 100) : 0;
+
+  return {
+    savings: enhancedPots,
+    summary: {
+      totalSaved,
+      totalTarget,
+      totalRemaining,
+      overallProgress,
+      activePotsCount: enhancedPots.length
+    }
+  };
+}
+
 // ── GET /savings ──────────────────────────────────────────────────
 savingsRoute.get('/savings', async (c) => {
   try {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
-
-    const pots = await db
-      .select()
-      .from(budgetsTable)
-      .where(and(eq(budgetsTable.userId, userId), eq(budgetsTable.type, 'savings')))
-      .orderBy(desc(budgetsTable.createdAt));
-
-    const enhancedPots = await Promise.all(
-      pots.map(async (pot) => {
-        const transactions = await db
-          .select()
-          .from(savingsTransactionsTable)
-          .where(and(eq(savingsTransactionsTable.savingsId, pot.id), eq(savingsTransactionsTable.userId, userId)))
-          .orderBy(desc(savingsTransactionsTable.date), desc(savingsTransactionsTable.createdAt));
-
-        const currentAmount = Number(pot.currentAmount || 0);
-        const targetAmount = Number(pot.targetAmount || 0);
-        const progressPercentage = targetAmount > 0 ? Math.min(Math.round((currentAmount / targetAmount) * 100), 100) : 0;
-        const remainingTarget = Math.max(0, targetAmount - currentAmount);
-
-        return {
-          ...pot,
-          currentAmount,
-          targetAmount,
-          progressPercentage,
-          remainingTarget,
-          transactions
-        };
-      })
-    );
-
-    const totalSaved = enhancedPots.reduce((acc, p) => acc + p.currentAmount, 0);
-    const totalTarget = enhancedPots.reduce((acc, p) => acc + p.targetAmount, 0);
-    const totalRemaining = Math.max(0, totalTarget - totalSaved);
-    const overallProgress = totalTarget > 0 ? Math.round((totalSaved / totalTarget) * 100) : 0;
-
-    return jsonOk(c, {
-      savings: enhancedPots,
-      summary: {
-        totalSaved,
-        totalTarget,
-        totalRemaining,
-        overallProgress,
-        activePotsCount: enhancedPots.length
-      }
-    });
+    const result = await fetchSavingsData(db, userId);
+    return jsonOk(c, result);
   } catch (error: any) {
     console.error('Fetch savings error:', error);
     return jsonError(c, error?.message || 'Failed to fetch savings pots', 'SAVINGS_ERROR', 500);
@@ -142,15 +154,7 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
       return jsonError(c, 'Savings pot not found', 'NOT_FOUND', 404);
     }
 
-    // 1. Update currentAmount in budgetsTable
-    await db
-      .update(budgetsTable)
-      .set({
-        currentAmount: sql`${budgetsTable.currentAmount} + ${parsed.data.amount}`
-      })
-      .where(eq(budgetsTable.id, id));
-
-    // 2. Insert into savingsTransactionsTable
+    // Atomically update pot, insert savings tx, and optionally insert ledger tx
     const txId = `stx_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const today = new Date().toISOString().slice(0, 10);
     const txRecord = {
@@ -162,9 +166,17 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
       description: parsed.data.description || 'Deposit to savings',
       date: today
     };
-    await db.insert(savingsTransactionsTable).values(txRecord);
 
-    // 3. Log to general ledger (expense) if requested
+    const batchOperations: [any, ...any[]] = [
+      db
+        .update(budgetsTable)
+        .set({
+          currentAmount: sql`${budgetsTable.currentAmount} + ${parsed.data.amount}`
+        })
+        .where(eq(budgetsTable.id, id)),
+      db.insert(savingsTransactionsTable).values(txRecord)
+    ];
+
     let ledgerTx = null;
     if (parsed.data.logToLedger) {
       const ledgerId = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -179,14 +191,15 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
         isSpecial: pot.isSpecial ?? 0,
         budgetId: pot.id
       };
-      await db.insert(financeTable).values(ledgerTx);
+      batchOperations.push(db.insert(financeTable).values(ledgerTx));
     }
 
-    const updatedPot = await db
-      .select()
-      .from(budgetsTable)
-      .where(eq(budgetsTable.id, id))
-      .get();
+    await db.batch(batchOperations);
+
+    const updatedPot = {
+      ...pot,
+      currentAmount: Number(pot.currentAmount || 0) + parsed.data.amount
+    };
 
     return jsonOk(c, {
       pot: updatedPot,
@@ -226,15 +239,7 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
       return jsonError(c, 'Withdrawal amount exceeds available savings pot balance', 'INSUFFICIENT_FUNDS', 400);
     }
 
-    // 1. Decrement currentAmount in budgetsTable
-    await db
-      .update(budgetsTable)
-      .set({
-        currentAmount: sql`MAX(0, ${budgetsTable.currentAmount} - ${parsed.data.amount})`
-      })
-      .where(eq(budgetsTable.id, id));
-
-    // 2. Insert into savingsTransactionsTable
+    // Atomically decrement pot, insert savings tx, and optionally insert ledger tx
     const txId = `stx_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const today = new Date().toISOString().slice(0, 10);
     const txRecord = {
@@ -246,9 +251,17 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
       description: parsed.data.description || 'Withdrawal from savings',
       date: today
     };
-    await db.insert(savingsTransactionsTable).values(txRecord);
 
-    // 3. Log to general ledger (income) if requested
+    const batchOperations: [any, ...any[]] = [
+      db
+        .update(budgetsTable)
+        .set({
+          currentAmount: sql`MAX(0, ${budgetsTable.currentAmount} - ${parsed.data.amount})`
+        })
+        .where(eq(budgetsTable.id, id)),
+      db.insert(savingsTransactionsTable).values(txRecord)
+    ];
+
     let ledgerTx = null;
     if (parsed.data.logToLedger) {
       const ledgerId = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -263,14 +276,15 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
         isSpecial: pot.isSpecial ?? 0,
         budgetId: pot.id
       };
-      await db.insert(financeTable).values(ledgerTx);
+      batchOperations.push(db.insert(financeTable).values(ledgerTx));
     }
 
-    const updatedPot = await db
-      .select()
-      .from(budgetsTable)
-      .where(eq(budgetsTable.id, id))
-      .get();
+    await db.batch(batchOperations);
+
+    const updatedPot = {
+      ...pot,
+      currentAmount: Math.max(0, Number(pot.currentAmount || 0) - parsed.data.amount)
+    };
 
     return jsonOk(c, {
       pot: updatedPot,
@@ -301,9 +315,10 @@ savingsRoute.delete('/savings/:id', async (c) => {
       return jsonError(c, 'Savings pot not found', 'NOT_FOUND', 404);
     }
 
-    // Cascade delete transactions from savingsTransactionsTable
-    await db.delete(savingsTransactionsTable).where(eq(savingsTransactionsTable.savingsId, id));
-    await db.delete(budgetsTable).where(eq(budgetsTable.id, id));
+    await db.batch([
+      db.delete(savingsTransactionsTable).where(eq(savingsTransactionsTable.savingsId, id)),
+      db.delete(budgetsTable).where(eq(budgetsTable.id, id))
+    ]);
 
     return jsonOk(c, { message: 'Savings pot deleted successfully' });
   } catch (error: any) {

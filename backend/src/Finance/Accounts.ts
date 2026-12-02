@@ -5,12 +5,11 @@ import { getDb } from '../_core/db';
 import { accountsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { subscriptionMiddleware } from '../_core/subscription.middleware';
 import type { Env, AppVariables } from '../types';
 
 export const accountsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-accountsRoute.use('*', authMiddleware, subscriptionMiddleware);
+accountsRoute.use('*', authMiddleware);
 
 // ── Default Exchange Rates to USD (Fallback Reference Matrix) ───────
 export const DEFAULT_RATES_TO_USD: Record<string, number> = {
@@ -147,61 +146,58 @@ function computeSummary(accounts: Array<typeof accountsTable.$inferSelect>) {
   };
 }
 
+export async function fetchAccountsData(db: ReturnType<typeof getDb>, userId: string) {
+  let accounts = await db
+    .select()
+    .from(accountsTable)
+    .where(and(eq(accountsTable.userId, userId), eq(accountsTable.isActive, 1)))
+    .orderBy(desc(accountsTable.createdAt));
+
+  // If no active accounts exist, check if user has ANY accounts at all
+  if (accounts.length === 0) {
+    const anyExisting = await db
+      .select({ id: accountsTable.id })
+      .from(accountsTable)
+      .where(eq(accountsTable.userId, userId))
+      .limit(1);
+
+    if (anyExisting.length === 0) {
+      const seedPayload = STARTER_ACCOUNTS.map((acc) => ({
+        id: `acc_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
+        userId,
+        name: acc.name,
+        type: acc.type,
+        subtype: acc.subtype,
+        currency: acc.currency,
+        initialBalance: acc.balance,
+        currentBalance: acc.balance,
+        creditLimit: 0,
+        color: acc.color,
+        icon: acc.icon,
+        isActive: 1,
+        excludeFromNetWorth: 0
+      }));
+
+      accounts = await db.insert(accountsTable).values(seedPayload).returning();
+      accounts.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    }
+  }
+
+  const summary = computeSummary(accounts);
+  return {
+    accounts,
+    totalConvertedBalance: summary.totalBalance,
+    summary
+  };
+}
+
 // ── GET /accounts (List accounts + Auto-seed + Converted Balance) ────
 accountsRoute.get('/accounts', async (c) => {
   try {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
-
-    let accounts = await db
-      .select()
-      .from(accountsTable)
-      .where(and(eq(accountsTable.userId, userId), eq(accountsTable.isActive, 1)))
-      .orderBy(desc(accountsTable.createdAt));
-
-    // If no active accounts exist, check if user has ANY accounts at all
-    if (accounts.length === 0) {
-      const anyExisting = await db
-        .select({ id: accountsTable.id })
-        .from(accountsTable)
-        .where(eq(accountsTable.userId, userId))
-        .limit(1);
-
-      if (anyExisting.length === 0) {
-        // Auto-seed the 4 starter accounts
-        const seedPayload = STARTER_ACCOUNTS.map((acc) => ({
-          id: `acc_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
-          userId,
-          name: acc.name,
-          type: acc.type,
-          subtype: acc.subtype,
-          currency: acc.currency,
-          initialBalance: acc.balance,
-          currentBalance: acc.balance,
-          creditLimit: 0,
-          color: acc.color,
-          icon: acc.icon,
-          isActive: 1,
-          excludeFromNetWorth: 0
-        }));
-
-        await db.insert(accountsTable).values(seedPayload);
-
-        accounts = await db
-          .select()
-          .from(accountsTable)
-          .where(and(eq(accountsTable.userId, userId), eq(accountsTable.isActive, 1)))
-          .orderBy(desc(accountsTable.createdAt));
-      }
-    }
-
-    const summary = computeSummary(accounts);
-
-    return jsonOk(c, {
-      accounts,
-      totalConvertedBalance: summary.totalBalance,
-      summary
-    });
+    const result = await fetchAccountsData(db, userId);
+    return jsonOk(c, result);
   } catch (error: any) {
     console.error('Fetch accounts error:', error);
     return jsonError(c, error?.message || 'Failed to fetch accounts', 'ACCOUNTS_ERROR', 500);
