@@ -1,41 +1,40 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Calendar, 
-  Brain, 
-  Wallet, 
-  Activity, 
-  Flame, 
-  Shield, 
-  Users, 
-  Sparkles, 
-  CheckCircle2, 
-  Circle, 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  Lock, 
-  Unlock, 
-  ArrowRight, 
-  Clock, 
-  FileText, 
-  Zap, 
-  Heart, 
-  ShieldCheck, 
-  Eye, 
-  TrendingUp,
-  Droplet,
-  Check
+import {
+  Calendar,
+  Brain,
+  Wallet,
+  Activity,
+  Play,
+  Pause,
+  RotateCcw,
+  Lock,
+  Unlock,
+  Clock,
+  ShieldCheck,
+  Users,
+  Sparkles,
 } from 'lucide-react';
+import { cx } from '@/utils/cx';
+import { Chip } from '@/components/base/badges/chip';
+import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
+import { ProgressTrack } from '@/components/base/progress/progress';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
+import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
+import { BenchoTaskCheckbox } from '@/components/libraries/bencho/BenchoTaskCheckbox';
+import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 
 export const VerticalsBento: React.FC = () => {
   // 1. Planner State
-  const [plannerChecked, setPlannerChecked] = useState(false);
+  const [plannerTasks, setPlannerTasks] = useState([
+    { id: 1, label: 'Review Board Materials', done: false },
+    { id: 2, label: 'Finalize Q3 Systems Architecture', done: true },
+  ]);
 
   // 2. Mind State: Flashcard flip
   const [isFlipped, setIsFlipped] = useState(false);
 
   // 3. Finance State: Ledger toggle
-  const [ledgerType, setLedgerType] = useState<'standard' | 'special'>('standard');
+  const [ledgerType, setLedgerType] = useState<'standard' | 'runway'>('standard');
 
   // 4. Health State: Habits
   const [habit1, setHabit1] = useState(true);
@@ -46,16 +45,18 @@ export const VerticalsBento: React.FC = () => {
   const [isFocusRunning, setIsFocusRunning] = useState(false);
 
   useEffect(() => {
-    let interval: any = null;
-    if (isFocusRunning && focusSeconds > 0) {
-      interval = setInterval(() => {
-        setFocusSeconds(s => s - 1);
-      }, 1000);
-    } else if (focusSeconds === 0) {
-      setIsFocusRunning(false);
-    }
+    if (!isFocusRunning) return;
+    const interval = setInterval(() => {
+      setFocusSeconds((s) => {
+        if (s <= 1) {
+          setIsFocusRunning(false);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
     return () => clearInterval(interval);
-  }, [isFocusRunning, focusSeconds]);
+  }, [isFocusRunning]);
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -69,369 +70,396 @@ export const VerticalsBento: React.FC = () => {
   // 7. Network State: Follow-up logged
   const [networkAlertSent, setNetworkAlertSent] = useState(false);
 
-  // 8. Copilot State: Input
-  const [copilotQuery, setCopilotQuery] = useState("Reconcile runway with next quarter hire");
+  // 8. Copilot State
   const [copilotExecuted, setCopilotExecuted] = useState(false);
 
   return (
-    <section id="features" className="py-20 relative">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        
+    <section id="features" className="py-20 sm:py-28 relative">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full apple-glass-pill text-[#64d2ff] text-xs font-medium mb-4">
-            <Sparkles className="w-3.5 h-3.5 text-[#64d2ff]" />
+        <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
+            <Sparkles className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
             <span>The 8 Core Verticals</span>
           </div>
-          <h2 className="text-3xl sm:text-5xl font-bold font-apple-display tracking-apple-tight text-white mb-4">
+          <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
             Every dimension of life. Unified by design.
           </h2>
-          <p className="text-base sm:text-lg text-zinc-400 font-apple-text">
-            Interactive, responsive, and synchronized. Explore any module below to experience its live capabilities.
+          <p className="text-base sm:text-lg text-text-secondary leading-relaxed">
+            Interactive, responsive, and relationally synchronized. Test any module below directly.
           </p>
         </div>
 
-        {/* Apple Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-          
-          {/* 1. PLANNER */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-[#64d2ff]">
-                  <Calendar className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  01 · Daily Flow
-                </span>
-              </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Executive Planner
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Eisenhower matrix and adaptive time-blocking that reschedules automatically.
-              </p>
-            </div>
-
-            {/* Micro-Interactive Widget */}
-            <div 
-              onClick={() => setPlannerChecked(!plannerChecked)}
-              className="p-3 rounded-xl bg-black/40 border border-white/[0.08] flex items-center justify-between cursor-pointer hover:border-[#0071e3]/40 transition-all select-none"
-            >
-              <div className="flex items-center space-x-2.5 overflow-hidden">
-                <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                  plannerChecked ? 'bg-[#0071e3] border-[#0071e3] text-white' : 'border-white/30'
-                }`}>
-                  {plannerChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                </div>
-                <span className={`text-xs truncate ${plannerChecked ? 'line-through text-zinc-500' : 'text-zinc-200 font-medium'}`}>
-                  Review Board Materials
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-[#64d2ff] shrink-0">
-                {plannerChecked ? "Done" : "Tap"}
-              </span>
-            </div>
-          </div>
-
-          {/* 2. MIND (SECOND BRAIN) */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-indigo-400">
-                  <Brain className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  02 · Intellect
-                </span>
-              </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Mind & Second Brain
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Bidirectional notes with algorithmic SuperMemo SM-2 spaced repetition.
-              </p>
-            </div>
-
-            {/* Micro-Interactive Flip Card */}
-            <div 
-              onClick={() => setIsFlipped(!isFlipped)}
-              className="p-3.5 rounded-xl bg-black/40 border border-white/[0.08] cursor-pointer hover:border-indigo-500/40 transition-all select-none min-h-[58px] flex flex-col justify-center"
-            >
-              <div className="text-[10px] font-mono text-indigo-400 uppercase tracking-wider flex items-center justify-between">
-                <span>SM-2 Card</span>
-                <span className="text-zinc-500">Click to Flip</span>
-              </div>
-              <div className="text-xs font-medium text-zinc-200 mt-1">
-                {isFlipped 
-                  ? "A: Spaced intervals compound retention up to 340%." 
-                  : "Q: What is the spacing effect in long-term memory?"}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. FINANCE */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-emerald-400">
-                  <Wallet className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  03 · Capital
-                </span>
-              </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Sovereign Finance
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Dual-ledger accounting with live runway countdowns and zero banking data leaks.
-              </p>
-            </div>
-
-            {/* Micro-Interactive Ledger Switch */}
-            <div className="p-3 rounded-xl bg-black/40 border border-white/[0.08] space-y-2">
+        {/* Asymmetric 12-Column Editorial Bento Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
+          {/* 1. EXECUTIVE PLANNER (lg:col-span-7) */}
+          <SpotlightCard
+            spotlightColor="rgba(0, 113, 227, 0.08)"
+            className="lg:col-span-7 rounded-3xl ls-surface-card p-6 sm:p-7 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-1.5">
-                  <button
-                    onClick={() => setLedgerType('standard')}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition-colors ${
-                      ledgerType === 'standard' ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'text-zinc-500 hover:text-zinc-300'
-                    }`}
-                  >
-                    Standard
-                  </button>
-                  <button
-                    onClick={() => setLedgerType('special')}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition-colors ${
-                      ledgerType === 'special' ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'text-zinc-500 hover:text-zinc-300'
-                    }`}
-                  >
-                    Runway
-                  </button>
-                </div>
-                <span className="text-xs font-mono font-bold text-white">
-                  {ledgerType === 'standard' ? '$14,250' : '24.2 Mo'}
+                <span className="size-10 rounded-xl bg-[#0071e3]/10 text-[#0071e3] dark:text-[#64d2ff] flex items-center justify-center">
+                  <Calendar className="size-5" strokeWidth={1.65} />
                 </span>
+                <Chip variant="caption" color="blue" className="font-mono">
+                  Daily Flow
+                </Chip>
               </div>
-            </div>
-          </div>
-
-          {/* 4. HEALTH & BIOMETRICS */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-rose-400">
-                  <Activity className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  04 · Vitality
-                </span>
-              </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Health & Habits
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Circadian alignment, atomic habit streaks, and restorative sleep metrics.
+              <h3 className="text-title-2-semibold text-text-primary">Executive Planner</h3>
+              <p className="text-body-regular text-text-secondary max-w-lg leading-relaxed">
+                Eisenhower priority matrix and adaptive time-blocking that automatically rebalances downstream slots when your day shifts.
               </p>
             </div>
 
-            {/* Micro-Interactive Habit Toggles */}
-            <div className="space-y-1.5 p-2 rounded-xl bg-black/40 border border-white/[0.08]">
-              <div 
+            <AstryxSurface variant="inset" className="p-3.5 space-y-2">
+              {plannerTasks.map((task) => (
+                <div
+                  key={task.id}
+                  onClick={() =>
+                    setPlannerTasks((prev) =>
+                      prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
+                    )
+                  }
+                  className="p-2.5 rounded-xl bg-background-primary-default border border-separator-border flex items-center justify-between gap-3 cursor-pointer hover:border-[#0071e3]/40 transition-colors select-none"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <BenchoTaskCheckbox
+                      checked={task.done}
+                      completedBgClassName="bg-[#0071e3]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPlannerTasks((prev) =>
+                          prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
+                        );
+                      }}
+                    />
+                    <span
+                      className={cx(
+                        'text-body-2-medium truncate',
+                        task.done ? 'line-through text-text-tertiary' : 'text-text-primary',
+                      )}
+                    >
+                      {task.label}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono text-[#0071e3] dark:text-[#64d2ff] shrink-0">
+                    {task.done ? 'Synced' : 'Tap to complete'}
+                  </span>
+                </div>
+              ))}
+            </AstryxSurface>
+          </SpotlightCard>
+
+          {/* 2. SOVEREIGN FINANCE (lg:col-span-5) */}
+          <SpotlightCard
+            spotlightColor="rgba(16, 185, 129, 0.08)"
+            className="lg:col-span-5 rounded-3xl ls-surface-card p-6 sm:p-7 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <Wallet className="size-5" strokeWidth={1.65} />
+                </span>
+                <Chip variant="caption" color="lime" className="font-mono">
+                  Capital
+                </Chip>
+              </div>
+              <h3 className="text-title-2-semibold text-text-primary">Sovereign Finance</h3>
+              <p className="text-body-regular text-text-secondary leading-relaxed">
+                Dual-ledger cash accounting with live runway countdowns and zero third-party banking aggregator leaks.
+              </p>
+            </div>
+
+            <AstryxSurface variant="inset" className="p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <SegmentedControl
+                  aria-label="Ledger view"
+                  selectedKeys={[ledgerType]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as 'standard' | 'runway' | undefined;
+                    if (next) setLedgerType(next);
+                  }}
+                >
+                  <SegmentedControlItem id="standard">Standard</SegmentedControlItem>
+                  <SegmentedControlItem id="runway">Runway</SegmentedControlItem>
+                </SegmentedControl>
+                <div className="text-title-2-semibold font-mono text-text-primary tabular-nums">
+                  <FlipCounter value={ledgerType === 'standard' ? '$14,250' : '24.2 mo'} />
+                </div>
+              </div>
+              <ProgressTrack
+                percentage={ledgerType === 'standard' ? 76 : 88}
+                size="sm"
+                className="text-emerald-500"
+              />
+            </AstryxSurface>
+          </SpotlightCard>
+
+          {/* 3. MIND & SECOND BRAIN (lg:col-span-4) */}
+          <SpotlightCard
+            spotlightColor="rgba(99, 102, 241, 0.08)"
+            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <Brain className="size-5" strokeWidth={1.65} />
+                </span>
+                <Chip variant="caption" color="purple" className="font-mono">
+                  Intellect
+                </Chip>
+              </div>
+              <h3 className="text-title-3-semibold text-text-primary">Mind & Second Brain</h3>
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Bidirectional Markdown notes paired with algorithmic SuperMemo SM-2 spaced repetition.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsFlipped(!isFlipped)}
+              className="w-full text-left p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default hover:border-indigo-500/40 transition-colors cursor-pointer space-y-1.5 min-h-19"
+            >
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="text-indigo-600 dark:text-indigo-400 font-semibold">SM-2 Card</span>
+                <span className="text-text-tertiary">Click to flip</span>
+              </div>
+              <div className="text-caption-1-medium text-text-primary leading-snug">
+                {isFlipped
+                  ? 'A: Spaced intervals compound recall retention up to 340%.'
+                  : 'Q: What is the spacing effect in long-term memory?'}
+              </div>
+            </button>
+          </SpotlightCard>
+
+          {/* 4. HEALTH & HABITS (lg:col-span-4) */}
+          <SpotlightCard
+            spotlightColor="rgba(244, 63, 94, 0.08)"
+            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <Activity className="size-5" strokeWidth={1.65} />
+                </span>
+                <Chip variant="caption" color="rose" className="font-mono">
+                  Vitality
+                </Chip>
+              </div>
+              <h3 className="text-title-3-semibold text-text-primary">Health & Habits</h3>
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Circadian alignment, atomic habit streaks, and restorative sleep recovery tracking.
+              </p>
+            </div>
+
+            <AstryxSurface variant="inset" className="p-2.5 space-y-1.5">
+              <div
                 onClick={() => setHabit1(!habit1)}
-                className="flex items-center justify-between p-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer text-xs select-none"
+                className="flex items-center justify-between p-2 rounded-xl hover:bg-background-primary-default cursor-pointer transition-colors select-none"
               >
-                <div className="flex items-center space-x-2">
-                  <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                    habit1 ? 'bg-rose-500 border-rose-500 text-white' : 'border-white/30'
-                  }`}>
-                    {habit1 && <Check className="w-2 h-2 stroke-[3]" />}
-                  </div>
-                  <span className={habit1 ? 'text-zinc-200 font-medium' : 'text-zinc-400'}>Cardio Protocol</span>
+                <div className="flex items-center gap-2.5">
+                  <BenchoTaskCheckbox
+                    checked={habit1}
+                    completedBgClassName="bg-rose-500"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHabit1(!habit1);
+                    }}
+                  />
+                  <span className="text-caption-1-medium text-text-primary">Cardio Protocol</span>
                 </div>
-                <span className="text-[10px] font-mono text-rose-400">18d</span>
-              </div>
-
-              <div 
-                onClick={() => setHabit2(!habit2)}
-                className="flex items-center justify-between p-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer text-xs select-none"
-              >
-                <div className="flex items-center space-x-2">
-                  <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                    habit2 ? 'bg-rose-500 border-rose-500 text-white' : 'border-white/30'
-                  }`}>
-                    {habit2 && <Check className="w-2 h-2 stroke-[3]" />}
-                  </div>
-                  <span className={habit2 ? 'text-zinc-200 font-medium' : 'text-zinc-400'}>Cold Plunge</span>
-                </div>
-                <span className="text-[10px] font-mono text-zinc-500">0d</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 5. FOCUS & POMODORO */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-amber-400">
-                  <Clock className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  05 · Attention
+                <span className="text-[11px] font-mono text-rose-600 dark:text-rose-400 tabular-nums">
+                  {habit1 ? '18d' : '0d'}
                 </span>
               </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Focus Shield
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Chrome MV3 extension with Feed Eradicator and strict deep-work timer.
+
+              <div
+                onClick={() => setHabit2(!habit2)}
+                className="flex items-center justify-between p-2 rounded-xl hover:bg-background-primary-default cursor-pointer transition-colors select-none"
+              >
+                <div className="flex items-center gap-2.5">
+                  <BenchoTaskCheckbox
+                    checked={habit2}
+                    completedBgClassName="bg-rose-500"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHabit2(!habit2);
+                    }}
+                  />
+                  <span className="text-caption-1-medium text-text-primary">Cold Plunge</span>
+                </div>
+                <span className="text-[11px] font-mono text-text-tertiary tabular-nums">
+                  {habit2 ? '1d' : '0d'}
+                </span>
+              </div>
+            </AstryxSurface>
+          </SpotlightCard>
+
+          {/* 5. FOCUS SHIELD (lg:col-span-4) */}
+          <SpotlightCard
+            spotlightColor="rgba(245, 158, 11, 0.08)"
+            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <Clock className="size-5" strokeWidth={1.65} />
+                </span>
+                <Chip variant="caption" color="yellow" className="font-mono">
+                  Attention
+                </Chip>
+              </div>
+              <h3 className="text-title-3-semibold text-text-primary">Focus Shield</h3>
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Chrome MV3 extension with Feed Eradicator and strict deep-work interval enforcement.
               </p>
             </div>
 
-            {/* Micro-Interactive Timer Widget */}
-            <div className="p-3 rounded-xl bg-black/40 border border-white/[0.08] flex items-center justify-between">
+            <AstryxSurface variant="inset" className="p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-base font-bold font-mono text-white">
+                <div className="text-title-2-semibold font-mono text-text-primary tabular-nums">
                   {formatTime(focusSeconds)}
                 </div>
-                <div className="text-[10px] text-zinc-500 font-mono">
-                  {isFocusRunning ? "FLOW ACTIVE" : "25M INTERVAL"}
+                <div className="text-[11px] text-text-secondary font-mono">
+                  {isFocusRunning ? 'Flow active' : '25m interval'}
                 </div>
               </div>
-              <div className="flex items-center space-x-1.5">
+              <div className="flex items-center gap-1.5">
                 <button
+                  type="button"
                   onClick={() => setIsFocusRunning(!isFocusRunning)}
-                  className="p-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-amber-400 border border-white/10 transition-colors"
+                  className="p-2 rounded-lg bg-background-primary-default hover:bg-background-tertiary-default text-amber-600 dark:text-amber-400 border border-border-button-default transition-colors cursor-pointer"
                   aria-label="Toggle focus timer"
                 >
-                  {isFocusRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  {isFocusRunning ? <Pause className="size-4" /> : <Play className="size-4" />}
                 </button>
                 <button
-                  onClick={() => { setIsFocusRunning(false); setFocusSeconds(25 * 60); }}
-                  className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-400 transition-colors"
-                  title="Reset"
+                  type="button"
+                  onClick={() => {
+                    setIsFocusRunning(false);
+                    setFocusSeconds(25 * 60);
+                  }}
+                  className="p-2 rounded-lg bg-background-primary-default hover:bg-background-tertiary-default text-text-secondary border border-border-button-default transition-colors cursor-pointer"
+                  title="Reset timer"
+                  aria-label="Reset focus timer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="size-4" />
                 </button>
               </div>
-            </div>
-          </div>
+            </AstryxSurface>
+          </SpotlightCard>
 
-          {/* 6. ASSETS & VAULT */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-cyan-400">
-                  <ShieldCheck className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  06 · Sovereign
+          {/* 6. ASSETS & VAULT (lg:col-span-4) */}
+          <SpotlightCard
+            spotlightColor="rgba(6, 182, 212, 0.08)"
+            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
+                  <ShieldCheck className="size-5" strokeWidth={1.65} />
                 </span>
+                <Chip variant="caption" color="cyan" className="font-mono">
+                  Enclave
+                </Chip>
               </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Assets & AES-256 Vault
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Client-side encrypted inventory for warranties, hardware keys, and titles.
+              <h3 className="text-title-3-semibold text-text-primary">Assets & AES-256 Vault</h3>
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Client-side encrypted inventory for warranties, hardware keys, and private documents.
               </p>
             </div>
 
-            {/* Micro-Interactive Lock Toggle */}
-            <div 
+            <button
+              type="button"
               onClick={() => setIsVaultUnlocked(!isVaultUnlocked)}
-              className="p-3 rounded-xl bg-black/40 border border-white/[0.08] flex items-center justify-between cursor-pointer hover:border-cyan-500/40 transition-all select-none"
+              className="w-full p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default hover:border-cyan-500/40 flex items-center justify-between transition-colors cursor-pointer"
             >
-              <div className="flex items-center space-x-2">
+              <span className="flex items-center gap-2 text-caption-1-medium font-mono text-text-primary">
                 {isVaultUnlocked ? (
-                  <Unlock className="w-4 h-4 text-emerald-400" />
+                  <Unlock className="size-4 text-emerald-500" />
                 ) : (
-                  <Lock className="w-4 h-4 text-cyan-400" />
+                  <Lock className="size-4 text-cyan-600 dark:text-cyan-400" />
                 )}
-                <span className="text-xs font-mono font-medium text-zinc-200">
-                  {isVaultUnlocked ? "Vault Decrypted" : "Enclave Sealed"}
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-zinc-400">
-                {isVaultUnlocked ? "AES OK" : "PBKDF2"}
+                <span>{isVaultUnlocked ? 'Vault decrypted' : 'Enclave sealed'}</span>
               </span>
-            </div>
-          </div>
+              <span className="text-[11px] font-mono text-text-secondary">
+                {isVaultUnlocked ? 'AES OK' : 'PBKDF2'}
+              </span>
+            </button>
+          </SpotlightCard>
 
-          {/* 7. NETWORK & RELATIONSHIPS */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-purple-400">
-                  <Users className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
-                  07 · Alliances
+          {/* 7. NETWORK INTELLIGENCE (lg:col-span-3) */}
+          <SpotlightCard
+            spotlightColor="rgba(168, 85, 247, 0.08)"
+            className="lg:col-span-3 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                  <Users className="size-5" strokeWidth={1.65} />
                 </span>
+                <Chip variant="caption" color="purple" className="font-mono">
+                  Alliances
+                </Chip>
               </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Network Intelligence
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Relational touchpoint logs, high-value cadence cadences, and zero stale ties.
+              <h3 className="text-title-3-semibold text-text-primary">Network Intel</h3>
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Relational touchpoint logs and follow-up cadences so key ties never go stale.
               </p>
             </div>
 
-            {/* Micro-Interactive Follow-Up Button */}
-            <div 
-              onClick={() => setNetworkAlertSent(true)}
-              className="p-3 rounded-xl bg-black/40 border border-white/[0.08] flex items-center justify-between cursor-pointer hover:border-purple-500/40 transition-all select-none"
+            <button
+              type="button"
+              onClick={() => setNetworkAlertSent(!networkAlertSent)}
+              className="w-full p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default hover:border-purple-500/40 flex items-center justify-between gap-2 transition-colors cursor-pointer"
             >
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
-                <span className="text-xs text-zinc-200 font-medium">
-                  {networkAlertSent ? "Touchpoint Queued" : "Lead Investor Follow-up"}
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-purple-400">
-                {networkAlertSent ? "Logged" : "Queue"}
+              <span className="text-caption-1-medium text-text-primary truncate">
+                {networkAlertSent ? 'Touchpoint queued' : 'Investor follow-up'}
               </span>
-            </div>
-          </div>
+              <span className="text-[11px] font-mono text-purple-600 dark:text-purple-400 shrink-0">
+                {networkAlertSent ? 'Logged' : 'Queue'}
+              </span>
+            </button>
+          </SpotlightCard>
 
-          {/* 8. ORBIT AI COPILOT */}
-          <div className="apple-card p-5 sm:p-6 flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-[#0071e3]/15 border border-[#0071e3]/30 flex items-center justify-center text-[#64d2ff]">
-                  <Sparkles className="w-5 h-5 stroke-[1.75]" />
-                </div>
-                <span className="text-[11px] font-mono text-[#64d2ff] uppercase tracking-wider font-semibold">
-                  08 · Copilot
+          {/* 8. ORBIT CROSS-MODULE AI (lg:col-span-5) */}
+          <SpotlightCard
+            spotlightColor="rgba(0, 113, 227, 0.1)"
+            className="lg:col-span-5 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="size-10 rounded-xl bg-[#0071e3]/10 text-[#0071e3] dark:text-[#64d2ff] flex items-center justify-center">
+                  <Sparkles className="size-5" strokeWidth={1.65} />
                 </span>
+                <Chip variant="caption" color="blue" className="font-mono">
+                  Copilot
+                </Chip>
               </div>
-              <h3 className="text-lg font-bold font-apple-display text-white mb-2">
-                Orbit Cross-Module AI
-              </h3>
-              <p className="text-xs text-zinc-400 font-apple-text leading-relaxed mb-4">
-                Multi-intent reasoning engine with action approval cards and zero halluncinations.
+              <h3 className="text-title-3-semibold text-text-primary">Orbit Cross-Module AI</h3>
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Multi-intent reasoning engine with explicit action preview cards and human consent gates across all 8 modules.
               </p>
             </div>
 
-            {/* Micro-Interactive Execution Test */}
-            <div 
+            <button
+              type="button"
               onClick={() => setCopilotExecuted(!copilotExecuted)}
-              className="p-3 rounded-xl bg-[#0071e3]/10 border border-[#0071e3]/25 flex items-center justify-between cursor-pointer hover:bg-[#0071e3]/20 transition-all select-none"
+              className="w-full p-3.5 rounded-2xl bg-[#0071e3]/10 border border-[#0071e3]/25 hover:bg-[#0071e3]/15 flex items-center justify-between gap-2 transition-colors cursor-pointer"
             >
-              <div className="flex items-center space-x-2 overflow-hidden pr-1">
-                <span className="w-2 h-2 rounded-full bg-[#64d2ff] shrink-0" />
-                <span className="text-xs text-zinc-200 font-medium truncate">
-                  {copilotExecuted ? "Runway model updated" : "Run cross-domain check"}
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="size-2 rounded-full bg-[#0071e3] dark:bg-[#64d2ff] shrink-0" />
+                <span className="text-caption-1-medium text-text-primary truncate">
+                  {copilotExecuted ? 'Runway & calendar reconciled' : 'Run cross-domain check'}
                 </span>
-              </div>
-              <span className="text-[10px] font-mono text-[#64d2ff] shrink-0 font-bold">
-                {copilotExecuted ? "OK" : "Exec"}
               </span>
-            </div>
-          </div>
-
+              <span className="text-[11px] font-mono font-semibold text-[#0071e3] dark:text-[#64d2ff] shrink-0">
+                {copilotExecuted ? 'Verified' : 'Execute'}
+              </span>
+            </button>
+          </SpotlightCard>
         </div>
-
       </div>
     </section>
   );

@@ -13,22 +13,21 @@ import { TransformationTable } from './components/TransformationTable';
 import { SecurityArchitecture } from './components/SecurityArchitecture';
 import { AuthModal } from '../Auth/AuthModal';
 import logoImg from '../assets/logo-192.png';
-import { 
-  ArrowRight, 
-  Sparkles, 
-  ShieldCheck, 
-  Zap, 
-  Lock, 
-  Check, 
-  Menu, 
-  X, 
+import { cx } from '@/utils/cx';
+import { Avatar } from '@/components/base/avatar/avatar';
+import { Chip } from '@/components/base/badges/chip';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
+import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
+import { MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
+import {
+  Sparkles,
+  Menu,
+  X,
   Star,
-  ChevronDown,
-  Layers,
-  Compass,
   ChevronRight,
   Sun,
-  Moon
+  Moon,
+  Layers,
 } from 'lucide-react';
 
 interface LandingPageProps {
@@ -36,13 +35,10 @@ interface LandingPageProps {
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) => {
-  const { user, isAuthenticated, logout, loginWithCredentials } = useAuth();
+  const { isAuthenticated, loginWithCredentials } = useAuth();
   const navigate = useNavigate();
-  
-  // Global Theme (White / Light mode by default)
-  const { theme, isDark, toggleTheme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
 
-  // Scroll State & Scroll Progress Indicator
   const [isScrolled, setIsScrolled] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [activeSection, setActiveSection] = useState('features');
@@ -57,7 +53,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
         setScrollProgress((scrollY / winHeight) * 100);
       }
 
-      // Active Section Detection
       const sections = ['why', 'simulator', 'mission-vision', 'orbit-ai', 'features'];
       let found = false;
       for (const section of sections) {
@@ -80,7 +75,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // IntersectionObserver for Apple Scroll Reveal Motion Animations
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -90,7 +84,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
           }
         });
       },
-      { threshold: 0.08, rootMargin: '0px 0px -40px 0px' }
+      { threshold: 0.08, rootMargin: '0px 0px -40px 0px' },
     );
 
     const revealElements = document.querySelectorAll('.apple-scroll-reveal');
@@ -143,251 +137,198 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
     }
   };
 
+  const navItems = [
+    { id: 'features', label: 'Features' },
+    { id: 'orbit-ai', label: 'Orbit AI', withSparkle: true },
+    { id: 'mission-vision', label: 'Ethos' },
+    { id: 'simulator', label: 'Equilibrium' },
+    { id: 'why', label: 'Why' },
+  ];
+
+  const testimonials = [
+    {
+      quote:
+        'Before LifeSolver, my calendar was in Google, tasks in Linear, finances in QuickBooks, and workouts in a notes app. Unifying everything restored at least 15 hours of deep clarity each week.',
+      initials: 'DR',
+      color: 'neutral' as const,
+      name: 'David Rao',
+      role: 'Founder & CEO · Series B AI Infra',
+    },
+    {
+      quote:
+        'The client-side AES-256 vault gave me the security confidence to store sensitive IP and clinical research notes. And Orbit AI executes cross-module actions instead of just chatting.',
+      initials: 'SL',
+      color: 'blue' as const,
+      name: 'Dr. Sarah Lin, MD',
+      role: 'Neurosurgeon & Clinical Researcher',
+    },
+    {
+      quote:
+        'The offline-first SQLite synchronization is an engineering triumph. I can plan on long-haul flights without Wi-Fi, and every state change reconciles deterministically when I land.',
+      initials: 'MV',
+      color: 'pink' as const,
+      name: 'Marcus Vance',
+      role: 'Principal Systems Architect',
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-black text-[#f5f5f7] selection:bg-[#0071e3]/30 selection:text-[#64d2ff] relative overflow-x-hidden font-apple-text transition-colors duration-300">
-      
-      {/* ── 0. ULTRA-THIN TOP SCROLL PROGRESS INDICATOR ─────────── */}
-      <div 
-        className="fixed top-0 left-0 h-[2.5px] bg-gradient-to-r from-[#0071e3] via-[#64d2ff] to-[#bf5af2] z-[60] pointer-events-none transition-all duration-150"
+    <div className="ls-landing-root min-h-screen selection:bg-[#0071e3]/20 selection:text-[#0071e3] relative overflow-x-hidden font-apple-text transition-colors duration-300">
+      {/* ── 0. SCROLL PROGRESS HAIRLINE ─────────── */}
+      <div
+        className="fixed top-0 left-0 h-0.5 bg-[#0071e3] z-60 pointer-events-none transition-[width] duration-150"
         style={{ width: `${scrollProgress}%` }}
       />
 
-      {/* ── 1. APPLE ATMOSPHERIC ILLUMINATION ── */}
+      {/* ── 1. ARCHITECTURAL BACKGROUND GROUND ── */}
       <CosmicStarfield />
 
-      {/* ── 2. PREMIUM STICKY LIQUID GLASS NAVBAR (CONSTANT WIDTH, NO SHRINKING) ───────────────── */}
-      <header className="fixed top-0 left-0 right-0 z-50 pt-3 sm:pt-4 px-4 sm:px-6 pointer-events-none transition-all duration-300">
-        <div className="mx-auto pointer-events-auto w-full max-w-5xl transition-all duration-300">
-          <nav className={`apple-nav-glass rounded-full px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between transition-all duration-300 ${
-            isScrolled ? 'is-scrolled shadow-2xl' : ''
-          }`}>
-            
-            {/* LifeSolver Brand Logo */}
-            <div 
-              className="flex items-center space-x-2.5 cursor-pointer group shrink-0" 
+      {/* ── 2. QUIET FLOATING NAVIGATION CAPSULE ───────────────── */}
+      <header className="fixed top-0 left-0 right-0 z-50 pt-3 sm:pt-4 px-4 sm:px-6 pointer-events-none">
+        <div className="mx-auto pointer-events-auto w-full max-w-6xl">
+          <nav
+            className={cx(
+              'ls-nav-capsule rounded-full px-4 sm:px-5 py-2.5 flex items-center justify-between transition-all duration-300',
+              isScrolled && 'is-scrolled',
+            )}
+          >
+            {/* Brand Mark */}
+            <button
+              type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="flex items-center gap-2.5 cursor-pointer group shrink-0 text-left"
             >
               <img
                 src={logoImg}
                 alt="LifeSolver Logo"
-                className="w-8 h-8 rounded-xl object-cover shadow-md shadow-cyan-500/30 group-hover:scale-105 transition-transform duration-300 ring-1 ring-cyan-500/40"
+                className="size-8 rounded-xl object-cover border border-border-button-default"
               />
-              <div className="flex items-baseline space-x-1.5">
-                <span className={`font-bold text-base tracking-tight font-apple-display transition-colors ${
-                  theme === 'light' ? 'text-zinc-900' : 'text-white'
-                }`}>
-                  Life<span className="text-gradient-ice font-semibold">Solver</span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-semibold text-base tracking-tight font-apple-display text-text-primary">
+                  LifeSolver
                 </span>
-                <span className="text-[10px] text-[#00c5ff] font-mono tracking-wider font-semibold">
+                <span className="text-[11px] text-[#0071e3] dark:text-[#64d2ff] font-mono font-semibold">
                   v3.2
                 </span>
               </div>
+            </button>
+
+            {/* Desktop Navigation Links */}
+            <div className="hidden md:flex items-center gap-1">
+              {navItems.map((item) => {
+                const isActive = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => scrollTo(item.id)}
+                    className={cx(
+                      'px-3.5 py-1.5 rounded-full text-caption-1-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer',
+                      isActive
+                        ? 'bg-background-secondary-default text-text-primary border border-border-button-default font-semibold'
+                        : 'text-text-secondary hover:text-text-primary border border-transparent',
+                    )}
+                  >
+                    {item.withSparkle && (
+                      <Sparkles
+                        className="size-3 text-[#0071e3] dark:text-[#64d2ff]"
+                        strokeWidth={1.75}
+                      />
+                    )}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Desktop Navigation Links with Active Indicator Pill */}
-            <div className="hidden md:flex items-center space-x-1 text-xs font-medium">
-              <button 
-                onClick={() => scrollTo('features')} 
-                className={`px-4 py-1.5 rounded-full transition-all duration-200 ${
-                  activeSection === 'features'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/30'
-                    : theme === 'light'
-                      ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.05]'
-                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
-                }`}
-              >
-                Features
-              </button>
-              <button 
-                onClick={() => scrollTo('orbit-ai')} 
-                className={`px-4 py-1.5 rounded-full transition-all duration-200 flex items-center space-x-1.5 ${
-                  activeSection === 'orbit-ai'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/30'
-                    : theme === 'light'
-                      ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.05]'
-                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
-                }`}
-              >
-                <Sparkles className={`w-3 h-3 ${activeSection === 'orbit-ai' ? 'text-white' : 'text-[#00c5ff]'}`} />
-                <span>Orbit AI</span>
-              </button>
-              <button 
-                onClick={() => scrollTo('mission-vision')} 
-                className={`px-4 py-1.5 rounded-full transition-all duration-200 ${
-                  activeSection === 'mission-vision'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/30'
-                    : theme === 'light'
-                      ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.05]'
-                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
-                }`}
-              >
-                Ethos
-              </button>
-              <button 
-                onClick={() => scrollTo('simulator')} 
-                className={`px-4 py-1.5 rounded-full transition-all duration-200 ${
-                  activeSection === 'simulator'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/30'
-                    : theme === 'light'
-                      ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.05]'
-                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
-                }`}
-              >
-                Equilibrium
-              </button>
-              <button 
-                onClick={() => scrollTo('why')} 
-                className={`px-4 py-1.5 rounded-full transition-all duration-200 ${
-                  activeSection === 'why'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/30'
-                    : theme === 'light'
-                      ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.05]'
-                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
-                }`}
-              >
-                Why
-              </button>
-            </div>
-
-            {/* Header Action Controls */}
-            <div className="hidden sm:flex items-center space-x-3">
-              
-              {/* Apple Theme Switcher (Dark / White Mode) */}
+            {/* Header Actions */}
+            <div className="hidden sm:flex items-center gap-2.5">
               <button
+                type="button"
                 onClick={toggleTheme}
-                className={`p-1.5 sm:p-2 rounded-full transition-all active:scale-95 flex items-center justify-center ${
-                  theme === 'light'
-                    ? 'bg-black/[0.05] hover:bg-black/[0.10] text-zinc-700 border border-black/10'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10'
-                }`}
-                title={theme === 'dark' ? "Switch to Apple Pro White Theme" : "Switch to Apple Space Dark Theme"}
+                className="p-2 rounded-full bg-background-secondary-default hover:bg-background-tertiary-default text-text-secondary hover:text-text-primary border border-border-button-default transition-colors cursor-pointer"
+                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                 aria-label="Toggle theme appearance"
               >
                 {theme === 'dark' ? (
-                  <Sun className="w-4 h-4 text-amber-400 stroke-[2]" />
+                  <Sun className="size-4 text-amber-400" strokeWidth={1.75} />
                 ) : (
-                  <Moon className="w-4 h-4 text-[#0071e3] stroke-[2]" />
+                  <Moon className="size-4 text-[#0071e3]" strokeWidth={1.75} />
                 )}
               </button>
 
-              {/* Sign In Link to /auth */}
               <Link
                 to="/auth?mode=login"
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-full transition-colors ${
-                  theme === 'light'
-                    ? 'text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.05]'
-                    : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
-                }`}
+                className="px-3.5 py-1.5 text-caption-1-medium text-text-secondary hover:text-text-primary rounded-full transition-colors"
               >
                 Sign In
               </Link>
 
-              {/* Single Crisp Premium Get Started Action Button */}
               <Link
                 to="/auth?mode=register"
-                className="lifesolver-nav-cta px-5 py-2 text-xs font-semibold flex items-center justify-center tracking-tight shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all"
+                className="px-4 py-2 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-text-white text-caption-1-semibold tracking-tight transition-colors shadow-xs"
               >
-                <span>Get Started</span>
+                Get Started
               </Link>
             </div>
 
-            {/* Mobile Actions Group */}
-            <div className="flex sm:hidden items-center space-x-2">
+            {/* Mobile Actions */}
+            <div className="flex sm:hidden items-center gap-2">
               <button
+                type="button"
                 onClick={toggleTheme}
-                className={`p-1.5 rounded-full transition-all active:scale-95 ${
-                  theme === 'light'
-                    ? 'bg-black/[0.05] text-zinc-700 border border-black/10'
-                    : 'bg-white/[0.06] text-zinc-300 border border-white/10'
-                }`}
+                className="p-1.5 rounded-full bg-background-secondary-default text-text-secondary border border-border-button-default"
                 aria-label="Toggle theme appearance"
               >
                 {theme === 'dark' ? (
-                  <Sun className="w-4 h-4 text-amber-400" />
+                  <Sun className="size-4 text-amber-400" />
                 ) : (
-                  <Moon className="w-4 h-4 text-[#0071e3]" />
+                  <Moon className="size-4 text-[#0071e3]" />
                 )}
               </button>
 
               <button
+                type="button"
                 onClick={handleGetStarted}
-                className="lifesolver-nav-cta px-3 py-1.5 text-xs font-semibold"
+                className="px-3 py-1.5 rounded-full bg-[#0071e3] text-text-white text-caption-1-semibold"
               >
-                <span>Get Started</span>
+                Get Started
               </button>
 
               <button
+                type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className={`p-1.5 rounded-lg focus:outline-none ${
-                  theme === 'light' ? 'text-zinc-800' : 'text-zinc-300 hover:text-white'
-                }`}
+                className="p-1.5 rounded-lg text-text-primary"
                 aria-label="Toggle navigation"
               >
-                {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                {mobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
               </button>
             </div>
           </nav>
 
-          {/* Mobile Navigation Drawer */}
+          {/* Mobile Drawer */}
           {mobileMenuOpen && (
-            <div className={`md:hidden mt-2 p-5 apple-nav-glass rounded-2xl space-y-2 pointer-events-auto shadow-2xl ${
-              theme === 'light' ? 'text-zinc-800' : 'text-zinc-200'
-            }`}>
-              <button 
-                onClick={() => scrollTo('features')} 
-                className={`block w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  activeSection === 'features'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/25'
-                    : 'hover:bg-white/[0.06]'
-                }`}
-              >
-                Features
-              </button>
-              <button 
-                onClick={() => scrollTo('orbit-ai')} 
-                className={`block w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  activeSection === 'orbit-ai'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/25'
-                    : 'hover:bg-white/[0.06]'
-                }`}
-              >
-                Orbit AI
-              </button>
-              <button 
-                onClick={() => scrollTo('mission-vision')} 
-                className={`block w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  activeSection === 'mission-vision'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/25'
-                    : 'hover:bg-white/[0.06]'
-                }`}
-              >
-                Ethos
-              </button>
-              <button 
-                onClick={() => scrollTo('simulator')} 
-                className={`block w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  activeSection === 'simulator'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/25'
-                    : 'hover:bg-white/[0.06]'
-                }`}
-              >
-                Equilibrium
-              </button>
-              <button 
-                onClick={() => scrollTo('why')} 
-                className={`block w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  activeSection === 'why'
-                    ? 'bg-[#00c5ff] text-white font-semibold shadow-md shadow-[#00c5ff]/25'
-                    : 'hover:bg-white/[0.06]'
-                }`}
-              >
-                Why
-              </button>
-              <div className="pt-3 border-t border-white/10 space-y-2">
+            <div className="td-popover-enter md:hidden mt-2 p-4 ls-nav-capsule rounded-2xl space-y-1.5 pointer-events-auto">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => scrollTo(item.id)}
+                  className={cx(
+                    'block w-full text-left px-4 py-2.5 rounded-xl text-body-2-medium transition-colors',
+                    activeSection === item.id
+                      ? 'bg-background-secondary-default text-text-primary font-semibold'
+                      : 'text-text-secondary hover:text-text-primary',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+              <div className="pt-3 mt-2 border-t border-separator-border space-y-2">
                 <Link
                   to="/auth?mode=register"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full block py-2.5 rounded-full lifesolver-nav-cta text-xs font-semibold text-center"
+                  className="w-full block py-2.5 rounded-full bg-[#0071e3] text-text-white text-caption-1-semibold text-center"
                 >
                   Get Started
                 </Link>
@@ -395,11 +336,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                   <Link
                     to="/auth?mode=login"
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full block py-2 rounded-full text-xs font-medium text-center ${
-                      theme === 'light'
-                        ? 'bg-black/[0.05] hover:bg-black/[0.1] text-zinc-700'
-                        : 'bg-white/[0.06] hover:bg-white/[0.1] text-zinc-300'
-                    }`}
+                    className="w-full block py-2 rounded-full bg-background-secondary-default text-text-primary text-caption-1-medium text-center border border-border-button-default"
                   >
                     Sign In
                   </Link>
@@ -410,79 +347,79 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
         </div>
       </header>
 
-      {/* ── 3. HERO EXPERIENCE (APPLE 2-COLUMN SPLIT KEYNOTE LAYOUT) ─── */}
-      <section className="pt-24 sm:pt-32 lg:pt-36 pb-16 lg:pb-24 relative z-10 apple-scroll-reveal in-view">
+      {/* ── 3. HERO EXPERIENCE (ASYMMETRIC EDITORIAL SPLIT) ─── */}
+      <section className="pt-28 sm:pt-32 lg:pt-36 pb-16 lg:pb-24 relative z-10 apple-scroll-reveal in-view">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 xl:gap-12 items-center">
-            
-            {/* ── LEFT COLUMN: APPLE TYPOGRAPHY & CONVERSION ENGINE ── */}
-            <div className="lg:col-span-5 w-full min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left space-y-6 sm:space-y-7">
-              
-              {/* Eyebrow Pill */}
-              <div className="inline-flex items-center space-x-2.5 px-4 py-1.5 rounded-full apple-glass-pill text-[#64d2ff] text-xs sm:text-sm font-medium shrink-0">
-                <span className="text-sm select-none">❄️</span>
-                <span className="text-zinc-200">Personal Operating System</span>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[#64d2ff] text-[10px] font-mono uppercase tracking-wider border border-white/10 font-semibold">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-10 xl:gap-12 items-center">
+            {/* Left Column: Editorial Headline & Conversion */}
+            <div className="lg:col-span-5 w-full min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left space-y-6">
+              <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary shrink-0">
+                <Layers className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
+                <span>Personal Operating System</span>
+                <Chip variant="caption" color="blue" className="font-mono">
                   v3.2
-                </span>
+                </Chip>
               </div>
 
-              {/* Monumental Headline */}
-              <h1 className="text-4xl sm:text-5xl lg:text-5xl xl:text-6xl font-extrabold tracking-apple-tight font-apple-display text-white leading-[1.08] w-full">
-                Life<span className="text-gradient-ice">Solver</span>
-              </h1>
+              <div className="space-y-3 w-full">
+                <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-semibold tracking-apple-tight font-apple-display text-text-primary leading-[1.06]">
+                  LifeSolver
+                </h1>
+                <p className="text-title-2-medium sm:text-title-1-medium text-text-secondary font-apple-display tracking-tight leading-snug">
+                  One relational OS for your time, mind, and capital.
+                </p>
+              </div>
 
-              {/* Visionary Subtitle */}
-              <p className="text-base sm:text-lg text-zinc-300 max-w-xl leading-relaxed font-apple-text w-full">
-                Manage your daily tasks, financial ledgers, second brain studies, and habits — all in one interconnected, Apple-grade operating system. Meet Orbit, your personal assistant.
+              <p className="text-base text-text-secondary max-w-xl leading-relaxed">
+                Manage daily tasks, financial ledgers, second-brain studies, and habits inside one local-first, encrypted workspace—guided by Orbit, your personal assistant.
               </p>
 
-              {/* CTA Buttons Cluster */}
-              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 sm:gap-4 pt-1 w-full sm:w-auto">
-                <button
+              {/* Primary & Secondary Actions */}
+              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1 w-full sm:w-auto">
+                <MagneticButton
+                  type="button"
                   onClick={handleGetStarted}
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-full apple-btn-primary text-white text-sm sm:text-base font-semibold flex items-center justify-center space-x-2 shadow-xl shadow-[#0071e3]/30 min-h-[48px] hover:scale-[1.02] active:scale-[0.98] transition-all"
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-text-white text-body-medium font-semibold flex items-center justify-center gap-2 shadow-sm min-h-12 transition-colors"
                 >
                   <span>Get Started</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+                  <ChevronRight className="size-4" />
+                </MagneticButton>
 
                 <button
+                  type="button"
                   onClick={handleDevQuickSignIn}
-                  className="w-full sm:w-auto px-6 py-3.5 rounded-full apple-btn-secondary text-sm sm:text-base font-medium text-zinc-200 hover:text-white min-h-[48px] hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+                  className="w-full sm:w-auto px-6 py-3.5 rounded-full bg-background-primary-default hover:bg-background-secondary-default border border-border-button-default text-body-medium text-text-primary min-h-12 transition-colors cursor-pointer"
                 >
                   Quick Sign In (Master User)
                 </button>
               </div>
 
-              {/* Reassurance Subtitle */}
-              <div className="text-[11px] font-mono text-zinc-400 pt-1 flex items-center justify-center lg:justify-start space-x-2 shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              {/* Quiet Metadata Line */}
+              <div className="text-[11px] font-mono text-text-tertiary pt-1 flex items-center justify-center lg:justify-start gap-2 shrink-0">
+                <span className="size-1.5 rounded-full bg-emerald-500" />
                 <span>No credit card required · Local-first encrypted · Free to use</span>
               </div>
-
             </div>
 
-            {/* ── RIGHT COLUMN: INTERACTIVE MACOS SEQUOIA COCKPIT ── */}
+            {/* Right Column: Interactive Cockpit Window */}
             <div className="lg:col-span-7 w-full min-w-0">
               <HeroWindow />
             </div>
-
           </div>
         </div>
       </section>
 
-      {/* ── 4. KEY METRICS BAND & MEET ORBIT AI BANNER ─────────── */}
+      {/* ── 4. ORBIT AI FEATURE WORKBENCH ─────────── */}
       <div className="apple-scroll-reveal">
         <OrbitFeatureBanner />
       </div>
 
-      {/* ── 5. MISSION & VISION TABBED MANIFESTO (THE ETHOS) ──── */}
+      {/* ── 5. MISSION & VISION TABBED DOCTRINE ──── */}
       <div className="apple-scroll-reveal">
         <MissionVisionTabs />
       </div>
 
-      {/* ── 6. THE 8 CORE VERTICALS BENTO MATRIX (FEATURES) ───── */}
+      {/* ── 6. THE 8 CORE VERTICALS BENTO MATRIX ───── */}
       <div className="apple-scroll-reveal">
         <VerticalsBento />
       </div>
@@ -492,7 +429,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
         <EquilibriumSimulator onOpenAuth={openRegister} />
       </div>
 
-      {/* ── 8. WHY CHOOSE LIFESOLVER? ─────────────────────────── */}
+      {/* ── 8. WHY CHOOSE LIFESOLVER ─────────────────────────── */}
       <div className="apple-scroll-reveal">
         <WhyChooseLifeSolver />
       </div>
@@ -507,218 +444,292 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
         <TransformationTable />
       </div>
 
-      {/* ── 11. SOCIAL PROOF & EDITORIAL TESTIMONIALS ────────── */}
-      <section className="py-20 relative apple-scroll-reveal">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div className="text-center max-w-3xl mx-auto mb-14">
-            <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full apple-glass-pill text-[#64d2ff] text-xs font-medium mb-4">
-              <Star className="w-3.5 h-3.5 text-[#64d2ff] fill-[#64d2ff]" />
+      {/* ── 11. OPERATOR ENDORSEMENTS ────────── */}
+      <section className="py-20 sm:py-28 relative apple-scroll-reveal">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
+              <Star className="size-3.5 text-[#0071e3] dark:text-[#64d2ff] fill-[#0071e3] dark:fill-[#64d2ff]" />
               <span>Operator Endorsements</span>
             </div>
-            <h2 className="text-3xl sm:text-5xl font-bold font-apple-display tracking-apple-tight text-white mb-3">
+            <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
               Trusted by operators who refuse mental fragmentation.
             </h2>
-            <p className="text-sm sm:text-base text-zinc-400 font-apple-text">
-              Read how founders, AI researchers, and physicians consolidated their entire stack into LifeSolver.
+            <p className="text-base sm:text-lg text-text-secondary leading-relaxed">
+              How founders, researchers, and physicians consolidated their daily stack into LifeSolver.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="apple-card p-6 sm:p-7 space-y-4">
-              <p className="font-apple-serif italic text-sm text-zinc-300 leading-relaxed">
-                "Before LifeSolver, my calendar was in Google, tasks in Linear, finances in QuickBooks, and gym routines in a notes app. The cognitive drag was staggering. Unifying into LifeSolver restored at least 15 hours of deep clarity each week."
-              </p>
-              <div className="pt-3 border-t border-white/[0.08] flex items-center space-x-3">
-                <div className="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center font-bold text-xs text-white">
-                  DR
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {testimonials.map((t, idx) => (
+              <SpotlightCard
+                key={idx}
+                spotlightColor="rgba(0, 113, 227, 0.06)"
+                className="rounded-3xl ls-surface-card p-6 sm:p-7 flex flex-col justify-between gap-6"
+              >
+                <p className="font-apple-serif text-base text-text-primary leading-relaxed">
+                  "{t.quote}"
+                </p>
+                <div className="pt-4 border-t border-separator-border flex items-center gap-3">
+                  <Avatar size="lg" color={t.color} initials={t.initials} />
+                  <div className="min-w-0">
+                    <div className="text-body-2-semibold text-text-primary truncate">{t.name}</div>
+                    <div className="text-[11px] text-text-secondary font-mono truncate">{t.role}</div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-xs font-bold text-white font-apple-display">David Rao</div>
-                  <div className="text-[11px] text-zinc-400 font-mono">Founder & CEO · Series B AI Infra</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="apple-card p-6 sm:p-7 space-y-4">
-              <p className="font-apple-serif italic text-sm text-zinc-300 leading-relaxed">
-                "The client-side AES-256 vault gave me the security confidence to store sensitive IP and clinical research notes. And the Orbit AI multi-intent copilot actually executes cross-module actions instead of just babbling."
-              </p>
-              <div className="pt-3 border-t border-white/[0.08] flex items-center space-x-3">
-                <div className="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center font-bold text-xs text-[#64d2ff]">
-                  SL
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-white font-apple-display">Dr. Sarah Lin, MD</div>
-                  <div className="text-[11px] text-zinc-400 font-mono">Neurosurgeon & Clinical Researcher</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="apple-card p-6 sm:p-7 space-y-4">
-              <p className="font-apple-serif italic text-sm text-zinc-300 leading-relaxed">
-                "The offline-first SQLite synchronization is an engineering triumph. I can plan on long-haul flights without Wi-Fi, and every single state change reconciles deterministically when I land. It is genuine Apple-tier craft."
-              </p>
-              <div className="pt-3 border-t border-white/[0.08] flex items-center space-x-3">
-                <div className="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center font-bold text-xs text-indigo-400">
-                  MV
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-white font-apple-display">Marcus Vance</div>
-                  <div className="text-[11px] text-zinc-400 font-mono">Principal Systems Architect</div>
-                </div>
-              </div>
-            </div>
+              </SpotlightCard>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* ── 12. FINAL LEVEL UP STAGE ─────────────────────────── */}
+      {/* ── 12. FINAL CALL TO ACTION STAGE ─────────────────────────── */}
       <section className="py-20 relative apple-scroll-reveal">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6">
-          <div className="apple-card rounded-[32px] p-8 sm:p-14 text-center relative overflow-hidden border border-white/[0.12]">
-            <div 
-              className="absolute top-0 left-1/2 -translate-x-1/2 w-96 h-96 rounded-full blur-3xl pointer-events-none opacity-40"
-              style={{
-                background: 'radial-gradient(circle, rgba(0, 113, 227, 0.3) 0%, transparent 70%)'
-              }}
-            />
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+          <SpotlightCard
+            spotlightColor="rgba(0, 113, 227, 0.09)"
+            className="ls-surface-card rounded-4xl p-8 sm:p-14 text-center relative overflow-hidden"
+          >
+            <AstryxSurface variant="glass" className="border-0 bg-transparent shadow-none">
+              <div className="relative z-10 space-y-6">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
+                  <Layers className="size-3.5 text-[#0071e3]" strokeWidth={1.75} />
+                  <span>Ready when you are</span>
+                </div>
 
-            <div className="relative z-10 space-y-6">
-              <div className="w-12 h-12 rounded-2xl bg-white/[0.08] border border-white/10 flex items-center justify-center text-white mx-auto shadow-inner text-xl">
-                ❄️
+                <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
+                  Command your life with serene equilibrium.
+                </h2>
+
+                <p className="text-base text-text-secondary max-w-lg mx-auto leading-relaxed">
+                  Start using LifeSolver today and bring your time, attention, and capital into one system.
+                </p>
+
+                <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3.5">
+                  <MagneticButton
+                    type="button"
+                    onClick={openRegister}
+                    className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-text-white text-body-medium font-semibold flex items-center justify-center gap-2 shadow-sm min-h-12 transition-colors"
+                  >
+                    <span>Get Started — It's Free</span>
+                    <ChevronRight className="size-4" />
+                  </MagneticButton>
+
+                  <button
+                    type="button"
+                    onClick={handleDevQuickSignIn}
+                    className="w-full sm:w-auto px-7 py-3.5 rounded-full bg-background-primary-default hover:bg-background-secondary-default border border-border-button-default text-text-primary font-medium text-body-medium min-h-12 transition-colors cursor-pointer"
+                  >
+                    Quick Sign In (Master User)
+                  </button>
+                </div>
+
+                <div className="text-[11px] font-mono text-text-tertiary pt-1">
+                  Zero telemetry · No credit card required · Works across all devices
+                </div>
               </div>
-
-              <h2 className="text-3xl sm:text-5xl font-bold font-apple-display tracking-apple-tight text-white">
-                Command your life with <span className="text-gradient-ice">serene equilibrium.</span>
-              </h2>
-
-              <p className="text-sm sm:text-base text-zinc-300 max-w-lg mx-auto leading-relaxed font-apple-text">
-                Join LifeSolver today and reclaim control over your time, attention, and capital.
-              </p>
-
-              <div className="pt-3 flex flex-col sm:flex-row items-center justify-center gap-4">
-                <button
-                  onClick={openRegister}
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-full apple-btn-primary text-white text-sm sm:text-base font-semibold flex items-center justify-center space-x-2 shadow-xl shadow-[#0071e3]/30 min-h-[48px]"
-                >
-                  <span>Get Started — It's Free</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  onClick={handleDevQuickSignIn}
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-full apple-btn-secondary text-zinc-200 hover:text-white font-medium text-sm sm:text-base min-h-[48px] cursor-pointer"
-                >
-                  Quick Sign In (Master User)
-                </button>
-              </div>
-
-              <div className="text-[11px] font-mono text-zinc-500 pt-1">
-                Zero telemetry · No credit card required · Works across all devices
-              </div>
-            </div>
-          </div>
+            </AstryxSurface>
+          </SpotlightCard>
         </div>
       </section>
 
-      {/* ── 13. APPLE MINIMALIST HIERARCHICAL FOOTER ─────────── */}
-      <footer className="border-t border-white/[0.08] py-14 relative z-10 bg-black/95 text-xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+      {/* ── 13. ARCHITECTURAL FOOTER ─────────── */}
+      <footer className="border-t border-separator-border py-14 relative z-10 bg-background-secondary-default/40 text-caption-1-regular">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-12">
-            
-            {/* Col 1: Identity & Hexagonal Mesh */}
+            {/* Col 1: Brand Identity */}
             <div className="space-y-4 md:col-span-1">
-              <div className="flex items-center space-x-3">
+              <div className="flex items-center gap-3">
                 <img
                   src={logoImg}
                   alt="LifeSolver Logo"
-                  className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-cyan-500/25 ring-1 ring-cyan-500/40"
+                  className="size-10 rounded-2xl object-cover border border-border-button-default"
                 />
                 <div>
-                  <div className="flex items-baseline space-x-1.5">
-                    <span className="font-bold text-white text-base font-apple-display tracking-tight">Life<span className="text-gradient-ice font-semibold">Solver</span></span>
-                    <span className="text-[10px] text-cyan-400 font-mono tracking-wider font-semibold">v3.2</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-semibold text-text-primary text-base font-apple-display tracking-tight">
+                      LifeSolver
+                    </span>
+                    <span className="text-[11px] text-[#0071e3] dark:text-[#64d2ff] font-mono font-semibold">
+                      v3.2
+                    </span>
                   </div>
-                  <div className="text-[10px] text-zinc-400 font-mono">Omniscient Life OS</div>
+                  <div className="text-[11px] text-text-tertiary font-mono">
+                    Omniscient Life OS
+                  </div>
                 </div>
               </div>
-              <p className="text-zinc-400 leading-relaxed font-apple-text text-xs">
-                The interconnected life operating system unifying your Planner, Mind, Finance, Health, Focus, and Assets around an autonomous AI Core.
+              <p className="text-text-secondary leading-relaxed text-caption-1-regular">
+                The interconnected life operating system unifying Planner, Mind, Finance, Health, Focus, and Assets around an autonomous AI core.
               </p>
-              <div className="inline-flex items-center space-x-2 px-2.5 py-1 rounded-full bg-cyan-950/40 border border-cyan-800/40 text-[10px] font-mono text-cyan-300">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-background-primary-default border border-separator-border text-[11px] font-mono text-text-secondary">
+                <span className="size-1.5 rounded-full bg-[#0071e3]" />
                 <span>6-Node Hexagonal Mesh</span>
               </div>
             </div>
 
             {/* Col 2: The 6 Pillars */}
             <div className="space-y-3">
-              <div className="font-semibold text-white uppercase tracking-wider text-[11px] font-mono flex items-center space-x-1.5">
-                <span className="text-cyan-400">#</span>
-                <span>The 6 Pillars</span>
+              <div className="font-semibold text-text-primary text-caption-1-semibold font-mono">
+                The 6 Pillars
               </div>
-              <ul className="space-y-2 text-zinc-400 font-apple-text text-xs">
-                <li><button onClick={() => scrollTo('features')} className="hover:text-cyan-300 transition-colors flex items-center space-x-2"><span>📅</span> <span>Executive Planner</span></button></li>
-                <li><button onClick={() => scrollTo('features')} className="hover:text-cyan-300 transition-colors flex items-center space-x-2"><span>📝</span> <span>Mind &amp; Second Brain</span></button></li>
-                <li><button onClick={() => scrollTo('features')} className="hover:text-cyan-300 transition-colors flex items-center space-x-2"><span>🪙</span> <span>Sovereign Finance</span></button></li>
-                <li><button onClick={() => scrollTo('features')} className="hover:text-cyan-300 transition-colors flex items-center space-x-2"><span>💓</span> <span>Health &amp; Vitality</span></button></li>
-                <li><button onClick={() => scrollTo('features')} className="hover:text-cyan-300 transition-colors flex items-center space-x-2"><span>🔔</span> <span>Focus Shield &amp; Habits</span></button></li>
-                <li><button onClick={() => scrollTo('features')} className="hover:text-cyan-300 transition-colors flex items-center space-x-2"><span>📦</span> <span>Asset Ledger &amp; Vault</span></button></li>
+              <ul className="space-y-2 text-text-secondary text-caption-1-regular">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('features')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Executive Planner
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('features')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Mind & Second Brain
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('features')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Sovereign Finance
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('features')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Health & Vitality
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('features')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Focus Shield & Habits
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('features')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Asset Ledger & Vault
+                  </button>
+                </li>
               </ul>
             </div>
 
             {/* Col 3: Architecture */}
             <div className="space-y-3">
-              <div className="font-semibold text-white uppercase tracking-wider text-[11px] font-mono flex items-center space-x-1.5">
-                <span className="text-violet-400">#</span>
-                <span>Architecture</span>
+              <div className="font-semibold text-text-primary text-caption-1-semibold font-mono">
+                Architecture
               </div>
-              <ul className="space-y-2 text-zinc-400 font-apple-text text-xs">
-                <li><button onClick={() => scrollTo('orbit-ai')} className="hover:text-white transition-colors">Orbit AI Copilot Core</button></li>
-                <li><button onClick={() => scrollTo('why')} className="hover:text-white transition-colors">Zero-Knowledge Vault</button></li>
-                <li><button onClick={() => scrollTo('why')} className="hover:text-white transition-colors">Offline-First SQLite Cache</button></li>
-                <li><Link to="/auth" className="hover:text-cyan-300 text-cyan-400 transition-colors flex items-center space-x-1"><span>Auth Portal &amp; Sign In</span> &rarr;</Link></li>
-                <li><Link to="/sysadmin" className="hover:text-zinc-300 text-zinc-500 transition-colors flex items-center space-x-1"><span>SysAdmin Cockpit</span> &rarr;</Link></li>
+              <ul className="space-y-2 text-text-secondary text-caption-1-regular">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('orbit-ai')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Orbit AI Copilot Core
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('why')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Zero-Knowledge Vault
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollTo('why')}
+                    className="hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Offline-First SQLite Cache
+                  </button>
+                </li>
+                <li>
+                  <Link
+                    to="/auth"
+                    className="hover:text-[#0071e3] text-[#0071e3] dark:text-[#64d2ff] transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>Auth Portal & Sign In</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/sysadmin"
+                    className="hover:text-text-primary text-text-tertiary transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>SysAdmin Cockpit</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </li>
               </ul>
             </div>
 
-            {/* Col 4: Telemetry & Edge Status */}
+            {/* Col 4: System Status */}
             <div className="space-y-3">
-              <div className="font-semibold text-white uppercase tracking-wider text-[11px] font-mono flex items-center space-x-1.5">
-                <span className="text-emerald-400">#</span>
-                <span>System Status</span>
+              <div className="font-semibold text-text-primary text-caption-1-semibold font-mono">
+                System Status
               </div>
-              <p className="text-zinc-400 leading-relaxed text-[11px] font-apple-text">
+              <p className="text-text-secondary leading-relaxed text-[11px]">
                 Global Edge Enclave active. End-to-end PBKDF2 Web Crypto authentication. Zero third-party telemetry.
               </p>
-              <div className="pt-2 text-emerald-400 font-mono text-[11px] flex items-center space-x-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="pt-1 text-emerald-600 dark:text-emerald-400 font-mono text-[11px] flex items-center gap-2">
+                <span className="size-2 rounded-full bg-emerald-500" />
                 <span>Cloudflare Distributed D1 Online</span>
               </div>
-              <div className="text-zinc-500 font-mono text-[10px]">
+              <div className="text-text-tertiary font-mono text-[11px]">
                 Latency: &lt;15ms global edge routing
               </div>
             </div>
           </div>
 
-          <div className="pt-8 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between text-[11px] text-zinc-500 font-mono gap-4">
+          <div className="pt-8 border-t border-separator-border flex flex-col sm:flex-row items-center justify-between text-[11px] text-text-tertiary font-mono gap-4">
             <div>
-              &copy; {new Date().getFullYear()} LifeSolver. All rights reserved by Orbit SaaS (<a href="https://orbitsaas.cloud" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 underline underline-offset-2">orbitsaas.cloud</a>).
+              © {new Date().getFullYear()} LifeSolver. All rights reserved by Orbit SaaS (
+              <a
+                href="https://orbitsaas.cloud"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-text-primary underline underline-offset-2"
+              >
+                orbitsaas.cloud
+              </a>
+              ).
             </div>
-            <div className="flex items-center space-x-4">
-              <span className="text-zinc-400">Local-First</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-text-secondary">Local-First</span>
               <span>·</span>
-              <span className="text-zinc-400">AES-256 Vault</span>
+              <span className="text-text-secondary">AES-256 Vault</span>
               <span>·</span>
-              <span className="text-zinc-400">Hexagonal Life Mesh</span>
+              <span className="text-text-secondary">Hexagonal Life Mesh</span>
               <span>·</span>
-              <span className="text-zinc-400">Apple HIG Craft</span>
+              <span className="text-text-secondary">Apple HIG Craft</span>
             </div>
           </div>
         </div>
       </footer>
 
-      {/* ── 14. AUTHENTICATION DIALOG (LOGIN & REGISTER) ────────── */}
+      {/* ── 14. AUTHENTICATION DIALOG ────────── */}
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}

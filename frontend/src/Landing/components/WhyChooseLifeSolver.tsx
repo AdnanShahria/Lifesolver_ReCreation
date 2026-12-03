@@ -1,98 +1,107 @@
 import React from 'react';
-import { 
-  ShieldCheck, 
-  Layers, 
-  Sparkles, 
-  Zap, 
-  WifiOff, 
+import {
+  ShieldCheck,
+  Layers,
+  Sparkles,
+  Zap,
+  WifiOff,
   Download,
-  ArrowRight
 } from 'lucide-react';
+import { Chip } from '@/components/base/badges/chip';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 
 export const WhyChooseLifeSolver: React.FC = () => {
   const cards = [
     {
       icon: ShieldCheck,
-      title: "Privacy as an Invariant",
-      desc: "Your data is yours alone. Local-first architecture and client-side AES-256 mean zero third-party telemetry, zero ad tracking, and mathematical privacy.",
-      status: "Zero-Knowledge"
+      title: 'Privacy as an invariant',
+      desc: 'Your data stays yours. Local-first architecture and client-side AES-256 encryption guarantee zero third-party telemetry and zero ad tracking.',
+      status: 'Zero-Knowledge',
+      chipColor: 'lime' as const,
     },
     {
       icon: Layers,
-      title: "Harmonious Unification",
-      desc: "Eliminate context switching. LifeSolver unifies tasks, finances, notes, study cards, and habits into a single, synchronized relational graph.",
-      status: "Relational Sync"
+      title: 'Harmonious unification',
+      desc: 'Eliminate context switching. LifeSolver unifies tasks, finances, notes, study cards, and habits into one synchronized relational graph.',
+      status: 'Relational Sync',
+      chipColor: 'blue' as const,
     },
     {
       icon: Sparkles,
-      title: "Autonomous Orbit AI",
-      desc: "Orbit anticipates bottlenecks across domains. From auto-adjusting schedules to testing cash flow runway, it acts as an intelligent executive copilot.",
-      status: "Multi-Domain"
+      title: 'Autonomous Orbit AI',
+      desc: 'Orbit surfaces bottlenecks across domains—from rebalancing focus schedules to stress-testing your financial runway before you commit.',
+      status: 'Multi-Domain',
+      chipColor: 'purple' as const,
     },
     {
       icon: Zap,
-      title: "Instant Edge Architecture",
-      desc: "Zero loading spinners. Built on Cloudflare distributed D1 SQLite at 300+ global edge nodes, ensuring sub-20ms responsiveness across any device.",
-      status: "Sub-20ms Latency"
+      title: 'Instant edge architecture',
+      desc: 'Zero loading spinners. Built on Cloudflare distributed D1 SQLite across 300+ edge nodes for sub-20ms responsiveness worldwide.',
+      status: 'Sub-20ms Latency',
+      chipColor: 'cyan' as const,
     },
     {
       icon: WifiOff,
-      title: "Deterministic Offline Operation",
-      desc: "Offline-first IndexedDB and Drift SQLite engine mean full capability at 35,000 feet. Changes queue safely and reconcile deterministically upon reconnect.",
-      status: "Local-First"
+      title: 'Deterministic offline sync',
+      desc: 'Offline-first IndexedDB and SQLite storage ensure full capability without Wi-Fi. Mutations queue locally and reconcile cleanly on reconnect.',
+      status: 'Local-First',
+      chipColor: 'yellow' as const,
     },
     {
       icon: Download,
-      title: "True Data Sovereignty",
-      desc: "Zero vendor lock-in. Export your full relational graph to clean JSON, CSV, or formatted PDF dossiers at any instant with one click.",
-      status: "Open Export"
-    }
+      title: 'True data sovereignty',
+      desc: 'Zero vendor lock-in. Export your entire relational graph to structured JSON, CSV, or formatted PDF dossiers with a single click.',
+      status: 'Open Export',
+      chipColor: 'neutral' as const,
+    },
   ];
 
   return (
-    <section id="why" className="py-20 relative">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        
+    <section id="why" className="py-20 sm:py-28 relative">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full apple-glass-pill text-[#64d2ff] text-xs font-medium mb-4">
-            <Sparkles className="w-3.5 h-3.5 text-[#64d2ff]" />
+        <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
+            <ShieldCheck className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
             <span>Architectural Integrity</span>
           </div>
-          <h2 className="text-3xl sm:text-5xl font-bold font-apple-display tracking-apple-tight text-white mb-4">
+          <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
             Engineered for uncompromising trust.
           </h2>
-          <p className="text-base sm:text-lg text-zinc-400 font-apple-text">
-            Every layer was architected from first principles to deliver speed, privacy, and systemic peace of mind.
+          <p className="text-base sm:text-lg text-text-secondary leading-relaxed">
+            Every layer was architected from first principles to deliver speed, cryptographic privacy, and systemic calm.
           </p>
         </div>
 
-        {/* 6 Apple Grid Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* 6 Editorial Trust Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {cards.map((card, idx) => {
             const Icon = card.icon;
             return (
-              <div
+              <SpotlightCard
                 key={idx}
-                className="apple-card p-6 sm:p-7 flex flex-col justify-between group"
+                spotlightColor="rgba(0, 113, 227, 0.07)"
+                className="rounded-3xl ls-surface-card p-6 sm:p-7 flex flex-col justify-between gap-6"
               >
-                <div>
-                  <div className="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-[#64d2ff] mb-5 shadow-inner group-hover:scale-105 transition-transform duration-300">
-                    <Icon className="w-6 h-6 stroke-[1.75]" />
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="size-10 rounded-xl bg-background-secondary-default border border-separator-border flex items-center justify-center text-[#0071e3] dark:text-[#64d2ff]">
+                      <Icon className="size-5" strokeWidth={1.65} />
+                    </span>
+                    <Chip variant="caption" color={card.chipColor} className="font-mono">
+                      {card.status}
+                    </Chip>
                   </div>
-                  <h3 className="text-lg font-bold font-apple-display text-white mb-2 tracking-tight group-hover:text-[#64d2ff] transition-colors">
-                    {card.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-zinc-400 font-apple-text leading-relaxed">
-                    {card.desc}
-                  </p>
+                  <div className="space-y-2">
+                    <h3 className="text-title-3-semibold text-text-primary">
+                      {card.title}
+                    </h3>
+                    <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                      {card.desc}
+                    </p>
+                  </div>
                 </div>
-
-                <div className="pt-4 mt-5 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-zinc-500">
-                  <span className="uppercase tracking-wider">Status</span>
-                  <span className="text-[#64d2ff] font-medium">{card.status}</span>
-                </div>
-              </div>
+              </SpotlightCard>
             );
           })}
         </div>
