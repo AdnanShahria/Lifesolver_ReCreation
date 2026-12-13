@@ -1,102 +1,215 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import '../../_core/theme.dart';
 import '../models/financial_account.dart';
 import '../providers/finance_providers.dart';
 
-class AccountsCarouselWidget extends ConsumerWidget {
+class AccountsCarouselWidget extends ConsumerStatefulWidget {
   final VoidCallback onAddAccount;
   final Function(FinancialAccount) onTransfer;
   final Function(FinancialAccount) onAdjust;
+  final VoidCallback? onSeeAll;
+  final Function(FinancialAccount)? onOpenAccount;
 
   const AccountsCarouselWidget({
     super.key,
     required this.onAddAccount,
     required this.onTransfer,
     required this.onAdjust,
+    this.onSeeAll,
+    this.onOpenAccount,
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountsCarouselWidget> createState() => _AccountsCarouselWidgetState();
+}
+
+class _AccountsCarouselWidgetState extends ConsumerState<AccountsCarouselWidget> {
+  String? _frontAccountId;
+
+  @override
+  Widget build(BuildContext context) {
     final accountsAsync = ref.watch(accountsProvider);
     final selectedAccountId = ref.watch(selectedAccountFilterProvider);
+    final hideBalance = ref.watch(hideBalanceProvider);
 
     return accountsAsync.when(
       loading: () => const SizedBox(
-        height: 180,
+        height: 200,
         child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
       ),
       error: (_, __) => const SizedBox.shrink(),
       data: (accounts) {
+        if (accounts.isEmpty) {
+          return _buildEmptyDeck(context);
+        }
+
+        final visible = accounts.take(5).toList();
+        final extraCount = accounts.length - visible.length;
+
+        // Ensure front account defaults to the last visible card (bottom-most in stack)
+        final effectiveFrontId = visible.any((a) => a.id == _frontAccountId)
+            ? _frontAccountId!
+            : visible.last.id;
+
+        final ordered = [
+          ...visible.where((a) => a.id != effectiveFrontId),
+          visible.firstWhere((a) => a.id == effectiveFrontId),
+        ];
+
+        const double peekOffset = 40.0;
+        const double frontHeight = 148.0;
+        final double stackHeight = (ordered.length - 1) * peekOffset + frontHeight;
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Section Title & Total Net Balance ──
+            // Header Row: My accounts (N) | See all ->
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(LucideIcons.wallet, size: 16, color: CyberNoirTheme.cyanAccent),
-                      SizedBox(width: 8),
-                      Text(
-                        'WALLETS & ACCOUNTS',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.8,
-                          color: CyberNoirTheme.cyanAccent,
-                        ),
-                      ),
-                    ],
-                  ),
                   Text(
-                    '${accounts.length} Active',
+                    'My accounts (${accounts.length})',
                     style: const TextStyle(
-                      fontSize: 12,
-                      color: CyberNoirTheme.textSecondary,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: CyberNoirTheme.textPrimary,
+                    ),
+                  ),
+                  InkWell(
+                    onTap: widget.onSeeAll,
+                    borderRadius: BorderRadius.circular(10),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'See all',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: CyberNoirTheme.emeraldGreen,
+                            ),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(LucideIcons.arrowRight, size: 14, color: CyberNoirTheme.emeraldGreen),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
 
-            // ── Horizontal Cards Carousel ──
-            SizedBox(
-              height: 164,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: accounts.length + 1,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  if (index == accounts.length) {
-                    // "+ Add New Account" Card
-                    return _buildAddAccountCard(context);
-                  }
-                  final acc = accounts[index];
-                  final isSelected = selectedAccountId == acc.id;
-                  return _buildAccountCard(context, acc, isSelected, ref);
-                },
+            // Stacked Card Deck (Bencho tactile spring physics)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: CyberNoirTheme.surfaceCard,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: CyberNoirTheme.borderSubtle),
+                ),
+                child: SizedBox(
+                  height: stackHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: List.generate(ordered.length, (idx) {
+                      final acc = ordered[idx];
+                      final isFront = idx == ordered.length - 1;
+                      return AnimatedPositioned(
+                        key: ValueKey<String>(acc.id),
+                        duration: const Duration(milliseconds: 320),
+                        curve: const Cubic(0.22, 1, 0.36, 1),
+                        top: idx * peekOffset,
+                        left: 0,
+                        right: 0,
+                        height: frontHeight,
+                        child: _buildDeckCard(
+                          context,
+                          account: acc,
+                          isFront: isFront,
+                          hideBalance: hideBalance,
+                          onCycleNext: () {
+                            if (ordered.length > 1) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _frontAccountId = ordered.first.id);
+                            }
+                          },
+                          onTap: () {
+                            if (!isFront) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _frontAccountId = acc.id);
+                            } else {
+                              widget.onOpenAccount?.call(acc);
+                            }
+                          },
+                          onLongPress: () {
+                            HapticFeedback.mediumImpact();
+                            widget.onOpenAccount?.call(acc);
+                          },
+                        ),
+                      );
+                    }),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
 
-            // ── Filter Pills Bar (All Accounts / Per-Account) ──
+            // Hint & +N more footer
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Expanded(
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.hand, size: 12, color: CyberNoirTheme.textMuted),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Tap an account to bring it to the top · hold for details',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: CyberNoirTheme.textMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (extraCount > 0)
+                    InkWell(
+                      onTap: widget.onSeeAll,
+                      child: Text(
+                        '+$extraCount more',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: CyberNoirTheme.emeraldGreen,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Compact Ledger Filter Pills Bar
             SizedBox(
-              height: 36,
+              height: 34,
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
                 children: [
-                  // 'All Accounts' Pill
                   _buildFilterPill(
                     label: 'All Accounts',
                     isSelected: selectedAccountId == null,
@@ -104,13 +217,11 @@ class AccountsCarouselWidget extends ConsumerWidget {
                     onTap: () => ref.read(selectedAccountFilterProvider.notifier).state = null,
                   ),
                   const SizedBox(width: 8),
-                  // Each Account Pill
                   ...accounts.map(
                     (a) => Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: _buildFilterPill(
                         label: a.name,
-                        icon: a.iconData,
                         dotColor: a.color,
                         isSelected: selectedAccountId == a.id,
                         onTap: () {
@@ -130,174 +241,223 @@ class AccountsCarouselWidget extends ConsumerWidget {
     );
   }
 
-  Widget _buildAccountCard(
-    BuildContext context,
-    FinancialAccount account,
-    bool isSelected,
-    WidgetRef ref,
-  ) {
-    return Container(
-      width: 240,
-      decoration: BoxDecoration(
-        color: CyberNoirTheme.surfaceCardElevated,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isSelected
-              ? account.color.withOpacity(0.8)
-              : Colors.white.withOpacity(0.08),
-          width: isSelected ? 2 : 1,
+  Widget _buildDeckCard(
+    BuildContext context, {
+    required FinancialAccount account,
+    required bool isFront,
+    required bool hideBalance,
+    required VoidCallback onTap,
+    required VoidCallback onLongPress,
+    required VoidCallback onCycleNext,
+  }) {
+    final baseColor = account.color;
+    final darker = Color.lerp(baseColor, Colors.black, 0.35) ?? baseColor;
+    final balText = hideBalance ? '${account.currencySymbol} ••••••' : account.formattedBalance;
+
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [baseColor, darker],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: isFront ? 0.22 : 0.12),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isFront ? 0.42 : 0.25),
+              blurRadius: isFront ? 14 : 6,
+              offset: const Offset(0, -3),
+            ),
+          ],
         ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: account.color.withOpacity(0.25),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                )
-              ]
-            : null,
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Top Row: Icon + Type Tag + Subtype Badge
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Stack(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: account.color.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: account.color.withOpacity(0.3)),
-                ),
-                child: Icon(account.iconData, size: 20, color: account.color),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.06),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  account.subtype?.toUpperCase() ?? account.type.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.6,
-                    color: account.color,
+              // Subtle large background watermark icon
+              if (isFront)
+                Positioned(
+                  right: -12,
+                  bottom: -16,
+                  child: Icon(
+                    account.iconData,
+                    size: 112,
+                    color: Colors.white.withValues(alpha: 0.08),
                   ),
                 ),
-              ),
-            ],
-          ),
 
-          // Middle: Account Name & Balance
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                account.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: CyberNoirTheme.textSecondary,
+              // Card Content
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: isFront ? 14 : 9,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                account.formattedBalance,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                  color: CyberNoirTheme.textPrimary,
-                ),
+                child: isFront
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(account.iconData, size: 19, color: Colors.white),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      account.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    Text(
+                                      account.typeLabel,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white.withValues(alpha: 0.78),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              InkWell(
+                                onTap: onCycleNext,
+                                borderRadius: BorderRadius.circular(16),
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    LucideIcons.chevronsUpDown,
+                                    size: 15,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    balText,
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                      letterSpacing: -0.5,
+                                      fontFeatures: [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  'Details →',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Icon(account.iconData, size: 15, color: Colors.white.withValues(alpha: 0.9)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              account.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            balText,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ],
           ),
-
-          // Bottom Quick Actions: Transfer & Adjust
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () => onTransfer(account),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: account.color.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(LucideIcons.arrowRightLeft, size: 12, color: account.color),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Transfer',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: account.color),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: () => onAdjust(account),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  height: 28,
-                  width: 32,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.06),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(LucideIcons.edit2, size: 12, color: CyberNoirTheme.textSecondary),
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildAddAccountCard(BuildContext context) {
-    return InkWell(
-      onTap: onAddAccount,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        width: 130,
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.02),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withOpacity(0.12), strokeAlign: BorderSide.strokeAlignCenter),
-        ),
-        child: const Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: CyberNoirTheme.borderAccent,
-              child: Icon(LucideIcons.plus, size: 20, color: CyberNoirTheme.primaryViolet),
-            ),
-            SizedBox(height: 10),
-            Text(
-              'Add Wallet\nor Bank',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
-            ),
-          ],
+  Widget _buildEmptyDeck(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: InkWell(
+        onTap: widget.onAddAccount,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: CyberNoirTheme.surfaceCardElevated,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: CyberNoirTheme.borderSubtle),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(LucideIcons.plusCircle, color: CyberNoirTheme.emeraldGreen),
+              SizedBox(width: 10),
+              Text(
+                'Add your first wallet or bank account',
+                style: TextStyle(fontWeight: FontWeight.w600, color: CyberNoirTheme.textPrimary),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -305,7 +465,6 @@ class AccountsCarouselWidget extends ConsumerWidget {
 
   Widget _buildFilterPill({
     required String label,
-    IconData? icon,
     Color? dotColor,
     required bool isSelected,
     int? count,
@@ -317,10 +476,10 @@ class AccountsCarouselWidget extends ConsumerWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? CyberNoirTheme.cyanAccent : CyberNoirTheme.surfaceCardElevated,
+          color: isSelected ? CyberNoirTheme.emeraldGreen : CyberNoirTheme.surfaceCardElevated,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? CyberNoirTheme.cyanAccent : Colors.white.withOpacity(0.08),
+            color: isSelected ? CyberNoirTheme.emeraldGreen : CyberNoirTheme.borderSubtle,
           ),
         ),
         child: Row(
@@ -332,9 +491,6 @@ class AccountsCarouselWidget extends ConsumerWidget {
                 height: 7,
                 decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
               ),
-              const SizedBox(width: 6),
-            ] else if (icon != null) ...[
-              Icon(icon, size: 13, color: isSelected ? Colors.black : CyberNoirTheme.textSecondary),
               const SizedBox(width: 6),
             ],
             Text(
@@ -350,7 +506,9 @@ class AccountsCarouselWidget extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 decoration: BoxDecoration(
-                  color: isSelected ? Colors.black.withOpacity(0.15) : Colors.white.withOpacity(0.08),
+                  color: isSelected
+                      ? Colors.black.withValues(alpha: 0.15)
+                      : Colors.white.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(

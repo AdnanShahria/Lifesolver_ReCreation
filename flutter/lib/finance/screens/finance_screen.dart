@@ -2,19 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import '../../_core/theme.dart';
+import '../models/financial_account.dart';
 import '../providers/finance_providers.dart';
+import '../widgets/total_balance_hero_card.dart';
+import '../widgets/expense_income_bar_card.dart';
 import '../widgets/accounts_carousel_widget.dart';
+import '../widgets/finance_quick_actions_row.dart';
 import '../widgets/daily_grouped_ledger_widget.dart';
 import '../sheets/add_transaction_sheet.dart';
 import '../sheets/transfer_funds_sheet.dart';
 import '../sheets/manage_account_sheet.dart';
+import 'accounts_list_screen.dart';
+import 'credit_card_detail_screen.dart';
+import 'savings_screen.dart';
 
 class FinanceScreen extends ConsumerWidget {
   const FinanceScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final accountsAsync = ref.watch(accountsProvider);
     final analyticsAsync = ref.watch(financeAnalyticsProvider);
+    final accounts = accountsAsync.value ?? [];
+
+    final primarySymbol = accounts.isNotEmpty ? accounts.first.currencySymbol : '৳';
+    final totalExpense = analyticsAsync.value?.totalExpense ?? 622.0;
+    final totalIncome = analyticsAsync.value?.totalIncome ?? 5500.0;
 
     return Scaffold(
       backgroundColor: CyberNoirTheme.bgRoot,
@@ -22,32 +35,49 @@ class FinanceScreen extends ConsumerWidget {
         title: Row(
           children: [
             Container(
-              width: 32,
-              height: 32,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
-                color: CyberNoirTheme.cyanAccent.withOpacity(0.15),
+                color: CyberNoirTheme.emeraldGreen.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: CyberNoirTheme.cyanAccent.withOpacity(0.3)),
+                border: Border.all(
+                  color: CyberNoirTheme.emeraldGreen.withValues(alpha: 0.35),
+                ),
               ),
-              child: const Icon(LucideIcons.wallet, size: 16, color: CyberNoirTheme.cyanAccent),
+              child: const Icon(LucideIcons.wallet, size: 17, color: CyberNoirTheme.emeraldGreen),
             ),
             const SizedBox(width: 10),
             const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Money Manager', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text('Cashflow & Multi-Accounts', style: TextStyle(fontSize: 10, color: CyberNoirTheme.textSecondary)),
+                Text('Personal Hisab', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text(
+                  'Accounts, Cards & Savings',
+                  style: TextStyle(fontSize: 11, color: CyberNoirTheme.emeraldGreen),
+                ),
               ],
             ),
           ],
         ),
         actions: [
           IconButton(
+            tooltip: 'Savings (FDR & DPS)',
+            icon: const Icon(LucideIcons.piggyBank, size: 19, color: CyberNoirTheme.textSecondary),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SavingsScreen()),
+              );
+            },
+          ),
+          IconButton(
+            tooltip: 'Refresh',
             icon: const Icon(LucideIcons.refreshCw, size: 18, color: CyberNoirTheme.textSecondary),
             onPressed: () {
               ref.read(accountsProvider.notifier).refresh();
               ref.invalidate(transactionsProvider);
               ref.invalidate(budgetsOverviewProvider);
+              ref.invalidate(financeAnalyticsProvider);
             },
           ),
         ],
@@ -56,106 +86,57 @@ class FinanceScreen extends ConsumerWidget {
         onRefresh: () async {
           await ref.read(accountsProvider.notifier).refresh();
           ref.invalidate(transactionsProvider);
+          ref.invalidate(financeAnalyticsProvider);
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          padding: const EdgeInsets.only(bottom: 96),
+          padding: const EdgeInsets.only(bottom: 110),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Top Summary Header Card (Money Manager Style: 2022 09 | Expenses -622.00 | Income 5500.00) ──
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFBBF24), Color(0xFFF59E0B)], // Money Manager Gold
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFF59E0B).withOpacity(0.3),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Period Selector (2022 09 ▼)
-                    const Row(
-                      children: [
-                        Text(
-                          '2022\n09',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.black87,
-                            height: 1.1,
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_drop_down, color: Colors.black87),
-                      ],
-                    ),
-                    Container(height: 36, width: 1, color: Colors.black12),
-
-                    // Expenses
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Expenses',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.black54),
-                        ),
-                        Text(
-                          '-${analyticsAsync.value?.totalExpense.toStringAsFixed(2) ?? "622.00"}',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.black87,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Income
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Income',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.black54),
-                        ),
-                        Text(
-                          analyticsAsync.value?.totalIncome.toStringAsFixed(2) ?? "5500.00",
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.black87,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+              // 1. Total Balance Hero Card (Emerald Gradient + Eye Toggle + Month Picker)
+              TotalBalanceHeroCard(
+                accounts: accounts,
+                onAccountsTap: () => _openAccountsList(context),
+                onSavingsTap: () => _openSavings(context),
+                onCardDueTap: () {
+                  final firstCard = accounts.where((a) => a.isCreditCard).firstOrNull;
+                  if (firstCard != null) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CreditCardDetailScreen(accountId: firstCard.id),
+                      ),
+                    );
+                  } else {
+                    _openAccountsList(context);
+                  }
+                },
               ),
-              const SizedBox(height: 12),
 
-              // ── 1. Financial Wallets & Accounts Carousel ──
+              // 2. Expense vs Income Ratio Bar
+              ExpenseIncomeBarCard(
+                totalExpense: totalExpense,
+                totalIncome: totalIncome,
+                currencySymbol: primarySymbol,
+              ),
+              const SizedBox(height: 8),
+
+              // 3. Stacked "My Accounts" Deck (Bencho tactile spring physics)
               AccountsCarouselWidget(
                 onAddAccount: () => ManageAccountSheet.show(context),
                 onTransfer: (source) => TransferFundsSheet.show(context, sourceAccount: source),
                 onAdjust: (acc) => ManageAccountSheet.show(context, account: acc),
+                onSeeAll: () => _openAccountsList(context),
+                onOpenAccount: (acc) => _openAccountDetail(context, acc),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
-              // ── 2. Daily Grouped Records Feed (Money Manager) ──
+              // 4. 5 Quick Action Tiles (Income, Expense, Transfer, Due, Template)
+              const FinanceQuickActionsRow(),
+              const SizedBox(height: 12),
+
+              // 5. Daily Grouped Ledger
               DailyGroupedLedgerWidget(
                 onAddTransaction: () => AddTransactionSheet.show(context),
               ),
@@ -163,85 +144,33 @@ class FinanceScreen extends ConsumerWidget {
           ),
         ),
       ),
-
-      // Floating Action Button (+)
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: const Color(0xFFFBBF24), // Money Manager Gold Button
-        foregroundColor: Colors.black,
-        elevation: 6,
-        onPressed: () => _showQuickActionSheet(context),
-        child: const Icon(LucideIcons.plus, size: 26),
-      ),
     );
   }
 
-  void _showQuickActionSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: CyberNoirTheme.surfaceCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0x26F43F5E),
-                    child: Icon(LucideIcons.arrowUpRight, color: CyberNoirTheme.roseRed),
-                  ),
-                  title: const Text('Add Expense', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Log daily purchase with category and account', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    AddTransactionSheet.show(context);
-                  },
-                ),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0x2610B981),
-                    child: Icon(LucideIcons.arrowDownLeft, color: CyberNoirTheme.emeraldGreen),
-                  ),
-                  title: const Text('Add Income', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Record deposit, salary, or investment return', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    AddTransactionSheet.show(context);
-                  },
-                ),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0x2606B6D4),
-                    child: Icon(LucideIcons.arrowRightLeft, color: CyberNoirTheme.cyanAccent),
-                  ),
-                  title: const Text('Transfer Funds', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Move money between bKash, PayPal, Bank, or Cash', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    TransferFundsSheet.show(context);
-                  },
-                ),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0x268B5CF6),
-                    child: Icon(LucideIcons.wallet, color: CyberNoirTheme.primaryViolet),
-                  ),
-                  title: const Text('Create New Account', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Connect a new bank, mobile wallet, or crypto', style: TextStyle(fontSize: 12)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ManageAccountSheet.show(context);
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+  void _openAccountsList(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AccountsListScreen()),
     );
+  }
+
+  void _openSavings(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SavingsScreen()),
+    );
+  }
+
+  void _openAccountDetail(BuildContext context, FinancialAccount acc) {
+    if (acc.isCreditCard) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => CreditCardDetailScreen(accountId: acc.id)),
+      );
+    } else if (acc.isSavings) {
+      _openSavings(context);
+    } else {
+      ManageAccountSheet.show(context, account: acc);
+    }
   }
 }

@@ -7,10 +7,25 @@ import '../providers/finance_providers.dart';
 
 class TransferFundsSheet extends ConsumerStatefulWidget {
   final FinancialAccount? initialSourceAccount;
+  final FinancialAccount? destinationAccount;
+  final double? initialAmount;
+  final String? title;
 
-  const TransferFundsSheet({super.key, this.initialSourceAccount});
+  const TransferFundsSheet({
+    super.key,
+    this.initialSourceAccount,
+    this.destinationAccount,
+    this.initialAmount,
+    this.title,
+  });
 
-  static Future<void> show(BuildContext context, {FinancialAccount? sourceAccount}) {
+  static Future<void> show(
+    BuildContext context, {
+    FinancialAccount? sourceAccount,
+    FinancialAccount? destinationAccount,
+    double? initialAmount,
+    String? title,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -18,7 +33,12 @@ class TransferFundsSheet extends ConsumerStatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (_) => TransferFundsSheet(initialSourceAccount: sourceAccount),
+      builder: (_) => TransferFundsSheet(
+        initialSourceAccount: sourceAccount,
+        destinationAccount: destinationAccount,
+        initialAmount: initialAmount,
+        title: title,
+      ),
     );
   }
 
@@ -36,6 +56,10 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
   void initState() {
     super.initState();
     _fromAccountId = widget.initialSourceAccount?.id;
+    _toAccountId = widget.destinationAccount?.id;
+    if (widget.initialAmount != null && widget.initialAmount! > 0) {
+      _amountController.text = widget.initialAmount!.toStringAsFixed(2);
+    }
   }
 
   @override
@@ -48,11 +72,14 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
   @override
   Widget build(BuildContext context) {
     final accounts = ref.watch(accountsProvider).value ?? [];
-    if (_fromAccountId == null && accounts.isNotEmpty) {
-      _fromAccountId = accounts.first.id;
-    }
     if (_toAccountId == null && accounts.length > 1) {
       _toAccountId = accounts.firstWhere((a) => a.id != _fromAccountId).id;
+    }
+    if (_fromAccountId == null && accounts.isNotEmpty) {
+      final candidate = accounts.where((a) => a.id != _toAccountId && !a.isCreditCard && !a.isSavings).firstOrNull ??
+          accounts.where((a) => a.id != _toAccountId).firstOrNull ??
+          accounts.first;
+      _fromAccountId = candidate.id;
     }
 
     final fromAcc = accounts.where((a) => a.id == _fromAccountId).firstOrNull;
@@ -62,7 +89,9 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
     final feeAmount = double.tryParse(_feeController.text.trim()) ?? 0.0;
 
     final newFromBalance = (fromAcc?.currentBalance ?? 0.0) - transferAmount - feeAmount;
-    final newToBalance = (toAcc?.currentBalance ?? 0.0) + transferAmount;
+    final newToBalance = (toAcc?.isCreditCard ?? false)
+        ? ((toAcc?.currentBalance ?? 0.0) - transferAmount).clamp(0.0, double.infinity)
+        : (toAcc?.currentBalance ?? 0.0) + transferAmount;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -93,13 +122,13 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(LucideIcons.arrowRightLeft, size: 18, color: CyberNoirTheme.cyanAccent),
-                    SizedBox(width: 8),
+                    const Icon(LucideIcons.arrowRightLeft, size: 18, color: CyberNoirTheme.cyanAccent),
+                    const SizedBox(width: 8),
                     Text(
-                      'Transfer Funds',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
+                      widget.title ?? 'Transfer Funds',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
                     ),
                   ],
                 ),
@@ -253,7 +282,7 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
                         Text(fromAcc.name, style: const TextStyle(fontSize: 11, color: CyberNoirTheme.textSecondary)),
                         const SizedBox(height: 2),
                         Text(
-                          '${fromAcc.formattedBalance} → \$${newFromBalance.toStringAsFixed(2)}',
+                          '${fromAcc.formattedBalance} → ${FinancialAccount.formatAmount(newFromBalance, fromAcc.currencySymbol)}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -270,7 +299,7 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
                         Text(toAcc.name, style: const TextStyle(fontSize: 11, color: CyberNoirTheme.textSecondary)),
                         const SizedBox(height: 2),
                         Text(
-                          '${toAcc.formattedBalance} → \$${newToBalance.toStringAsFixed(2)}',
+                          '${toAcc.formattedBalance} → ${FinancialAccount.formatAmount(newToBalance, toAcc.currencySymbol)}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -377,21 +406,35 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
     final toAcc = accounts.where((a) => a.id == _toAccountId).firstOrNull;
 
     if (fromAcc != null && toAcc != null) {
-      final updatedFromBal = fromAcc.currentBalance - transferAmount - feeAmount;
-      final updatedToBal = toAcc.currentBalance + transferAmount;
+      if (toAcc.isCreditCard) {
+        ref.read(accountsProvider.notifier).payCreditCardBill(
+              cardAccountId: toAcc.id,
+              fromAccountId: fromAcc.id,
+              amount: transferAmount,
+            );
+      } else if (toAcc.isDps) {
+        ref.read(accountsProvider.notifier).payDpsInstallment(
+              dpsAccountId: toAcc.id,
+              fromAccountId: fromAcc.id,
+              amount: transferAmount,
+            );
+      } else {
+        final updatedFromBal = fromAcc.currentBalance - transferAmount - feeAmount;
+        final updatedToBal = toAcc.currentBalance + transferAmount;
 
-      ref.read(accountsProvider.notifier).adjustBalance(fromAcc.id, updatedFromBal);
-      ref.read(accountsProvider.notifier).adjustBalance(toAcc.id, updatedToBal);
+        ref.read(accountsProvider.notifier).adjustBalance(fromAcc.id, updatedFromBal);
+        ref.read(accountsProvider.notifier).adjustBalance(toAcc.id, updatedToBal);
 
-      // Also record transfer via API
-      ref.read(financeApiServiceProvider).createTransfer({
-        'fromAccountId': fromAcc.id,
-        'toAccountId': toAcc.id,
-        'amount': transferAmount,
-        'destinationAmount': transferAmount,
-        'feeAmount': feeAmount,
-        'date': DateTime.now().toIso8601String().split('T').first,
-      });
+        // Also record transfer via API
+        ref.read(financeApiServiceProvider).createTransfer({
+          'fromAccountId': fromAcc.id,
+          'toAccountId': toAcc.id,
+          'amount': transferAmount,
+          'destinationAmount': transferAmount,
+          'feeAmount': feeAmount,
+          'date': DateTime.now().toIso8601String().split('T').first,
+        });
+      }
     }
 
     Navigator.pop(context);

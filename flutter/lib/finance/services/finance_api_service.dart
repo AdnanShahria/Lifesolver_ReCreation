@@ -13,57 +13,80 @@ class FinanceApiService {
   // ── Default Mock / Seed Accounts for offline resilience ──
   static final List<FinancialAccount> defaultSeedAccounts = [
     const FinancialAccount(
-      id: 'acc_cash_1',
-      name: 'Cash Wallet',
-      type: 'cash',
-      currency: 'USD',
-      currentBalance: 250.00,
-      initialBalance: 250.00,
-      colorHex: '#10B981',
-      iconKey: 'Banknote',
-    ),
-    const FinancialAccount(
-      id: 'acc_bank_1',
-      name: 'Main Bank Account',
-      type: 'bank',
-      currency: 'USD',
-      currentBalance: 3420.00,
-      initialBalance: 3420.00,
-      colorHex: '#3B82F6',
-      iconKey: 'Building2',
-    ),
-    const FinancialAccount(
       id: 'acc_bkash_1',
-      name: 'bKash Mobile Wallet',
+      name: 'bKash',
       type: 'mobile_wallet',
       subtype: 'bkash',
       currency: 'BDT',
-      currentBalance: 18500.00,
-      initialBalance: 18500.00,
-      colorHex: '#E11D48',
+      currentBalance: 10500.0,
+      initialBalance: 10500.0,
+      colorHex: '#BE123C',
       iconKey: 'Smartphone',
     ),
     const FinancialAccount(
-      id: 'acc_paypal_1',
-      name: 'PayPal USD',
-      type: 'online_wallet',
-      subtype: 'paypal',
-      currency: 'USD',
-      currentBalance: 480.00,
-      initialBalance: 480.00,
-      colorHex: '#0284C7',
-      iconKey: 'Globe',
+      id: 'acc_bank_1',
+      name: 'CityBank',
+      type: 'bank',
+      currency: 'BDT',
+      currentBalance: 78200.0,
+      initialBalance: 78200.0,
+      colorHex: '#1D4ED8',
+      iconKey: 'Building2',
     ),
     const FinancialAccount(
-      id: 'acc_crypto_1',
-      name: 'Binance / Crypto',
-      type: 'crypto',
-      subtype: 'crypto',
-      currency: 'USDT',
-      currentBalance: 1250.00,
-      initialBalance: 1250.00,
-      colorHex: '#F59E0B',
-      iconKey: 'Coins',
+      id: 'acc_cash_1',
+      name: 'Cash',
+      type: 'cash',
+      currency: 'BDT',
+      currentBalance: 3730.0,
+      initialBalance: 3730.0,
+      colorHex: '#059669',
+      iconKey: 'Banknote',
+    ),
+    FinancialAccount(
+      id: 'acc_card_1',
+      name: 'CityBank Visa',
+      type: 'credit_card',
+      currency: 'BDT',
+      currentBalance: 21500.0,
+      initialBalance: 21500.0,
+      creditLimit: 100000.0,
+      statementBalance: 18500.0,
+      minimumDue: 925.0,
+      unbilledAmount: 3000.0,
+      dueDate: DateTime(2026, 12, 25),
+      colorHex: '#1E293B',
+      iconKey: 'CreditCard',
+    ),
+    FinancialAccount(
+      id: 'acc_fdr_1',
+      name: 'DBBL FDR',
+      type: 'savings',
+      subtype: 'fdr',
+      currency: 'BDT',
+      currentBalance: 200000.0,
+      initialBalance: 200000.0,
+      interestRate: 9.0,
+      maturityAmount: 218000.0,
+      maturityDate: DateTime.now().add(const Duration(days: 174)),
+      colorHex: '#0F766E',
+      iconKey: 'Lock',
+    ),
+    FinancialAccount(
+      id: 'acc_dps_1',
+      name: 'DBBL DPS',
+      type: 'savings',
+      subtype: 'dps',
+      currency: 'BDT',
+      currentBalance: 60000.0,
+      initialBalance: 60000.0,
+      monthlyInstallment: 5000.0,
+      paidInstallments: 12,
+      totalInstallments: 60,
+      maturityAmount: 361000.0,
+      dueDate: DateTime.now().add(const Duration(days: 1)),
+      colorHex: '#7C3AED',
+      iconKey: 'PiggyBank',
     ),
   ];
 
@@ -99,6 +122,15 @@ class FinanceApiService {
         'newBalance': newBalance,
         'notes': notes,
       });
+      return res.data != null && res.data['ok'] == true;
+    } catch (_) {
+      return true; // Local optimistic success
+    }
+  }
+
+  Future<bool> deleteAccount(String accountId) async {
+    try {
+      final res = await _dio.delete('/api/finance/accounts/$accountId');
       return res.data != null && res.data['ok'] == true;
     } catch (_) {
       return true; // Local optimistic success

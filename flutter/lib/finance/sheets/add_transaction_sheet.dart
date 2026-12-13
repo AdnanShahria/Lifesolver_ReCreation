@@ -6,10 +6,28 @@ import '../providers/finance_providers.dart';
 
 class AddTransactionSheet extends ConsumerStatefulWidget {
   final String? initialAccountId;
+  final String initialType;
+  final String? initialCategory;
+  final double? initialAmount;
+  final String? initialPayee;
 
-  const AddTransactionSheet({super.key, this.initialAccountId});
+  const AddTransactionSheet({
+    super.key,
+    this.initialAccountId,
+    this.initialType = 'expense',
+    this.initialCategory,
+    this.initialAmount,
+    this.initialPayee,
+  });
 
-  static Future<void> show(BuildContext context, {String? accountId}) {
+  static Future<void> show(
+    BuildContext context, {
+    String? accountId,
+    String initialType = 'expense',
+    String? initialCategory,
+    double? initialAmount,
+    String? initialPayee,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -17,7 +35,13 @@ class AddTransactionSheet extends ConsumerStatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (_) => AddTransactionSheet(initialAccountId: accountId),
+      builder: (_) => AddTransactionSheet(
+        initialAccountId: accountId,
+        initialType: initialType,
+        initialCategory: initialCategory,
+        initialAmount: initialAmount,
+        initialPayee: initialPayee,
+      ),
     );
   }
 
@@ -60,6 +84,19 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   void initState() {
     super.initState();
     _selectedAccountId = widget.initialAccountId;
+    _type = widget.initialType == 'income' ? 'income' : 'expense';
+    final categories = _type == 'expense' ? _expenseCategories : _incomeCategories;
+    if (widget.initialCategory != null && categories.contains(widget.initialCategory)) {
+      _selectedCategory = widget.initialCategory!;
+    } else {
+      _selectedCategory = categories.first;
+    }
+    if (widget.initialAmount != null && widget.initialAmount! > 0) {
+      _amountController.text = widget.initialAmount!.toStringAsFixed(2);
+    }
+    if (widget.initialPayee != null && widget.initialPayee!.isNotEmpty) {
+      _payeeController.text = widget.initialPayee!;
+    }
   }
 
   @override
@@ -76,6 +113,8 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     if (_selectedAccountId == null && accounts.isNotEmpty) {
       _selectedAccountId = accounts.first.id;
     }
+    final selectedAccount = accounts.where((a) => a.id == _selectedAccountId).firstOrNull;
+    final symbol = selectedAccount?.currencySymbol ?? '৳';
 
     final categories = _type == 'expense' ? _expenseCategories : _incomeCategories;
 
@@ -143,8 +182,8 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               ),
               decoration: InputDecoration(
                 hintText: '0.00',
-                hintStyle: TextStyle(color: Colors.white.withOpacity(0.2)),
-                prefixText: _type == 'expense' ? '- \$ ' : '+ \$ ',
+                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.2)),
+                prefixText: _type == 'expense' ? '- $symbol ' : '+ $symbol ',
                 prefixStyle: TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.bold,
