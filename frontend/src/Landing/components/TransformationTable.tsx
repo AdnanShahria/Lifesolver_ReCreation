@@ -1,101 +1,204 @@
-import React from 'react';
-import { Check, X, Split } from 'lucide-react';
-import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
+import React, { useState } from 'react';
+import {
+  RiGitBranchLine,
+  RiCloseCircleLine,
+  RiCheckboxCircleFill,
+  RiArrowUpLine,
+} from '@remixicon/react';
+import { Chip } from '@/components/base/badges/chip';
+import { LinkButton } from '@/components/base/buttons/link-button';
+import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
+} from '@/components/base/table/table';
+import { DirectionalReveal, type ScrollDirection } from './MotionReveal';
 
-export const TransformationTable: React.FC = () => {
-  const comparisons = [
+type FilterGroup = 'all' | 'execution' | 'capital';
+
+interface ComparisonRow {
+  id: string;
+  group: 'execution' | 'capital';
+  domain: string;
+  chaos: string;
+  sovereign: string;
+}
+
+export const TransformationTable: React.FC<{ scrollDirection?: ScrollDirection }> = ({
+  scrollDirection = 'down',
+}) => {
+  const [filter, setFilter] = useState<FilterGroup>('all');
+
+  const comparisons: ComparisonRow[] = [
     {
-      domain: 'Daily execution',
-      chaos: 'Tasks isolated in Todoist or Notion. Calendar unaware of workout times. Constant context-switching.',
-      sovereign: 'Planner, Health, and Calendar synchronized in one unified grid with automatic ripple adaptation.',
+      id: 'execution',
+      group: 'execution',
+      domain: 'Daily planning',
+      chaos: 'Tasks in one app, calendar in another, workouts somewhere else. Constant back-and-forth.',
+      sovereign: 'Your schedule, tasks, and habits stay together in one clean view that adapts automatically.',
     },
     {
-      domain: 'Second brain & recall',
-      chaos: 'Articles bookmarked and forgotten. Notes scattered across three apps with zero active recall.',
-      sovereign: 'Integrated Markdown Second Brain with algorithmic SM-2 spaced repetition for lasting retention.',
+      id: 'brain',
+      group: 'execution',
+      domain: 'Notes & learning',
+      chaos: 'Useful articles saved and forgotten. Notes scattered across three apps with no review system.',
+      sovereign: 'Organized notes paired with smart flashcards that remind you right before you forget.',
     },
     {
-      domain: 'Financial clarity',
-      chaos: 'Checking banking apps once a week. Budgeting spreadsheets abandoned after twelve days.',
-      sovereign: 'Dual-ledger cash tracking (Standard vs. Discretionary) with live runway countdown and burn rates.',
+      id: 'focus',
+      group: 'execution',
+      domain: 'Focus & screen time',
+      chaos: 'Noisy social feeds break your concentration and turn quick breaks into lost hours.',
+      sovereign: 'Built-in distraction blocker and focus timer that protect your best work hours.',
     },
     {
-      domain: 'Focus & attention shield',
-      chaos: 'Algorithmic feeds hijack willpower. Screen time drifts into hours of fragmented administrative noise.',
-      sovereign: 'Chrome MV3 screen-time sync, Feed Eradicator, and strict Pomodoro deep-work enforcement.',
+      id: 'finance',
+      group: 'capital',
+      domain: 'Money & budgets',
+      chaos: 'Checking bank apps once a week and abandoning complicated spreadsheets after two weeks.',
+      sovereign: 'Effortless income, spending, and savings tracking with clear monthly cashflow visibility.',
     },
     {
-      domain: 'Personal assets & vault',
-      chaos: 'Warranties lost in email threads, passwords in plain notes, equipment maintenance neglected.',
-      sovereign: 'Zero-knowledge AES-256 vault with warranty countdowns, hardware logs, and title records.',
+      id: 'vault',
+      group: 'capital',
+      domain: 'Private documents',
+      chaos: 'Receipts buried in emails, important IDs scattered across folders, renewals easily missed.',
+      sovereign: 'Private locked vault for passports, warranties, contracts, and important personal records.',
     },
     {
-      domain: 'AI copilot experience',
-      chaos: 'Isolated chat window with zero memory of your goals, ledger balances, calendar, or sleep.',
-      sovereign: 'Orbit AI Copilot with unified context across all 8 verticals, preview cards, and consent gates.',
+      id: 'copilot',
+      group: 'capital',
+      domain: 'AI assistant',
+      chaos: 'Generic chat tools that forget your goals, schedule, and budget every single time.',
+      sovereign: 'Orbit AI understands your full day and proposes practical updates you approve in one tap.',
     },
   ];
 
+  const visibleRows =
+    filter === 'all' ? comparisons : comparisons.filter((row) => row.group === filter);
+
+  const scrollToCockpit = (e: React.MouseEvent) => {
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
-    <section className="py-20 sm:py-28 relative">
+    <section className="py-12 sm:py-24 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
-            <Split className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
-            <span>The Transformation</span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
-            Compare the architectures.
+        <DirectionalReveal direction="auto" scrollDirection={scrollDirection} className="text-center max-w-3xl mx-auto mb-8 sm:mb-12 space-y-3 sm:space-y-4">
+          <Chip variant="subtle" color="blue" className="inline-flex items-center gap-1.5 rounded-full px-3">
+            <RiGitBranchLine className="size-3.5" aria-hidden />
+            <span>Before & After</span>
+          </Chip>
+          <h2 className="text-title-1-semibold sm:text-display-2-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.12]">
+            8 Separate Apps vs. LifeSolver.
           </h2>
-          <p className="text-base sm:text-lg text-text-secondary leading-relaxed">
-            See how LifeSolver replaces fragmented cognitive drag with relational clarity.
+          <p className="text-body-regular sm:text-headline-regular text-text-secondary leading-relaxed">
+            See how replacing scattered tools with one calm workspace simplifies every part of your week.
           </p>
-        </div>
+        </DirectionalReveal>
 
-        {/* Comparison Matrix */}
-        <AstryxSurface variant="elevated" className="ls-surface-card rounded-[28px] overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-separator-border bg-background-secondary-default/80 text-caption-1-semibold font-mono text-text-secondary">
-                  <th className="py-4 px-6 w-1/4">Life dimension</th>
-                  <th className="py-4 px-6 w-3/8">
-                    <div className="flex items-center gap-2">
-                      <span className="size-4 rounded-full bg-background-tertiary-default flex items-center justify-center text-text-secondary">
-                        <X className="size-3" strokeWidth={2.5} />
-                      </span>
-                      <span>Conventional stack</span>
+        {/* Single Unified Comparison Container (Mobile List + Desktop Table) */}
+        <DirectionalReveal direction="auto" scrollDirection={scrollDirection} delay={0.05}>
+          <div className="ls-surface-card rounded-2xl sm:rounded-3xl overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-separator-border bg-background-primary-default">
+              <div className="w-full sm:w-auto overflow-x-auto">
+                <SegmentedControl
+                  aria-label="Filter architecture dimensions"
+                  selectedKeys={[filter]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as FilterGroup | undefined;
+                    if (next) setFilter(next);
+                  }}
+                >
+                  <SegmentedControlItem id="all">All</SegmentedControlItem>
+                  <SegmentedControlItem id="execution">Daily Routine</SegmentedControlItem>
+                  <SegmentedControlItem id="capital">Money & Privacy</SegmentedControlItem>
+                </SegmentedControl>
+              </div>
+
+              <div className="hidden sm:block">
+                <LinkButton
+                  href="#top"
+                  onClick={scrollToCockpit}
+                  variant="primary"
+                  size="small"
+                  trailingIcon={RiArrowUpLine}
+                >
+                  Try the live preview
+                </LinkButton>
+              </div>
+            </div>
+
+            {/* Mobile-Native Compact Stack (Zero horizontal clipping) */}
+            <div className="md:hidden divide-y divide-separator-border">
+              {visibleRows.map((row) => (
+                <div key={row.id} className="p-4 space-y-2.5">
+                  <div className="text-body-semibold text-text-primary">{row.domain}</div>
+                  <div className="space-y-1.5 text-caption-1-regular">
+                    <div className="flex items-start gap-2 text-text-secondary">
+                      <RiCloseCircleLine className="size-4 text-status-rose-text shrink-0 mt-0.5" aria-hidden />
+                      <span className="leading-relaxed">{row.chaos}</span>
                     </div>
-                  </th>
-                  <th className="py-4 px-6 w-3/8 bg-[#0071e3]/7 text-[#0071e3] dark:text-[#64d2ff]">
-                    <div className="flex items-center gap-2">
-                      <span className="size-4 rounded-full bg-[#0071e3] flex items-center justify-center text-text-white">
-                        <Check className="size-3" strokeWidth={3} />
-                      </span>
-                      <span>LifeSolver Omniscient OS</span>
+                    <div className="flex items-start gap-2 text-text-primary font-medium">
+                      <RiCheckboxCircleFill className="size-4 text-accent-600 shrink-0 mt-0.5" aria-hidden />
+                      <span className="leading-relaxed">{row.sovereign}</span>
                     </div>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-separator-border text-body-2-regular">
-                {comparisons.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-background-secondary-default/40 transition-colors">
-                    <td className="py-5 px-6 font-semibold text-text-primary">
-                      {row.domain}
-                    </td>
-                    <td className="py-5 px-6 text-text-secondary leading-relaxed">
-                      {row.chaos}
-                    </td>
-                    <td className="py-5 px-6 text-text-primary bg-[#0071e3]/4 font-medium leading-relaxed">
-                      {row.sovereign}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop BoardUI Table */}
+            <div className="hidden md:block">
+              <Table aria-label="Architecture comparison matrix" size="md">
+                <TableHeader>
+                  <TableColumn id="dimension" isRowHeader>
+                    Everyday area
+                  </TableColumn>
+                  <TableColumn id="conventional">
+                    <span className="inline-flex items-center gap-1.5 text-text-secondary">
+                      <RiCloseCircleLine className="size-4 text-status-rose-text" aria-hidden />
+                      <span>8 separate apps</span>
+                    </span>
+                  </TableColumn>
+                  <TableColumn id="lifesolver">
+                    <span className="inline-flex items-center gap-1.5 text-accent-600">
+                      <RiCheckboxCircleFill className="size-4 text-accent-600" aria-hidden />
+                      <span>LifeSolver Workspace</span>
+                    </span>
+                  </TableColumn>
+                </TableHeader>
+                <TableBody items={visibleRows}>
+                  {(row) => (
+                    <TableRow id={row.id}>
+                      <TableCell>
+                        <span className="text-body-medium font-semibold text-text-primary whitespace-nowrap">
+                          {row.domain}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="text-body-2-regular text-text-secondary leading-relaxed block min-w-56">
+                          {row.chaos}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="text-body-2-medium text-text-primary leading-relaxed block min-w-56">
+                          {row.sovereign}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </div>
-        </AstryxSurface>
+        </DirectionalReveal>
       </div>
     </section>
   );

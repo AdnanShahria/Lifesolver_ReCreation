@@ -22,7 +22,15 @@ import {
   type Goal,
   type CalendarEvent
 } from '../database/schema/Planner/tasks';
-import { plannerRouter } from '../backend/src/Planner';
+import {
+  plannerRouter,
+  resolveTodayIso,
+  addDaysToIso,
+  computeNextOccurrenceDate
+} from '../backend/src/Planner';
+import { adminRouter } from '../backend/src/Admin/AdminRouter';
+import { escapeHtml } from '../backend/src/_routers/EmailRouter';
+import { PLANNER_WIDGET_REGISTRY } from '../frontend/src/Planner/widgets/widgetRegistry';
 
 async function runPlannerTests() {
   console.log('🧪 Starting LifeSolver Planner (WP-01 & WP-02) Test Suite...\n');
@@ -148,10 +156,31 @@ async function runPlannerTests() {
   const progress = Math.round((completedCount / subtasks.length) * 100);
   assert(progress === 50, '50% progress calculated accurately from 2/4 completed subtasks');
 
-  // ── 4. Planner Hono Router Mounting ──
-  console.log('\n🚀 4. Planner Hono Router Registration');
+  // ── 4. Planner & Admin Hono Router Mounting ──
+  console.log('\n🚀 4. Planner & Admin Hono Router Registration');
   assert(!!plannerRouter, 'plannerRouter instance is created');
   assert(typeof plannerRouter.fetch === 'function', 'plannerRouter exposes fetch handler for Cloudflare Workers');
+  assert(!!adminRouter, 'adminRouter instance is created');
+  assert(typeof adminRouter.fetch === 'function', 'adminRouter exposes fetch handler');
+
+  // Verify unauthenticated request to adminRouter is rejected with 401
+  const adminProbeRes = await adminRouter.fetch(new Request('http://localhost/me'));
+  assert(adminProbeRes.status === 401, 'adminRouter rejects unauthenticated /me with 401');
+
+  // ── 5. Date Validation, Recurrence, OrbitMail XSS & Widget Registry ──
+  console.log('\n🛡️ 5. Date Math, Recurrence, OrbitMail XSS Escaping & Widget Registry');
+  assert(resolveTodayIso('2026-12-03') === '2026-12-03', 'resolveTodayIso accepts valid YYYY-MM-DD');
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(resolveTodayIso('invalid-sql\'; DROP TABLE tasks;--')), 'resolveTodayIso rejects malformed/injection date strings');
+  assert(addDaysToIso('2026-12-31', 1) === '2027-01-01', 'addDaysToIso handles year rollover accurately');
+  assert(computeNextOccurrenceDate('2026-12-04', 'weekdays') === '2026-12-07', 'weekdays recurrence skips Sat/Sun');
+  assert(computeNextOccurrenceDate('2026-01-31', 'monthly') === '2026-02-28', 'monthly recurrence clamps end-of-month safely');
+
+  const xssPayload = '<script>alert("xss")</script> & "quoted" \'single\'';
+  const escaped = escapeHtml(xssPayload);
+  assert(!escaped.includes('<script>') && escaped.includes('&lt;script&gt;') && escaped.includes('&amp;') && escaped.includes('&quot;') && escaped.includes('&#39;'), 'escapeHtml neutralizes HTML/script injection for OrbitMail');
+
+  assert(PLANNER_WIDGET_REGISTRY.length >= 5, 'Modular Planner Widget Registry exposes >= 5 widgets');
+  assert(PLANNER_WIDGET_REGISTRY.some((w) => w.id === 'running-focus') && PLANNER_WIDGET_REGISTRY.some((w) => w.id === 'orbitmail-digest'), 'Widget Registry includes Running Focus & OrbitMail Digest widgets');
 
   console.log(`\n🎉 All ${passed}/${total} LifeSolver Planner Tests Passed Successfully!`);
 }

@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { sql } from 'drizzle-orm';
+import { tasksTable } from '@lifesolver/database';
 import type { Env, AppVariables } from './types';
+import { getDb } from './_core/db';
 import { authMiddleware } from './_core/auth.middleware';
 import { subscriptionMiddleware } from './_core/subscription.middleware';
 import { jsonOk, jsonError } from './_core/response';
@@ -40,7 +43,8 @@ const apiCors = cors({
       'http://localhost:8788',
       'http://127.0.0.1:8788'
     ].filter(Boolean);
-    if (allowedOrigins.includes(origin) || origin.startsWith('chrome-extension://')) {
+    const isAdminPath = c.req.path.startsWith('/api/admin') || c.req.path.startsWith('/adm/api');
+    if (allowedOrigins.includes(origin) || (!isAdminPath && origin.startsWith('chrome-extension://'))) {
       return origin;
     }
     return c.env.FRONTEND_URL || 'https://lifesolver.orbitsaas.cloud';
@@ -168,13 +172,37 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
       (async () => {
+        let overdueActiveTasks: number | null = null;
+        if (env.DB) {
+          try {
+            const db = getDb(env);
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const row = await db
+              .select({
+                count: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) < ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`
+              })
+              .from(tasksTable)
+              .get();
+            overdueActiveTasks = Number(row?.count || 0);
+          } catch (err) {
+            console.warn(
+              JSON.stringify({
+                level: 'warn',
+                event: 'cron_overdue_probe_failed',
+                error: err instanceof Error ? err.message : String(err)
+              })
+            );
+          }
+        }
+
         console.log(
           JSON.stringify({
             level: 'info',
             event: 'cron_triggered',
             cron: controller.cron,
             scheduledTime: new Date(controller.scheduledTime).toISOString(),
-            environment: env.ENVIRONMENT || 'production'
+            environment: env.ENVIRONMENT || 'production',
+            overdueActiveTasks
           })
         );
       })()

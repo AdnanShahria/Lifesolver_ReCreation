@@ -9,6 +9,22 @@ export interface EmailPayload {
   fromName?: string;
 }
 
+export interface EmailDispatchResult {
+  provider: 'orbitmail' | 'gmail' | 'resend' | 'devlog';
+  status: 'sent' | 'logged';
+  messageId: string;
+  sentAt: string;
+}
+
+export function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function htmlToPlainText(html: string): string {
   return html
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
@@ -32,6 +48,59 @@ function toBase64(str: string): string {
 }
 
 /**
+ * Dispatches an email via OrbitMail HTTP API
+ */
+export async function sendViaOrbitMail(env: Env, payload: EmailPayload): Promise<EmailDispatchResult> {
+  if (!env.ORBITMAIL_API_URL || !env.ORBITMAIL_API_KEY) {
+    throw new Error('OrbitMail API credentials not configured');
+  }
+
+  const endpoint = `${env.ORBITMAIL_API_URL.replace(/\/$/, '')}/v1/send`;
+  const plainText = payload.text || htmlToPlainText(payload.html);
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.ORBITMAIL_API_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      from: {
+        email: env.ORBITMAIL_FROM_EMAIL || env.GMAIL_USER || 'noreply@orbitsaas.cloud',
+        name: payload.fromName || env.ORBITMAIL_FROM_NAME || 'OrbitMail · LifeSolver'
+      },
+      to: payload.to,
+      subject: payload.subject,
+      html: payload.html,
+      text: plainText
+    })
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`OrbitMail API error [${res.status}]: ${errBody}`);
+  }
+
+  let messageId = `orbitmail_${crypto.randomUUID()}`;
+  try {
+    const data = (await res.json()) as { id?: string; messageId?: string; data?: { id?: string; messageId?: string } };
+    const resolvedId = data?.messageId || data?.id || data?.data?.messageId || data?.data?.id;
+    if (resolvedId) {
+      messageId = String(resolvedId);
+    }
+  } catch {
+    // non-JSON 2xx response is still valid
+  }
+
+  return {
+    provider: 'orbitmail',
+    status: 'sent',
+    messageId,
+    sentAt: new Date().toISOString()
+  };
+}
+
+/**
  * Dispatches an email via direct Gmail SMTP TLS (smtp.gmail.com:465)
  */
 async function sendViaGmailSMTP(
@@ -51,7 +120,7 @@ async function sendViaGmailSMTP(
     const socket = tls.connect({
       host: 'smtp.gmail.com',
       port: 465,
-      rejectUnauthorized: true,
+      rejectUnauthorized: true
     });
 
     let step = 0;
@@ -99,7 +168,7 @@ async function sendViaGmailSMTP(
           step++;
           send('DATA');
           break;
-        case 7: // 354 Start mail input
+        case 7: { // 354 Start mail input
           step++;
           const boundary = '----=_Part_' + Date.now();
           const mime = [
@@ -122,10 +191,11 @@ async function sendViaGmailSMTP(
             payload.html,
             ``,
             `--${boundary}--`,
-            `.`,
+            `.`
           ].join('\r\n');
           send(mime);
           break;
+        }
         case 8: // 250 Message accepted for delivery
           send('QUIT');
           socket.end();
@@ -145,10 +215,21 @@ async function sendViaGmailSMTP(
   });
 }
 
-export async function sendEmail(payload: EmailPayload, env: Env): Promise<void> {
+export async function sendEmail(payload: EmailPayload, env: Env): Promise<EmailDispatchResult> {
   const provider = env.EMAIL_PROVIDER ?? 'gmail';
 
-  // 1. Gmail SMTP (Primary / Dedicated)
+  // 1. OrbitMail Primary (when configured or explicitly selected)
+  if ((provider === 'orbitmail' || (env.ORBITMAIL_API_URL && env.ORBITMAIL_API_KEY)) && env.ORBITMAIL_API_URL && env.ORBITMAIL_API_KEY) {
+    try {
+      const result = await sendViaOrbitMail(env, payload);
+      console.log(`[EmailRouter:OrbitMail] Dispatched to ${payload.to} | Subject: "${payload.subject}"`);
+      return result;
+    } catch (err: any) {
+      console.error(`[EmailRouter:OrbitMail] Dispatch error:`, err?.message || err);
+    }
+  }
+
+  // 2. Gmail SMTP Fallback / Primary
   if ((provider === 'gmail' || !env.RESEND_API_KEY) && env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
     try {
       await sendViaGmailSMTP(
@@ -158,18 +239,19 @@ export async function sendEmail(payload: EmailPayload, env: Env): Promise<void> 
         env.GMAIL_FROM_NAME || 'LifeSolver'
       );
       console.log(`[EmailRouter:GmailSMTP] Dispatched to ${payload.to} | Subject: "${payload.subject}"`);
-      return;
+      return {
+        provider: 'gmail',
+        status: 'sent',
+        messageId: `gmail_${crypto.randomUUID()}`,
+        sentAt: new Date().toISOString()
+      };
     } catch (err: any) {
       console.error(`[EmailRouter:GmailSMTP] Dispatch error:`, err?.message || err);
-      // If Resend is also configured as fallback, fall through
-      if (!env.RESEND_API_KEY) {
-        throw err;
-      }
     }
   }
 
-  // 2. Resend API Fallback
-  if ((provider === 'resend' || env.RESEND_API_KEY) && env.RESEND_API_KEY) {
+  // 3. Resend API Fallback
+  if (env.RESEND_API_KEY) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -178,15 +260,27 @@ export async function sendEmail(payload: EmailPayload, env: Env): Promise<void> 
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          from: `${env.GMAIL_FROM_NAME || 'LifeSolver'} <noreply@lifesolver.app>`,
+          from: `${payload.fromName || env.GMAIL_FROM_NAME || 'LifeSolver'} <noreply@lifesolver.app>`,
           to: [payload.to],
           subject: payload.subject,
           html: payload.html
         })
       });
       if (res.ok) {
+        let messageId = `resend_${crypto.randomUUID()}`;
+        try {
+          const resData = (await res.json()) as { id?: string };
+          if (resData?.id) messageId = String(resData.id);
+        } catch {
+          // ignore parse error
+        }
         console.log(`[EmailRouter:Resend] Dispatched to ${payload.to} | Subject: "${payload.subject}"`);
-        return;
+        return {
+          provider: 'resend',
+          status: 'sent',
+          messageId,
+          sentAt: new Date().toISOString()
+        };
       }
       console.error(`[EmailRouter:Resend] Failed with status ${res.status}:`, await res.text());
     } catch (err: any) {
@@ -194,6 +288,12 @@ export async function sendEmail(payload: EmailPayload, env: Env): Promise<void> 
     }
   }
 
-  // 3. Fallback Dev Log
+  // 4. Fallback Dev Log
   console.log(`[EmailRouter:DevLog] To: ${payload.to} | Subject: ${payload.subject}`);
+  return {
+    provider: 'devlog',
+    status: 'logged',
+    messageId: `devlog_${crypto.randomUUID()}`,
+    sentAt: new Date().toISOString()
+  };
 }

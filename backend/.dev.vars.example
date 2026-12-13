@@ -28,7 +28,7 @@ HUGGINGFACE_API_KEY=hf_your_huggingface_api_key_here
 R2_PUBLIC_URL=http://localhost:8788/cdn
 IMGBB_API_KEY=
 
-# Email Credentials (Gmail SMTP Primary)
+# Email Credentials (OrbitMail Primary / Gmail SMTP / Resend Fallback)
 GMAIL_USER=your_email@gmail.com
 GMAIL_APP_PASSWORD=your_16_char_app_password
 GMAIL_FROM_NAME=LifeSolver
@@ -36,7 +36,20 @@ RESEND_API_KEY=re_your_resend_api_key_here
 SENDPULSE_API_USER=
 SENDPULSE_API_KEY=
 
+# OrbitMail Service (Optional — takes priority when configured)
+ORBITMAIL_API_URL=
+ORBITMAIL_API_KEY=
+ORBITMAIL_FROM_EMAIL=noreply@orbitsaas.cloud
+ORBITMAIL_FROM_NAME=OrbitMail · LifeSolver
+
+# Super Admin Allowlist (comma-separated emails permitted to access /api/admin/* via Bearer JWT)
+ADMIN_EMAILS=admin@orbitsaas.cloud
+
 # Billing Credentials
 STRIPE_SECRET_KEY=sk_test_your_stripe_key
 STRIPE_WEBHOOK_SECRET=whsec_your_stripe_webhook_secret
 FRONTEND_URL=http://localhost:5173
+
+# Google OAuth 2.0 Credentials
+GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your_google_oauth_client_secret

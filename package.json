@@ -27,6 +27,7 @@
     "db:generate": "pnpm --filter @lifesolver/database generate",
     "db:push": "pnpm --filter @lifesolver/database push",
     "db:seed": "pnpm --filter @lifesolver/database seed",
+    "db:migrate:local": "pnpm --filter @lifesolver/backend db:migrate:local",
     "health-check": "node scripts/health-check.js",
     "deploy": "node scripts/deploy.js"
   },

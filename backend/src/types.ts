@@ -17,6 +17,13 @@ export interface Env extends CloudflareEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   TURSO_AUTH_TOKEN?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  ADMIN_EMAILS?: string;
+  ORBITMAIL_API_URL?: string;
+  ORBITMAIL_API_KEY?: string;
+  ORBITMAIL_FROM_EMAIL?: string;
+  ORBITMAIL_FROM_NAME?: string;
 }
 
 export interface UserPlan {
@@ -41,5 +48,6 @@ export interface AppVariables {
   userId?: string;
   userEmail?: string;
   adminId?: string;
+  adminEmail?: string;
   userPlan?: UserPlan;
 }

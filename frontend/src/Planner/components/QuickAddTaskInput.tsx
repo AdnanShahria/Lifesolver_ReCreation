@@ -6,16 +6,27 @@ import {
   Folder,
   Tag,
   X,
-  Sparkles,
   ArrowRight,
   Clock,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ChevronDown,
+  Mail,
+  StickyNote,
+  CheckSquare
 } from 'lucide-react';
-import type { PriorityLevel, TaskList } from '../types';
-import { useTaskLists, useCreateTask, getIsoDate } from '../hooks/usePlanner';
+import type { PriorityLevel, TaskKind } from '../types';
+import { useTaskLists, useTasks, useCreateTask, getIsoDate } from '../hooks/usePlanner';
+import {
+  QuickAddPopover,
+  loadQuickAddSettings,
+  type QuickAddBoxSettings,
+  type QuickAddTemplate
+} from './QuickAddPopover';
+import { cx } from '@/utils/cx';
 
 interface QuickAddTaskInputProps {
   defaultListId?: string | null;
+  defaultColumnId?: string | null;
   defaultDueDate?: string | null;
   onTaskCreated?: (taskId: string) => void;
   onOpenFullModal?: () => void;
@@ -24,59 +35,87 @@ interface QuickAddTaskInputProps {
 
 export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
   defaultListId,
+  defaultColumnId,
   defaultDueDate,
   onTaskCreated,
   onOpenFullModal,
-  placeholder = "Add a task... Type '!urgent', 'tomorrow', '^Work', '#taxes' for instant detection"
+  placeholder = 'Add task... (!urgent, @today, #tag, ^list)'
 }) => {
   const { data: lists = [] } = useTaskLists();
+  const { data: existingTasks = [] } = useTasks();
   const createTaskMutation = useCreateTask();
 
   const [rawText, setRawText] = useState('');
   const [isFocused, setIsFocused] = useState(false);
 
-  // Explicit overrides if user manually clicks buttons or removes chips
+  // Explicit overrides (null / default keeps default state ultra-clean)
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(null);
   const [manualDueDate, setManualDueDate] = useState<string | null>(null);
   const [manualListId, setManualListId] = useState<string | null>(defaultListId || null);
   const [manualTags, setManualTags] = useState<string[]>([]);
+  const [orbitmailNotify, setOrbitmailNotify] = useState(false);
+  const [taskKind, setTaskKind] = useState<TaskKind>('TEXT');
+  const [templateSubtasks, setTemplateSubtasks] = useState<string[]>([]);
 
-  // Dropdown state - only one picker can be open at a time to prevent overlapping
-  const [openPicker, setOpenPicker] = useState<'priority' | 'date' | 'list' | null>(null);
+  const [settings, setSettings] = useState<QuickAddBoxSettings>(() => loadQuickAddSettings());
+  const [openMenu, setOpenMenu] = useState<'date' | 'more' | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Close popups on click outside
+  const availableTags = useMemo(() => {
+    const set = new Set<string>();
+    existingTasks.forEach((t) => {
+      (t.tags || []).forEach((tg) => set.add(tg.toLowerCase()));
+    });
+    return Array.from(set);
+  }, [existingTasks]);
+
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpenPicker(null);
+        setOpenMenu(null);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Update defaultListId if prop changes
   useEffect(() => {
-    if (defaultListId) setManualListId(defaultListId);
+    setManualListId(defaultListId || null);
   }, [defaultListId]);
 
-  // Update defaultDueDate if prop changes
   useEffect(() => {
-    if (defaultDueDate) setManualDueDate(defaultDueDate);
+    if (defaultDueDate) {
+      setManualDueDate(
+        defaultDueDate === 'tomorrow'
+          ? getIsoDate(1)
+          : defaultDueDate === 'today'
+          ? getIsoDate(0)
+          : defaultDueDate
+      );
+    } else {
+      setManualDueDate(null);
+    }
   }, [defaultDueDate]);
 
   // ── Real-time NLP Parser ─────────────────────────────────────────
   const parsed = useMemo(() => {
+    if (!settings.smartNlp || !rawText) {
+      return {
+        priority: undefined as PriorityLevel | undefined,
+        dueDate: undefined as string | undefined,
+        listId: undefined as string | undefined,
+        tags: [] as string[]
+      };
+    }
+
     const text = rawText;
     let priority: PriorityLevel | undefined;
     let dueDate: string | undefined;
     let listId: string | undefined;
     const tags: string[] = [];
 
-    // Match priority: !urgent, !high, !med, !medium, !low, !none
     const priorityMatch = text.match(/!(urgent|high|med(?:ium)?|low|none)\b/i);
     if (priorityMatch) {
       const p = priorityMatch[1].toLowerCase();
@@ -87,25 +126,18 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
       else if (p === 'none') priority = 'none';
     }
 
-    // Match tags: #tag
     const tagMatches = [...text.matchAll(/#([a-zA-Z0-9_-]+)/g)];
-    tagMatches.forEach((m) => {
-      tags.push(m[1].toLowerCase());
-    });
+    tagMatches.forEach((m) => tags.push(m[1].toLowerCase()));
 
-    // Match list: ^listname
     const listMatch = text.match(/\^([a-zA-Z0-9_-]+)/i);
     if (listMatch) {
       const listQuery = listMatch[1].toLowerCase();
       const foundList = lists.find((l) =>
         l.name.toLowerCase().replace(/\s+/g, '').includes(listQuery)
       );
-      if (foundList) {
-        listId = foundList.id;
-      }
+      if (foundList) listId = foundList.id;
     }
 
-    // Match date: @today, @tomorrow, or words today, tomorrow, etc.
     const todayMatch = text.match(/(?:^|\s)(?:@today\b|today\b)/i);
     const tomorrowMatch = text.match(/(?:^|\s)(?:@tomorrow\b|tomorrow\b)/i);
     const nextDayMatch = text.match(
@@ -129,32 +161,24 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
       };
       const targetDay = dayMap[dayName];
       const now = new Date();
-      const currentDay = now.getDay();
-      let daysUntil = (targetDay + 7 - currentDay) % 7;
+      let daysUntil = (targetDay + 7 - now.getDay()) % 7;
       if (daysUntil === 0) daysUntil = 7;
       dueDate = getIsoDate(daysUntil);
     }
 
-    return {
-      priority,
-      dueDate,
-      listId,
-      tags
-    };
-  }, [rawText, lists]);
+    return { priority, dueDate, listId, tags };
+  }, [rawText, lists, settings.smartNlp]);
 
-  // Combine NLP + manual overrides
-  const effectivePriority: PriorityLevel = manualPriority || parsed.priority || 'medium';
-  const effectiveDueDate =
-    manualDueDate !== null ? manualDueDate : parsed.dueDate || defaultDueDate || undefined;
+  const effectivePriority: PriorityLevel = manualPriority || parsed.priority || 'none';
+  const effectiveDueDate = manualDueDate !== null ? manualDueDate : parsed.dueDate || undefined;
   const effectiveListId =
     manualListId !== null ? manualListId : parsed.listId || defaultListId || undefined;
   const effectiveTags = Array.from(new Set([...parsed.tags, ...manualTags]));
 
   const selectedList = lists.find((l) => l.id === effectiveListId);
 
-  // Clean title for submission
   const getCleanTitle = () => {
+    if (!settings.smartNlp) return rawText.trim();
     let t = rawText;
     t = t.replace(/!(urgent|high|med(?:ium)?|low|none)\b/gi, '');
     t = t.replace(/#([a-zA-Z0-9_-]+)/g, '');
@@ -168,6 +192,14 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
     return t.replace(/\s+/g, ' ').trim();
   };
 
+  const handleApplyTemplate = (tpl: QuickAddTemplate) => {
+    setRawText(tpl.title);
+    setManualPriority(tpl.priority);
+    setManualTags(tpl.tags);
+    setTemplateSubtasks(tpl.subtasks || []);
+    inputRef.current?.focus();
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = getCleanTitle();
@@ -178,45 +210,74 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
     try {
       const created = await createTaskMutation.mutateAsync({
         title: taskTitle,
-        priority: effectivePriority,
+        priority: effectivePriority === 'none' ? 'medium' : effectivePriority,
+        kind: taskKind,
         dueDate: effectiveDueDate,
         listId: effectiveListId,
-        tags: effectiveTags
+        columnId: defaultColumnId || undefined,
+        tags: effectiveTags,
+        orbitmailNotify,
+        subtasks: templateSubtasks.map((st) => ({ title: st, completed: false }))
       });
 
-      // Clear
       setRawText('');
       setManualPriority(null);
-      setManualDueDate(null);
+      setManualDueDate(
+        defaultDueDate
+          ? defaultDueDate === 'tomorrow'
+            ? getIsoDate(1)
+            : defaultDueDate === 'today'
+            ? getIsoDate(0)
+            : defaultDueDate
+          : null
+      );
       setManualTags([]);
+      setOrbitmailNotify(false);
+      setTaskKind('TEXT');
+      setTemplateSubtasks([]);
+      setOpenMenu(null);
+
+      if (settings.keepFocusAfterAdd) {
+        inputRef.current?.focus();
+      }
       if (onTaskCreated) onTaskCreated(created.id);
     } catch (err) {
       console.error('Failed to create task:', err);
     }
   };
 
-  const priorityColor = {
-    urgent: 'text-[#E03131] bg-red-50 border-red-200 dark:bg-red-950/40 dark:border-red-900/50',
-    high: 'text-[#E03131] bg-red-50 border-red-200 dark:bg-red-950/40 dark:border-red-900/50',
-    medium: 'text-[#D97706] bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900/50',
-    low: 'text-[#4772FA] bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900/50',
-    none: 'text-gray-500 bg-gray-50 border-gray-200 dark:bg-zinc-800 dark:border-zinc-700'
+  const hasNonDefaultMeta =
+    effectivePriority !== 'none' ||
+    Boolean(effectiveDueDate) ||
+    Boolean(selectedList && selectedList.id !== defaultListId) ||
+    effectiveTags.length > 0 ||
+    orbitmailNotify ||
+    taskKind === 'NOTE' ||
+    templateSubtasks.length > 0;
+
+  const priorityChipTone = {
+    urgent: 'bg-status-rose-background text-status-rose-text border-rose-500/30',
+    high: 'bg-status-orange-background text-status-orange-text border-amber-500/30',
+    medium: 'bg-status-blue-background text-status-blue-text border-blue-500/30',
+    low: 'bg-status-blue-background text-status-blue-text border-blue-500/30',
+    none: 'bg-background-secondary-default text-text-secondary border-separator-border'
   }[effectivePriority];
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full rounded-2xl transition-all duration-200 font-sans bg-white border border-gray-200/80 shadow-[0_4px_24px_rgba(0,0,0,0.06)] dark:bg-[#1f2024] dark:border-zinc-800 ${
-        isFocused
-          ? 'ring-2 ring-[#4772FA]/30 border-[#4772FA] shadow-[0_8px_32px_rgba(71,114,250,0.12)]'
-          : 'hover:border-gray-300 dark:hover:border-zinc-700'
-      }`}
+      className={cx(
+        'relative w-full rounded-2xl transition-all duration-150 font-sans bg-background-primary-default border shadow-card',
+        isFocused || openMenu
+          ? 'border-accent-500 ring-2 ring-accent-500/20'
+          : 'border-border-button-default hover:border-border-button-hover'
+      )}
     >
-      <form onSubmit={handleFormSubmit} className="p-3 sm:p-3.5">
-        {/* Input Row */}
-        <div className="flex items-center space-x-3">
-          <div className="rounded-full bg-blue-50 flex items-center justify-center shrink-0 text-[#4772FA] size-7 dark:bg-blue-950/50">
-            <Plus className="stroke-[2.5] size-4" />
+      <form onSubmit={handleFormSubmit} className="px-3 py-2 sm:px-3.5 sm:py-2.5">
+        {/* Ultra-Minimal Single-Row Capture */}
+        <div className="flex items-center gap-2.5">
+          <div className="size-6 rounded-full bg-accent-500/10 flex items-center justify-center shrink-0 text-accent-500">
+            <Plus className="size-3.5 stroke-[2.5]" />
           </div>
 
           <input
@@ -227,259 +288,291 @@ export const QuickAddTaskInput: React.FC<QuickAddTaskInputProps> = ({
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
             placeholder={placeholder}
-            className="flex-1 bg-transparent text-[14px] text-gray-900 font-medium dark:text-gray-100 placeholder:text-gray-400 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-sm text-text-primary font-medium placeholder:text-text-placeholder focus:outline-none"
           />
 
-          {onOpenFullModal && (
-            <button
-              type="button"
-              title="Open full task creator sheet"
-              onClick={onOpenFullModal}
-              className="p-1.5 rounded-lg text-gray-400 transition-colors hover:text-gray-700 hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
-            >
-              <SlidersHorizontal className="size-4" />
-            </button>
-          )}
-
-          {/* TickTick Signature Save Button */}
-          <button
-            type="submit"
-            disabled={!rawText.trim() || createTaskMutation.isPending}
-            className="rounded-full bg-[#4772FA] flex items-center justify-center text-white shadow-sm transition-transform size-8 hover:bg-blue-600 disabled:opacity-30 disabled:cursor-not-allowed active:scale-90"
-            title="Add Task (Enter)"
-          >
-            <ArrowRight className="stroke-[2.5] size-4" />
-          </button>
-        </div>
-
-        {/* ── Active Parsed Badges & Quick Action Controls ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2 border-t border-black/6 text-xs">
-          {/* Left: Active Chips */}
-          <div className="flex flex-wrap items-center gap-1.5 min-h-6.5">
-            {/* Priority Chip */}
+          {/* Right Action Cluster inside Input Row */}
+          <div className="relative flex items-center gap-1 shrink-0">
+            {/* Calendar Quick Date Trigger */}
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setOpenPicker(openPicker === 'priority' ? null : 'priority')}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all shadow-sm ${priorityColor}`}
-              >
-                <Flag className="size-3" />
-                <span className="capitalize">{effectivePriority}</span>
-              </button>
-
-              {/* Priority Dropdown */}
-              {openPicker === 'priority' && (
-                <div className="absolute top-full mt-2 left-0 z-50 w-36 p-1.5 rounded-2xl bg-white border border-gray-200 shadow-xl space-y-0.5 animate-in fade-in dark:bg-zinc-900 dark:border-zinc-800">
-                  {(['urgent', 'high', 'medium', 'low', 'none'] as PriorityLevel[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => {
-                        setManualPriority(p);
-                        setOpenPicker(null);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold text-gray-800 flex items-center space-x-2 capitalize transition-colors dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-zinc-800"
-                    >
-                      <Flag
-                        className={`size-3.5 ${
-                          p === 'urgent' || p === 'high'
-                            ? 'text-[#E03131]'
-                            : p === 'medium'
-                            ? 'text-[#FFB000]'
-                            : p === 'low'
-                            ? 'text-[#4772FA]'
-                            : 'text-gray-400'
-                        }`}
-                      />
-                      <span>{p}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Due Date Chip */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setOpenPicker(openPicker === 'date' ? null : 'date')}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all ${
-                  effectiveDueDate
-                    ? 'bg-blue-50 text-[#4772FA] border-blue-200 font-semibold shadow-2xs dark:bg-blue-950/40 dark:border-blue-900/50'
-                    : 'bg-gray-100 text-gray-500 border-transparent dark:bg-zinc-800 dark:text-gray-400 hover:text-gray-900'
-                }`}
-              >
-                <Calendar className="w-3 h-3 text-[#4772FA]" />
-                <span>
-                  {effectiveDueDate === getIsoDate(0)
-                    ? 'Today'
-                    : effectiveDueDate === getIsoDate(1)
-                    ? 'Tomorrow'
-                    : effectiveDueDate || 'Set Date'}
-                </span>
-                {effectiveDueDate && (
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setManualDueDate(null);
-                    }}
-                    className="hover:text-red-600 ml-0.5"
-                  >
-                    <X className="size-3" />
-                  </span>
+                title="Set due date"
+                onClick={() => setOpenMenu(openMenu === 'date' ? null : 'date')}
+                className={cx(
+                  'td-pressable p-1.5 rounded-lg transition-colors',
+                  effectiveDueDate || openMenu === 'date'
+                    ? 'text-accent-500 bg-accent-500/12'
+                    : 'text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default'
                 )}
+              >
+                <Calendar className="size-4" />
               </button>
 
-              {/* Date Dropdown */}
-              {openPicker === 'date' && (
-                <div className="absolute top-full mt-2 left-0 z-50 w-40 p-1.5 rounded-2xl bg-white border border-black/8 shadow-[0_12px_36px_rgba(0,0,0,0.15)] space-y-0.5 animate-in fade-in dark:bg-zinc-900 dark:border-white/12">
+              {openMenu === 'date' && (
+                <div className="td-popover-enter absolute top-full right-0 mt-2 z-50 w-52 rounded-2xl border border-border-button-default bg-background-primary-default/95 backdrop-blur-2xl shadow-sidebar p-1.5 space-y-0.5 text-xs">
                   <button
                     type="button"
                     onClick={() => {
                       setManualDueDate(getIsoDate(0));
-                      setOpenPicker(null);
+                      setOpenMenu(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-text-primary hover:bg-background-secondary-default"
                   >
-                    <Clock className="text-violet-600 size-3.5" />
-                    <span>Today</span>
+                    <span className="flex items-center gap-2">
+                      <Clock className="size-3.5 text-accent-500" />
+                      <span>Today</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-text-tertiary">
+                      {getIsoDate(0).slice(5)}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setManualDueDate(getIsoDate(1));
-                      setOpenPicker(null);
+                      setOpenMenu(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-text-primary hover:bg-background-secondary-default"
                   >
-                    <Calendar className="text-cyan-600 size-3.5" />
-                    <span>Tomorrow</span>
+                    <span className="flex items-center gap-2">
+                      <Calendar className="size-3.5 text-amber-500" />
+                      <span>Tomorrow</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-text-tertiary">
+                      {getIsoDate(1).slice(5)}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setManualDueDate(getIsoDate(7));
-                      setOpenPicker(null);
+                      setOpenMenu(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-text-primary hover:bg-background-secondary-default"
                   >
-                    <Calendar className="text-indigo-600 size-3.5" />
-                    <span>Next Week</span>
+                    <span className="flex items-center gap-2">
+                      <Calendar className="size-3.5 text-cyan-500" />
+                      <span>Next Week</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-text-tertiary">
+                      {getIsoDate(7).slice(5)}
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualDueDate(null);
-                      setOpenPicker(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#8d8d93] flex items-center space-x-2 dark:text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                  >
-                    <X className="size-3.5" />
-                    <span>No Date</span>
-                  </button>
+
+                  <div className="pt-1 mt-1 border-t border-separator-border px-1.5 pb-1">
+                    <input
+                      type="date"
+                      value={effectiveDueDate || ''}
+                      onChange={(e) => {
+                        setManualDueDate(e.target.value || '');
+                        setOpenMenu(null);
+                      }}
+                      className="w-full px-2 py-1 rounded-lg border border-border-button-default bg-background-secondary-default text-[11px] text-text-primary focus:outline-none focus:border-accent-500"
+                    />
+                  </div>
+
+                  {effectiveDueDate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualDueDate('');
+                        setOpenMenu(null);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-status-rose-text hover:bg-status-rose-background"
+                    >
+                      <X className="size-3.5" />
+                      <span>Clear Date</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* List Chip */}
+            {/* Chevron (v) TickTick Floating Menu Trigger */}
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setOpenPicker(openPicker === 'list' ? null : 'list')}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all ${
-                  selectedList
-                    ? 'bg-white text-[#1d1d1f] border-black/8 shadow-sm font-semibold'
-                    : 'bg-[#f5f5f7] text-[#6e6e73] border-black/4 hover:text-[#1d1d1f]'
-                }`}
+                title="Task options (Priority, List, Tags, OrbitMail, Template)"
+                onClick={() => setOpenMenu(openMenu === 'more' ? null : 'more')}
+                className={cx(
+                  'td-pressable p-1.5 rounded-lg transition-colors',
+                  openMenu === 'more'
+                    ? 'text-accent-500 bg-accent-500/12'
+                    : 'text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default'
+                )}
               >
-                {selectedList ? (
-                  <span
-                    className="rounded-full ring-1 ring-black/10 size-2"
-                    style={{ backgroundColor: selectedList.color }}
-                  />
-                ) : (
-                  <Folder className="text-[#8d8d93] size-3" />
-                )}
-                <span>{selectedList ? selectedList.name : 'Select List'}</span>
-                {selectedList && (
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setManualListId(null);
-                    }}
-                    className="hover:text-red-600 ml-0.5"
-                  >
-                    <X className="size-3" />
-                  </span>
-                )}
+                <ChevronDown
+                  className={cx('size-4 transition-transform', openMenu === 'more' && 'rotate-180')}
+                />
               </button>
 
-              {/* List Dropdown */}
-              {openPicker === 'list' && (
-                <div className="absolute top-full mt-2 left-0 z-50 w-48 max-h-56 overflow-y-auto p-1.5 rounded-2xl bg-white border border-black/8 shadow-[0_12px_36px_rgba(0,0,0,0.15)] space-y-0.5 animate-in fade-in dark:bg-zinc-900 dark:border-white/12">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualListId(null);
-                      setOpenPicker(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#6e6e73] dark:text-zinc-400 hover:text-[#1d1d1f] hover:bg-[#f5f5f7] dark:hover:text-zinc-100 dark:hover:bg-white/6"
-                  >
-                    No List (Inbox)
-                  </button>
-                  {lists.map((list) => (
-                    <button
-                      key={list.id}
-                      type="button"
-                      onClick={() => {
-                        setManualListId(list.id);
-                        setOpenPicker(null);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-[#1d1d1f] flex items-center space-x-2 dark:text-zinc-100 hover:bg-[#f5f5f7] dark:hover:bg-white/6"
-                    >
-                      <span
-                        className="rounded-full size-2"
-                        style={{ backgroundColor: list.color }}
-                      />
-                      <span className="truncate">{list.name}</span>
-                    </button>
-                  ))}
-                </div>
+              {openMenu === 'more' && (
+                <QuickAddPopover
+                  priority={effectivePriority}
+                  onChangePriority={(p) => setManualPriority(p)}
+                  listId={effectiveListId || null}
+                  onChangeListId={(id) => setManualListId(id)}
+                  lists={lists}
+                  tags={effectiveTags}
+                  availableTags={availableTags}
+                  onChangeTags={(next) => setManualTags(next)}
+                  orbitmailNotify={orbitmailNotify}
+                  onToggleOrbitmail={setOrbitmailNotify}
+                  kind={taskKind}
+                  onChangeKind={setTaskKind}
+                  settings={settings}
+                  onChangeSettings={setSettings}
+                  onApplyTemplate={handleApplyTemplate}
+                  onClose={() => setOpenMenu(null)}
+                />
               )}
             </div>
 
-            {/* Tags Chips */}
-            {effectiveTags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-800 border border-cyan-500/30 text-[11px] font-medium"
+            {/* Expand to Full Modal */}
+            {onOpenFullModal && (
+              <button
+                type="button"
+                title="Open task sheet"
+                onClick={onOpenFullModal}
+                className="td-pressable p-1.5 rounded-lg text-text-tertiary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
               >
-                <Tag className="size-2.5" />
-                <span>#{tag}</span>
+                <SlidersHorizontal className="size-3.5" />
+              </button>
+            )}
+
+            {/* Submit Arrow Button */}
+            <button
+              type="submit"
+              disabled={!rawText.trim() || createTaskMutation.isPending}
+              title="Add Task (Enter)"
+              className="td-pressable size-7 rounded-full bg-accent-600 flex items-center justify-center text-text-white shadow-xs transition-opacity hover:bg-accent-700 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ArrowRight className="size-3.5 stroke-[2.5]" />
+            </button>
+          </div>
+        </div>
+
+        {/* Active Metadata Chips — shown ONLY when non-default or set by NLP/user */}
+        {hasNonDefaultMeta && (
+          <div className="td-section-collapse flex flex-wrap items-center gap-1.5 mt-2 pt-2 border-t border-separator-border text-[11px]">
+            {effectivePriority !== 'none' && (
+              <span
+                className={cx(
+                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold capitalize',
+                  priorityChipTone
+                )}
+              >
+                <Flag className="size-2.5" />
+                <span>{effectivePriority}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setManualTags(manualTags.filter((t) => t !== tag));
-                  }}
-                  className="hover:text-red-600"
+                  onClick={() => setManualPriority('none')}
+                  className="hover:opacity-70"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            )}
+
+            {effectiveDueDate && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-accent-500/30 bg-accent-500/10 text-accent-500 font-medium">
+                <Calendar className="size-2.5" />
+                <span>
+                  {effectiveDueDate === getIsoDate(0)
+                    ? 'Today'
+                    : effectiveDueDate === getIsoDate(1)
+                    ? 'Tomorrow'
+                    : effectiveDueDate}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setManualDueDate('')}
+                  className="hover:opacity-70"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            )}
+
+            {selectedList && selectedList.id !== defaultListId && (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-separator-border bg-background-secondary-default text-text-primary font-medium">
+                <span
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: selectedList.color }}
+                />
+                <Folder className="size-2.5 text-text-tertiary hidden" />
+                <span>{selectedList.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setManualListId(defaultListId || null)}
+                  className="hover:text-status-rose-text"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            )}
+
+            {taskKind === 'NOTE' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-500/30 bg-status-orange-background text-status-orange-text font-medium">
+                <StickyNote className="size-2.5" />
+                <span>Note</span>
+                <button
+                  type="button"
+                  onClick={() => setTaskKind('TEXT')}
+                  className="hover:opacity-70"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            )}
+
+            {orbitmailNotify && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-accent-500/30 bg-accent-500/10 text-accent-500 font-medium">
+                <Mail className="size-2.5" />
+                <span>OrbitMail</span>
+                <button
+                  type="button"
+                  onClick={() => setOrbitmailNotify(false)}
+                  className="hover:opacity-70"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            )}
+
+            {templateSubtasks.length > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-separator-border bg-background-secondary-default text-text-secondary font-mono tabular-nums">
+                <CheckSquare className="size-2.5 text-accent-500" />
+                <span>{templateSubtasks.length} subtasks</span>
+                <button
+                  type="button"
+                  onClick={() => setTemplateSubtasks([])}
+                  className="hover:text-status-rose-text"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            )}
+
+            {effectiveTags.map((tg) => (
+              <span
+                key={tg}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-separator-border bg-background-secondary-default text-text-secondary font-medium"
+              >
+                <Tag className="size-2.5 text-accent-500" />
+                <span>#{tg}</span>
+                <button
+                  type="button"
+                  onClick={() => setManualTags(manualTags.filter((t) => t !== tg))}
+                  className="hover:text-status-rose-text"
                 >
                   <X className="size-2.5" />
                 </button>
               </span>
             ))}
           </div>
-
-          {/* Right helper info */}
-          <div className="text-[10px] text-[#8d8d93] font-mono hidden items-center space-x-2 md:flex">
-            <span className="flex items-center space-x-1">
-              <Sparkles className="text-violet-500 size-3" />
-              <span>Smart detection</span>
-            </span>
-            <kbd className="px-1.5 py-0.5 bg-[#f5f5f7] rounded-md border border-black/6 text-[#6e6e73]">
-              ↵ Enter
-            </kbd>
-          </div>
-        </div>
+        )}
       </form>
     </div>
   );

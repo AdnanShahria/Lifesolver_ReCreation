@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
   X,
@@ -8,32 +8,38 @@ import {
   Clock,
   Flag,
   Folder,
-  Tag,
   Repeat,
   Wallet,
   Play,
   CheckSquare,
   FileText,
-  Plus,
   Circle,
   CheckCircle2,
   Check,
-  Sparkles,
   Ban,
   BellRing,
-  Sun
+  Sun,
+  StickyNote,
+  Mail,
+  Send,
+  RotateCcw,
+  Layers
 } from 'lucide-react';
-import type { Task, PriorityLevel, RecurrencePattern, TaskKind } from '../types';
+import type { Task, PriorityLevel, RecurrencePattern } from '../types';
 import {
   useTaskLists,
   useUpdateTask,
   useDeleteTask,
+  useRestoreTask,
   useSetTaskWontDo,
   useAddSubtask,
   useToggleSubtask,
   useDeleteSubtask,
+  useSendTaskOrbitMailReminder,
   getIsoDate
 } from '../hooks/usePlanner';
+import { toast } from '@/components/base/toast/toast';
+import { cx } from '@/utils/cx';
 
 interface TaskDetailDrawerProps {
   task: Task | null;
@@ -63,34 +69,44 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const { data: lists = [] } = useTaskLists();
   const updateTaskMutation = useUpdateTask();
   const deleteTaskMutation = useDeleteTask();
+  const restoreTaskMutation = useRestoreTask();
   const setTaskWontDoMutation = useSetTaskWontDo();
   const addSubtaskMutation = useAddSubtask();
   const toggleSubtaskMutation = useToggleSubtask();
   const deleteSubtaskMutation = useDeleteSubtask();
+  const sendReminderMutation = useSendTaskOrbitMailReminder();
 
-  // Local editable states
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [editorMode, setEditorMode] = useState<'checklist' | 'markdown'>('checklist');
   const [isMarkdownPreview, setIsMarkdownPreview] = useState(false);
-
-  // New subtask input
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
 
-  // Sync state when selected task changes
   useEffect(() => {
     if (task) {
       setTitle(task.title || '');
       setNotes(task.notes || '');
-      if (task.subtasks && task.subtasks.length > 0) {
-        setEditorMode('checklist');
-      } else if (task.notes && task.notes.trim()) {
+      if (task.kind === 'NOTE' || (task.notes && task.notes.trim() && (!task.subtasks || task.subtasks.length === 0))) {
         setEditorMode('markdown');
+      } else {
+        setEditorMode('checklist');
       }
     }
   }, [task?.id]);
 
+  const currentList = useMemo(() => {
+    if (!task) return null;
+    if (task.listId) return lists.find((l) => l.id === task.listId) || null;
+    return lists.find((l) => l.isInbox) || null;
+  }, [task, lists]);
+
+  const availableColumns = useMemo(() => {
+    return [...(currentList?.columns || [])].sort((a, b) => a.orderIndex - b.orderIndex);
+  }, [currentList]);
+
   if (!isOpen || !task) return null;
+
+  const isTrashed = task.status === 'trashed';
 
   const handleTitleBlur = () => {
     if (title.trim() && title !== task.title) {
@@ -113,12 +129,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const handleAddSubtask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSubtaskTitle.trim()) return;
-
     await addSubtaskMutation.mutateAsync({
       taskId: task.id,
       title: newSubtaskTitle.trim()
     });
-
     setNewSubtaskTitle('');
   };
 
@@ -127,150 +141,230 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const progressPercent =
     subtasks.length > 0 ? Math.round((completedCount / subtasks.length) * 100) : 0;
 
-  const priorityColors = {
-    urgent: 'text-[#E03131] bg-red-50 border-red-200 dark:bg-red-950/40 dark:border-red-900/50',
-    high: 'text-[#E03131] bg-red-50 border-red-200 dark:bg-red-950/40 dark:border-red-900/50',
-    medium: 'text-[#D97706] bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900/50',
-    low: 'text-[#4772FA] bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900/50',
-    none: 'text-gray-600 bg-gray-50 border-gray-200 dark:bg-zinc-800 dark:border-zinc-700'
-  }[task.priority] || 'text-gray-600 bg-gray-50 border-gray-200';
+  const priorityColors =
+    {
+      urgent: 'text-status-rose-text bg-status-rose-background border-rose-500/30',
+      high: 'text-status-orange-text bg-status-orange-background border-amber-500/30',
+      medium: 'text-status-blue-text bg-status-blue-background border-blue-500/30',
+      low: 'text-status-blue-text bg-status-blue-background border-blue-500/30',
+      none: 'text-text-secondary bg-background-primary-default border-border-button-default'
+    }[task.priority] || 'text-text-secondary bg-background-primary-default border-border-button-default';
 
-  const prioRingColor = {
-    urgent: 'border-[#E03131]',
-    high: 'border-[#E03131]',
-    medium: 'border-[#FFB000]',
-    low: 'border-[#4772FA]',
-    none: 'border-gray-300 dark:border-zinc-600'
-  }[task.priority] || 'border-gray-300';
+  const prioRingColor =
+    {
+      urgent: 'border-[#E03131]',
+      high: 'border-[#FFB000]',
+      medium: 'border-[#4772FA]',
+      low: 'border-sky-400',
+      none: 'border-border-checkbox-default'
+    }[task.priority] || 'border-border-checkbox-default';
 
-  const topStripColor = {
-    urgent: 'bg-[#E03131]',
-    high: 'bg-[#E03131]',
-    medium: 'bg-[#FFB000]',
-    low: 'bg-[#4772FA]',
-    none: 'bg-gray-300'
-  }[task.priority] || 'bg-gray-300';
+  const topStripColor =
+    {
+      urgent: 'bg-[#E03131]',
+      high: 'bg-[#FFB000]',
+      medium: 'bg-[#4772FA]',
+      low: 'bg-sky-400',
+      none: 'bg-separator-border'
+    }[task.priority] || 'bg-separator-border';
 
   return (
     <>
-      {/* Mobile Backdrop */}
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-black/25 backdrop-blur-sm z-40 md:hidden"
+        className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 md:hidden"
       />
 
-      {/* Drawer Container */}
-      <aside
-        className="fixed top-0 bottom-0 right-0 z-50 w-full bg-white border-l border-gray-200 shadow-[0_0_50px_rgba(0,0,0,0.12)] flex flex-col transition-transform duration-300 animate-in slide-in-from-right font-sans sm:w-110 dark:bg-[#1f2024] dark:border-zinc-800"
-      >
-        {/* Priority Top Accent Strip */}
-        <div className={`h-1 w-full ${topStripColor}`} />
+      <aside className="fixed top-0 bottom-0 right-0 z-50 w-full bg-background-primary-default border-l border-separator-border shadow-sidebar flex flex-col transition-transform duration-300 font-sans sm:w-110">
+        <div className={cx('h-1 w-full', topStripColor)} />
 
         {/* ── Top App Bar ── */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 bg-white dark:border-zinc-800 dark:bg-[#1f2024]">
-          <div className="flex items-center space-x-2">
-            {/* TickTick Circular Complete Button */}
-            <button
-              type="button"
-              title={task.completed ? 'Mark incomplete' : 'Mark complete'}
-              onClick={() => {
-                updateTaskMutation.mutate({
-                  taskId: task.id,
-                  data: { completed: !task.completed }
-                });
-              }}
-              className="p-1 transition-transform active:scale-90"
-            >
-              {task.completed ? (
-                <div className="w-5 h-5 rounded-full bg-[#4772FA] text-white flex items-center justify-center shadow-2xs">
-                  <Check className="stroke-3 size-3.5" />
-                </div>
-              ) : (
-                <div className={`rounded-full border-2 size-5 ${prioRingColor}`} />
-              )}
-            </button>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-separator-border bg-background-primary-default">
+          <div className="flex items-center gap-1.5">
+            {!isTrashed && (
+              <>
+                <button
+                  type="button"
+                  title={task.completed ? 'Mark incomplete' : 'Mark complete'}
+                  onClick={() => {
+                    updateTaskMutation.mutate({
+                      taskId: task.id,
+                      data: { completed: !task.completed }
+                    });
+                  }}
+                  className="td-pressable p-1"
+                >
+                  {task.completed ? (
+                    <div className="size-5 rounded-full bg-accent-600 text-text-white flex items-center justify-center shadow-2xs">
+                      <Check className="stroke-3 size-3.5" />
+                    </div>
+                  ) : (
+                    <div className={cx('rounded-full border-2 size-5', prioRingColor)} />
+                  )}
+                </button>
 
-            {/* Won't Do Button (TickTick Abandon/Reopen action) */}
-            <button
-              type="button"
-              title={task.wontDo ? 'Reopen task' : "Mark as Won't Do (Abandon)"}
-              onClick={() => {
-                setTaskWontDoMutation.mutate({
-                  taskId: task.id,
-                  wontDo: !task.wontDo
-                });
-              }}
-              className={`flex items-center space-x-1 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all ${
-                task.wontDo
-                  ? 'bg-blue-100 text-blue-700 border border-blue-300 shadow-2xs dark:bg-blue-950/50 dark:text-blue-300'
-                  : 'text-gray-500 border border-transparent hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30'
-              }`}
-            >
-              <Ban className="size-3.5" />
-              <span>{task.wontDo ? "Won't Do" : "Won't Do"}</span>
-            </button>
+                <button
+                  type="button"
+                  title={task.wontDo ? 'Reopen task' : "Mark as Won't Do"}
+                  onClick={() => {
+                    setTaskWontDoMutation.mutate({
+                      taskId: task.id,
+                      wontDo: !task.wontDo
+                    });
+                  }}
+                  className={cx(
+                    'td-pressable flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold border transition-colors',
+                    task.wontDo
+                      ? 'bg-accent-500/12 text-accent-500 border-accent-500/30'
+                      : 'text-text-secondary border-transparent hover:text-text-primary hover:bg-background-secondary-default'
+                  )}
+                >
+                  <Ban className="size-3.5" />
+                  <span>Won&apos;t Do</span>
+                </button>
+
+                {/* Convert to Note toggle */}
+                <button
+                  type="button"
+                  title={task.kind === 'NOTE' ? 'Convert to Task' : 'Convert to Note'}
+                  onClick={() => {
+                    const nextKind = task.kind === 'NOTE' ? 'TEXT' : 'NOTE';
+                    updateTaskMutation.mutate({
+                      taskId: task.id,
+                      data: { kind: nextKind }
+                    });
+                    if (nextKind === 'NOTE') setEditorMode('markdown');
+                  }}
+                  className={cx(
+                    'td-pressable flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold border transition-colors',
+                    task.kind === 'NOTE'
+                      ? 'bg-status-orange-background text-status-orange-text border-amber-500/30'
+                      : 'text-text-secondary border-transparent hover:text-text-primary hover:bg-background-secondary-default'
+                  )}
+                >
+                  <StickyNote className="size-3.5" />
+                  <span>{task.kind === 'NOTE' ? 'Note' : 'To Note'}</span>
+                </button>
+              </>
+            )}
+
+            {isTrashed && (
+              <span className="px-2.5 py-1 rounded-xl bg-status-rose-background text-status-rose-text text-xs font-semibold">
+                In Trash
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center space-x-1">
-            {/* Start Focus / Pomodoro */}
-            <button
-              type="button"
-              title="Start Focus Session"
-              onClick={() => {
-                if (onStartFocus) onStartFocus(task);
-              }}
-              className="p-2 rounded-xl text-[#6e6e73] transition-colors hover:text-violet-600 hover:bg-violet-50"
-            >
-              <Play className="size-4" />
-            </button>
+          <div className="flex items-center gap-1">
+            {!isTrashed && (
+              <>
+                <button
+                  type="button"
+                  title="Start Focus Session"
+                  onClick={() => {
+                    if (onStartFocus) onStartFocus(task);
+                  }}
+                  className="p-2 rounded-xl text-text-secondary transition-colors hover:text-accent-500 hover:bg-accent-500/10"
+                >
+                  <Play className="size-4" />
+                </button>
 
-            {/* Pin Toggle */}
-            <button
-              type="button"
-              title={task.isPinned ? 'Unpin task' : 'Pin task'}
-              onClick={() => {
-                updateTaskMutation.mutate({
-                  taskId: task.id,
-                  data: { isPinned: !task.isPinned }
-                });
-              }}
-              className={`p-2 rounded-xl transition-colors ${
-                task.isPinned
-                  ? 'text-cyan-600 bg-cyan-50'
-                  : 'text-[#8d8d93] hover:text-[#1d1d1f] hover:bg-black/4'
-              }`}
-            >
-              <Pin className="size-4" />
-            </button>
+                <button
+                  type="button"
+                  title={task.isPinned ? 'Unpin task' : 'Pin task'}
+                  onClick={() => {
+                    updateTaskMutation.mutate({
+                      taskId: task.id,
+                      data: { isPinned: !task.isPinned }
+                    });
+                  }}
+                  className={cx(
+                    'p-2 rounded-xl transition-colors',
+                    task.isPinned
+                      ? 'text-accent-500 bg-accent-500/10'
+                      : 'text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default'
+                  )}
+                >
+                  <Pin className="size-4" />
+                </button>
+              </>
+            )}
 
-            {/* Delete */}
             <button
               type="button"
-              title="Delete task"
+              title={isTrashed ? 'Delete forever' : 'Move to Trash'}
               onClick={() => {
-                if (window.confirm(`Delete task "${task.title}"?`)) {
-                  deleteTaskMutation.mutate(task.id);
+                if (isTrashed) {
+                  deleteTaskMutation.mutate({ taskId: task.id, permanent: true });
+                  toast.info('Task deleted permanently');
+                  onClose();
+                } else {
+                  deleteTaskMutation.mutate(task.id, {
+                    onSuccess: () =>
+                      toast.info('Moved to Trash', {
+                        description: task.title,
+                        actions: [
+                          {
+                            label: 'Undo',
+                            variant: 'secondary',
+                            onClick: () => restoreTaskMutation.mutate(task.id)
+                          }
+                        ]
+                      })
+                  });
                   onClose();
                 }
               }}
-              className="p-2 rounded-xl text-[#8d8d93] transition-colors hover:text-red-600 hover:bg-red-50"
+              className="p-2 rounded-xl text-text-tertiary transition-colors hover:text-status-rose-text hover:bg-status-rose-background"
             >
               <Trash2 className="size-4" />
             </button>
 
-            {/* Close */}
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
+              className="p-2 rounded-xl text-text-tertiary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
             >
               <X className="size-4" />
             </button>
           </div>
         </div>
 
+        {/* Trashed Banner */}
+        {isTrashed && (
+          <div className="px-5 py-3 bg-status-rose-background/60 border-b border-separator-border flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-status-rose-text">
+              This task is in Trash.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  restoreTaskMutation.mutate(task.id, {
+                    onSuccess: () => toast.success('Task restored')
+                  });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-background-primary-default border border-border-button-default text-xs font-semibold text-text-primary hover:border-accent-500"
+              >
+                <RotateCcw className="size-3" />
+                <span>Restore</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteTaskMutation.mutate({ taskId: task.id, permanent: true });
+                  onClose();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+              >
+                Delete Forever
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ── Scrollable Body ── */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar bg-white/70">
+        <div className="flex-1 overflow-y-auto p-5 space-y-5 custom-scrollbar">
           {/* Editable Title */}
           <div>
             <textarea
@@ -278,21 +372,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={handleTitleBlur}
-              placeholder="Task Title..."
-              className={`w-full bg-transparent font-bold tracking-tight text-[#1d1d1f] resize-none text-lg/snug sm:text-xl placeholder:text-[#8d8d93] focus:outline-none ${
-                task.completed ? 'line-through text-[#8d8d93]' : ''
-              }`}
+              placeholder="Task title..."
+              className={cx(
+                'w-full bg-transparent font-bold tracking-tight text-text-primary resize-none text-lg/snug sm:text-xl placeholder:text-text-placeholder focus:outline-none',
+                task.completed && 'line-through text-text-tertiary'
+              )}
             />
           </div>
 
-          {/* ── Metadata Matrix (Priority, List, Due Date, Recurrence) ── */}
-          <div className="p-4 rounded-2xl bg-[#f5f5f7] border border-black/6 space-y-3">
-            {/* Priority & List Row */}
+          {/* ── Metadata Matrix ── */}
+          <div className="p-4 rounded-2xl bg-background-secondary-default border border-separator-border space-y-3">
             <div className="grid grid-cols-2 gap-3">
               {/* Priority */}
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Flag className="text-violet-600 size-3" />
+                <label className="text-[10px] uppercase font-bold text-text-secondary tracking-wider flex items-center gap-1">
+                  <Flag className="text-accent-500 size-3" />
                   <span>Priority</span>
                 </label>
                 <select
@@ -303,7 +397,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { priority: e.target.value as PriorityLevel }
                     });
                   }}
-                  className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold capitalize cursor-pointer focus:outline-none ${priorityColors}`}
+                  className={cx(
+                    'w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold capitalize cursor-pointer focus:outline-none',
+                    priorityColors
+                  )}
                 >
                   <option value="urgent">Urgent</option>
                   <option value="high">High</option>
@@ -315,8 +412,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
               {/* List */}
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Folder className="text-indigo-600 size-3" />
+                <label className="text-[10px] uppercase font-bold text-text-secondary tracking-wider flex items-center gap-1">
+                  <Folder className="text-accent-500 size-3" />
                   <span>List / Project</span>
                 </label>
                 <select
@@ -324,27 +421,58 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   onChange={(e) => {
                     updateTaskMutation.mutate({
                       taskId: task.id,
-                      data: { listId: e.target.value || undefined }
+                      data: {
+                        listId: e.target.value || undefined,
+                        columnId: undefined
+                      }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/8 text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-primary-default border border-border-button-default text-xs font-medium text-text-primary cursor-pointer focus:outline-none focus:border-accent-500"
                 >
-                  <option value="">Inbox (No List)</option>
-                  {lists.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
+                  <option value="">Inbox</option>
+                  {lists
+                    .filter((l) => !l.isInbox)
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
 
+            {/* Section Selector (if list/Inbox has custom sections) */}
+            {availableColumns.length > 0 && (
+              <div className="pt-2 border-t border-separator-border space-y-1">
+                <label className="text-[10px] uppercase font-bold text-text-secondary tracking-wider flex items-center gap-1">
+                  <Layers className="text-accent-500 size-3" />
+                  <span>Section</span>
+                </label>
+                <select
+                  value={task.columnId || ''}
+                  onChange={(e) => {
+                    updateTaskMutation.mutate({
+                      taskId: task.id,
+                      data: { columnId: e.target.value || undefined }
+                    });
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-primary-default border border-border-button-default text-xs font-medium text-text-primary cursor-pointer focus:outline-none focus:border-accent-500"
+                >
+                  <option value="">Not Sectioned</option>
+                  {availableColumns.map((col) => (
+                    <option key={col.id} value={col.id}>
+                      {col.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Date & Time Row */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-black/6">
-              {/* Due Date */}
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-separator-border">
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Calendar className="text-violet-600 size-3" />
+                <label className="text-[10px] uppercase font-bold text-text-secondary tracking-wider flex items-center gap-1">
+                  <Calendar className="text-accent-500 size-3" />
                   <span>Due Date</span>
                 </label>
                 <input
@@ -356,29 +484,31 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: e.target.value || undefined }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/8 text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-primary-default border border-border-button-default text-xs font-medium text-text-primary cursor-pointer focus:outline-none focus:border-accent-500"
                 />
               </div>
 
-              {/* Due Time */}
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                  <Clock className="text-amber-600 size-3" />
+                <label className="text-[10px] uppercase font-bold text-text-secondary tracking-wider flex items-center gap-1">
+                  <Clock className="text-amber-500 size-3" />
                   <span>Due Time</span>
                 </label>
                 <input
                   type="time"
                   disabled={Boolean(task.isAllDay)}
-                  value={task.isAllDay ? '' : (task.dueTime || '')}
+                  value={task.isAllDay ? '' : task.dueTime || ''}
                   onChange={(e) => {
                     updateTaskMutation.mutate({
                       taskId: task.id,
                       data: { dueTime: e.target.value || undefined }
                     });
                   }}
-                  className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500 ${
-                    task.isAllDay ? 'bg-black/4 text-[#8d8d93] border-transparent' : 'bg-white border-black/8'
-                  }`}
+                  className={cx(
+                    'w-full px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer focus:outline-none focus:border-accent-500',
+                    task.isAllDay
+                      ? 'bg-background-tertiary-default text-text-tertiary border-transparent'
+                      : 'bg-background-primary-default text-text-primary border-border-button-default'
+                  )}
                 />
               </div>
             </div>
@@ -386,55 +516,30 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             {/* Quick Snooze Pills */}
             {task.dueDate && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[10px] text-[#8d8d93] font-semibold">Snooze:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    now.setMinutes(now.getMinutes() + 15);
-                    const hh = String(now.getHours()).padStart(2, '0');
-                    const mm = String(now.getMinutes()).padStart(2, '0');
-                    updateTaskMutation.mutate({
-                      taskId: task.id,
-                      data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
-                    });
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
-                >
-                  +15m
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    now.setHours(now.getHours() + 1);
-                    const hh = String(now.getHours()).padStart(2, '0');
-                    const mm = String(now.getMinutes()).padStart(2, '0');
-                    updateTaskMutation.mutate({
-                      taskId: task.id,
-                      data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
-                    });
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
-                >
-                  +1h
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    now.setHours(now.getHours() + 3);
-                    const hh = String(now.getHours()).padStart(2, '0');
-                    const mm = String(now.getMinutes()).padStart(2, '0');
-                    updateTaskMutation.mutate({
-                      taskId: task.id,
-                      data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
-                    });
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
-                >
-                  +3h
-                </button>
+                <span className="text-[10px] text-text-tertiary font-semibold">Snooze:</span>
+                {[
+                  { label: '+15m', mins: 15 },
+                  { label: '+1h', mins: 60 },
+                  { label: '+3h', mins: 180 }
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      now.setMinutes(now.getMinutes() + opt.mins);
+                      const hh = String(now.getHours()).padStart(2, '0');
+                      const mm = String(now.getMinutes()).padStart(2, '0');
+                      updateTaskMutation.mutate({
+                        taskId: task.id,
+                        data: { dueDate: getIsoDate(0), dueTime: `${hh}:${mm}` }
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-background-primary-default border border-border-button-default text-[10px] text-text-secondary font-medium transition-colors hover:text-accent-500 hover:border-accent-500/40"
+                  >
+                    {opt.label}
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() => {
@@ -443,16 +548,16 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { dueDate: getIsoDate(1), dueTime: task.dueTime || '09:00' }
                     });
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white border border-black/8 text-[10px] text-[#6e6e73] font-medium transition-colors hover:text-violet-600 hover:border-violet-300"
+                  className="px-2 py-0.5 rounded-lg bg-background-primary-default border border-border-button-default text-[10px] text-text-secondary font-medium transition-colors hover:text-accent-500 hover:border-accent-500/40"
                 >
                   Tomorrow
                 </button>
               </div>
             )}
 
-            {/* All-Day and Annoying Alert Switches */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-black/6">
-              <label className="flex items-center space-x-2 text-xs text-[#1d1d1f] font-medium cursor-pointer">
+            {/* All-Day & Annoying Alert Switches */}
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-separator-border">
+              <label className="flex items-center gap-2 text-xs text-text-primary font-medium cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(task.isAllDay)}
@@ -462,18 +567,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { isAllDay: e.target.checked }
                     });
                   }}
-                  className="rounded text-violet-600 focus:ring-violet-500"
+                  className="rounded accent-accent-600"
                 />
-                <span className="flex items-center space-x-1">
+                <span className="flex items-center gap-1">
                   <Sun className="text-amber-500 size-3.5" />
                   <span>All-Day Task</span>
                 </span>
               </label>
 
-              <label
-                title="When reminded, alarm rings continuously for 1 min and repeats every 2 min until handled"
-                className="flex items-center space-x-2 text-xs text-[#1d1d1f] font-medium cursor-pointer"
-              >
+              <label className="flex items-center gap-2 text-xs text-text-primary font-medium cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(task.annoyingAlert)}
@@ -483,25 +585,68 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { annoyingAlert: e.target.checked }
                     });
                   }}
-                  className="rounded text-rose-600 focus:ring-rose-500"
+                  className="rounded accent-rose-600"
                 />
-                <span className="flex items-center space-x-1">
+                <span className="flex items-center gap-1">
                   <BellRing
-                    className={`size-3.5 ${
-                      task.annoyingAlert ? 'text-rose-600 animate-pulse' : 'text-[#8d8d93]'
-                    }`}
+                    className={cx(
+                      'size-3.5',
+                      task.annoyingAlert ? 'text-status-rose-text' : 'text-text-tertiary'
+                    )}
                   />
-                  <span className={task.annoyingAlert ? 'text-rose-700 font-bold' : ''}>
+                  <span className={task.annoyingAlert ? 'text-status-rose-text font-semibold' : ''}>
                     Annoying Alert
                   </span>
                 </span>
               </label>
             </div>
 
+            {/* OrbitMail Reminder Row */}
+            <div className="pt-2 border-t border-separator-border flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-text-primary font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(task.orbitmailNotify)}
+                  onChange={(e) => {
+                    updateTaskMutation.mutate({
+                      taskId: task.id,
+                      data: { orbitmailNotify: e.target.checked }
+                    });
+                  }}
+                  className="rounded accent-accent-600"
+                />
+                <Mail
+                  className={cx(
+                    'size-3.5',
+                    task.orbitmailNotify ? 'text-accent-500' : 'text-text-tertiary'
+                  )}
+                />
+                <span>OrbitMail Reminder</span>
+              </label>
+
+              <button
+                type="button"
+                disabled={sendReminderMutation.isPending}
+                onClick={() => {
+                  sendReminderMutation.mutate(task.id, {
+                    onSuccess: (res) =>
+                      toast.success('OrbitMail reminder sent', {
+                        description: `Dispatched via ${res.dispatch.provider}`
+                      }),
+                    onError: () => toast.error('Failed to send OrbitMail reminder')
+                  });
+                }}
+                className="td-pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent-500/12 text-accent-500 text-[11px] font-semibold hover:bg-accent-500/20 disabled:opacity-50"
+              >
+                <Send className="size-3" />
+                <span>{sendReminderMutation.isPending ? 'Sending...' : 'Send Reminder Now'}</span>
+              </button>
+            </div>
+
             {/* Recurrence Pattern */}
-            <div className="pt-2 border-t border-black/6 space-y-1.5">
-              <label className="text-[10px] uppercase font-bold text-[#6e6e73] tracking-wider flex items-center space-x-1">
-                <Repeat className="text-violet-600 size-3" />
+            <div className="pt-2 border-t border-separator-border space-y-1.5">
+              <label className="text-[10px] uppercase font-bold text-text-secondary tracking-wider flex items-center gap-1">
+                <Repeat className="text-accent-500 size-3" />
                 <span>Recurrence</span>
               </label>
               <select
@@ -512,20 +657,23 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     data: { recurrence: e.target.value as RecurrencePattern }
                   });
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-black/8 text-xs font-medium text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-violet-500"
+                className="w-full px-2.5 py-1.5 rounded-xl bg-background-primary-default border border-border-button-default text-xs font-medium text-text-primary cursor-pointer focus:outline-none focus:border-accent-500"
               >
                 <option value="none">Does not repeat</option>
                 <option value="daily">Daily</option>
                 <option value="weekdays">Every weekday (Mon - Fri)</option>
                 <option value="weekly">Weekly</option>
+                <option value="biweekly">Bi-weekly</option>
                 <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
               </select>
 
-              {/* Repeat From Selector (TickTick Feature) */}
               {task.recurrence && task.recurrence !== 'none' && (
                 <div className="flex items-center justify-between text-xs pt-1">
-                  <span className="text-[10px] uppercase font-bold text-[#6e6e73]">Repeat From:</span>
-                  <div className="inline-flex rounded-lg bg-black/4 p-0.5">
+                  <span className="text-[10px] uppercase font-bold text-text-secondary">
+                    Repeat From:
+                  </span>
+                  <div className="inline-flex rounded-lg bg-background-tertiary-default p-0.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -534,11 +682,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           data: { repeatFrom: 'due_date' }
                         });
                       }}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all ${
+                      className={cx(
+                        'px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all',
                         task.repeatFrom !== 'completion_date'
-                          ? 'bg-white text-[#1d1d1f] shadow-xs'
-                          : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                      }`}
+                          ? 'bg-background-primary-default text-text-primary shadow-2xs'
+                          : 'text-text-secondary hover:text-text-primary'
+                      )}
                     >
                       Due Date
                     </button>
@@ -550,11 +699,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           data: { repeatFrom: 'completion_date' }
                         });
                       }}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all ${
+                      className={cx(
+                        'px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all',
                         task.repeatFrom === 'completion_date'
-                          ? 'bg-white text-[#1d1d1f] shadow-xs'
-                          : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                      }`}
+                          ? 'bg-background-primary-default text-text-primary shadow-2xs'
+                          : 'text-text-secondary hover:text-text-primary'
+                      )}
                     >
                       Completion Date
                     </button>
@@ -565,16 +715,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           </div>
 
           {/* ── Finance OS Link ── */}
-          <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-500/20 space-y-3">
-            <div className="flex items-center space-x-2 text-xs font-bold text-emerald-800 uppercase tracking-wider">
-              <Wallet className="text-emerald-600 size-4" />
+          <div className="p-4 rounded-2xl bg-background-secondary-default border border-separator-border space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-500 uppercase tracking-wider">
+              <Wallet className="size-4" />
               <span>Finance OS Integration</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              {/* Expected Cost */}
               <div className="space-y-1">
-                <label className="text-[10px] font-semibold text-emerald-800">
+                <label className="text-[10px] font-semibold text-text-secondary">
                   Expected Cost ($)
                 </label>
                 <input
@@ -590,13 +739,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { expectedCost: isNaN(val) ? 0 : val }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs font-mono text-[#1d1d1f] focus:outline-none focus:border-emerald-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-primary-default border border-border-button-default text-xs font-mono text-text-primary focus:outline-none focus:border-accent-500"
                 />
               </div>
 
-              {/* Budget Category */}
               <div className="space-y-1">
-                <label className="text-[10px] font-semibold text-emerald-800">
+                <label className="text-[10px] font-semibold text-text-secondary">
                   Budget Category
                 </label>
                 <select
@@ -607,7 +755,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data: { budgetCategory: e.target.value }
                     });
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs text-[#1d1d1f] cursor-pointer focus:outline-none focus:border-emerald-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-primary-default border border-border-button-default text-xs text-text-primary cursor-pointer focus:outline-none focus:border-accent-500"
                 >
                   <option value="">Unassigned</option>
                   {BUDGET_CATEGORIES.map((cat) => (
@@ -622,30 +770,32 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
           {/* ── Mode Switcher: Subtasks Checklist vs Markdown Note ── */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between border-b border-black/6 pb-2">
-              <div className="flex items-center space-x-1 bg-[#f5f5f7] p-1 rounded-xl border border-black/6">
+            <div className="flex items-center justify-between border-b border-separator-border pb-2">
+              <div className="flex items-center gap-1 bg-background-secondary-default p-1 rounded-xl border border-separator-border">
                 <button
                   type="button"
                   onClick={() => setEditorMode('checklist')}
-                  className={`flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  className={cx(
+                    'td-pill-slide flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold',
                     editorMode === 'checklist'
-                      ? 'bg-white text-[#1d1d1f] shadow-sm'
-                      : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                  }`}
+                      ? 'bg-background-primary-default text-text-primary shadow-2xs'
+                      : 'text-text-secondary hover:text-text-primary'
+                  )}
                 >
-                  <CheckSquare className="text-violet-600 size-3.5" />
+                  <CheckSquare className="text-accent-500 size-3.5" />
                   <span>Subtasks ({subtasks.length})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditorMode('markdown')}
-                  className={`flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  className={cx(
+                    'td-pill-slide flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold',
                     editorMode === 'markdown'
-                      ? 'bg-white text-[#1d1d1f] shadow-sm'
-                      : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                  }`}
+                      ? 'bg-background-primary-default text-text-primary shadow-2xs'
+                      : 'text-text-secondary hover:text-text-primary'
+                  )}
                 >
-                  <FileText className="text-violet-600 size-3.5" />
+                  <FileText className="text-accent-500 size-3.5" />
                   <span>Notes</span>
                 </button>
               </div>
@@ -654,42 +804,39 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsMarkdownPreview(!isMarkdownPreview)}
-                  className="text-xs text-violet-600 font-semibold hover:text-violet-700"
+                  className="text-xs text-accent-500 font-semibold hover:underline"
                 >
                   {isMarkdownPreview ? 'Edit' : 'Preview'}
                 </button>
               )}
             </div>
 
-            {/* Checklist View */}
             {editorMode === 'checklist' && (
               <div className="space-y-3">
-                {/* Progress bar */}
                 {subtasks.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-[#6e6e73] font-mono">
+                    <div className="flex items-center justify-between text-[11px] text-text-secondary font-mono tabular-nums">
                       <span>Progress</span>
                       <span>
                         {completedCount} of {subtasks.length} ({progressPercent}%)
                       </span>
                     </div>
-                    <div className="w-full h-2 bg-[#f5f5f7] rounded-full overflow-hidden border border-black/4">
+                    <div className="w-full h-2 bg-background-secondary-default rounded-full overflow-hidden border border-separator-border">
                       <div
-                        className="h-full bg-linear-to-r from-violet-600 to-indigo-500 transition-all duration-300 rounded-full"
+                        className="h-full bg-accent-600 transition-all duration-300 rounded-full"
                         style={{ width: `${progressPercent}%` }}
                       />
                     </div>
                   </div>
                 )}
 
-                {/* Subtask list */}
                 <div className="space-y-1.5">
                   {subtasks.map((st) => (
                     <div
                       key={st.id}
-                      className="group flex items-center justify-between p-2.5 rounded-xl bg-[#f5f5f7] border border-black/4 transition-all hover:bg-white hover:border-black/8 hover:shadow-xs"
+                      className="group flex items-center justify-between p-2.5 rounded-xl bg-background-secondary-default border border-separator-border transition-colors hover:bg-background-primary-default hover:border-border-button-hover"
                     >
-                      <div className="flex items-center space-x-2.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() => {
@@ -698,18 +845,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               subtaskId: st.id
                             });
                           }}
-                          className="text-[#8d8d93] shrink-0 transition-colors hover:text-violet-600"
+                          className="text-text-tertiary shrink-0 transition-colors hover:text-accent-500"
                         >
                           {st.completed ? (
-                            <CheckCircle2 className="text-violet-600 fill-violet-600/20 size-4" />
+                            <CheckCircle2 className="text-accent-500 size-4" />
                           ) : (
                             <Circle className="size-4" />
                           )}
                         </button>
                         <span
-                          className={`text-xs truncate ${
-                            st.completed ? 'line-through text-[#8d8d93]' : 'text-[#1d1d1f] font-medium'
-                          }`}
+                          className={cx(
+                            'text-xs truncate',
+                            st.completed ? 'line-through text-text-tertiary' : 'text-text-primary font-medium'
+                          )}
                         >
                           {st.title}
                         </span>
@@ -723,7 +871,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             subtaskId: st.id
                           });
                         }}
-                        className="opacity-0 p-1 text-[#8d8d93] transition-opacity group-hover:opacity-100 hover:text-red-600"
+                        className="opacity-0 p-1 text-text-tertiary transition-opacity group-hover:opacity-100 hover:text-status-rose-text"
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -731,19 +879,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   ))}
                 </div>
 
-                {/* Add Subtask Form */}
-                <form onSubmit={handleAddSubtask} className="flex items-center space-x-2 pt-1">
+                <form onSubmit={handleAddSubtask} className="flex items-center gap-2 pt-1">
                   <input
                     type="text"
                     placeholder="Add a subtask..."
                     value={newSubtaskTitle}
                     onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                    className="flex-1 px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white"
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-background-secondary-default border border-border-button-default text-xs text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
                   />
                   <button
                     type="submit"
                     disabled={!newSubtaskTitle.trim()}
-                    className="px-3.5 py-1.5 rounded-xl bg-violet-600 text-xs text-white font-semibold shadow-sm transition-colors hover:bg-violet-700 disabled:opacity-40"
+                    className="td-pressable px-3.5 py-1.5 rounded-xl bg-accent-600 text-xs text-text-white font-semibold shadow-2xs transition-colors hover:bg-accent-700 disabled:opacity-40"
                   >
                     Add
                   </button>
@@ -751,15 +898,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </div>
             )}
 
-            {/* Markdown Notes View */}
             {editorMode === 'markdown' && (
               <div>
                 {isMarkdownPreview ? (
-                  <div className="p-4 rounded-2xl bg-[#f5f5f7] border border-black/6 min-h-40 text-xs text-[#1d1d1f] prose prose-sm max-w-none">
+                  <div className="p-4 rounded-2xl bg-background-secondary-default border border-separator-border min-h-40 text-xs text-text-primary prose prose-sm dark:prose-invert max-w-none">
                     {notes ? (
                       <ReactMarkdown>{notes}</ReactMarkdown>
                     ) : (
-                      <span className="text-[#8d8d93] italic">No notes written yet</span>
+                      <span className="text-text-tertiary italic">No notes written yet</span>
                     )}
                   </div>
                 ) : (
@@ -769,7 +915,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     onChange={(e) => setNotes(e.target.value)}
                     onBlur={handleNotesBlur}
                     placeholder="Type notes here... Supports # headers, - lists, `code`, **bold**"
-                    className="w-full p-3.5 rounded-2xl bg-[#f5f5f7] border border-black/6 text-[#1d1d1f] font-mono resize-y text-caption-1-medium/relaxed placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500 focus:bg-white"
+                    className="w-full p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default text-text-primary font-mono resize-y text-xs/relaxed placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
                   />
                 )}
               </div>
@@ -778,21 +924,23 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         </div>
 
         {/* ── Bottom Action Toolbar ── */}
-        <div className="p-4 border-t border-black/6 bg-[#f5f5f7]/90 flex items-center justify-between">
-          <div className="text-[11px] text-[#8d8d93]">
+        <div className="p-4 border-t border-separator-border bg-background-secondary-default/70 flex items-center justify-between">
+          <div className="text-[11px] font-mono text-text-tertiary">
             Created {new Date(task.createdAt).toLocaleDateString()}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (onStartFocus) onStartFocus(task);
-            }}
-            className="px-4 py-2 rounded-xl bg-violet-600 text-white font-semibold text-xs flex items-center space-x-2 shadow-md shadow-violet-600/20 transition-all hover:bg-violet-700 active:scale-95"
-          >
-            <Play className="size-3.5" />
-            <span>Start Focus Session</span>
-          </button>
+          {!isTrashed && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onStartFocus) onStartFocus(task);
+              }}
+              className="td-pressable px-4 py-2 rounded-xl bg-accent-600 text-text-white font-semibold text-xs flex items-center gap-2 shadow-xs transition-colors hover:bg-accent-700"
+            >
+              <Play className="size-3.5" />
+              <span>Start Focus Session</span>
+            </button>
+          )}
         </div>
       </aside>
     </>

@@ -1,129 +1,235 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  CalendarDays, 
-  ChevronRight, 
-  CheckCircle2, 
-  Clock, 
+import {
+  CalendarDays,
+  ChevronRight,
+  CheckCircle2,
+  Clock,
   AlertCircle,
   Plus,
-  Layers,
-  Sparkles
+  Inbox,
+  Grid2X2,
+  Mail,
+  Send,
+  ArrowRight,
+  ListChecks
 } from 'lucide-react';
-import { useTasks, usePlannerStats } from '../Planner/hooks/usePlanner';
+import {
+  useTasks,
+  usePlannerStats,
+  useCreateTask,
+  useSendOrbitMailDigest
+} from '../Planner/hooks/usePlanner';
+import { toast } from '@/components/base/toast/toast';
+import { cx } from '@/utils/cx';
 
 interface ExecutivePlannerWidgetProps {
   theme?: 'dark' | 'light';
 }
 
-export const ExecutivePlannerWidget: React.FC<ExecutivePlannerWidgetProps> = ({ theme = 'dark' }) => {
-  const isDark = theme === 'dark';
+export const ExecutivePlannerWidget: React.FC<ExecutivePlannerWidgetProps> = () => {
   const navigate = useNavigate();
   const { data: stats } = usePlannerStats();
   const { data: tasks = [] } = useTasks({ smartView: 'today' });
+  const createTaskMutation = useCreateTask();
+  const sendDigestMutation = useSendOrbitMailDigest();
 
-  const activeCount = stats?.allCount ?? tasks.length;
+  const [quickTitle, setQuickTitle] = useState('');
+
+  const pendingCount = stats?.pendingCount ?? stats?.allCount ?? tasks.length;
   const overdueCount = stats?.overdueCount ?? 0;
-  const completedCount = stats?.completedCount ?? 0;
   const todayCount = stats?.todayCount ?? tasks.length;
+  const next7DaysCount = stats?.next7DaysCount ?? 0;
+  const completedCount = stats?.completedCount ?? 0;
+
+  const handleQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickTitle.trim() || createTaskMutation.isPending) return;
+    try {
+      await createTaskMutation.mutateAsync({
+        title: quickTitle.trim(),
+        priority: 'medium'
+      });
+      toast.success('Added to Planner Inbox', { description: quickTitle.trim() });
+      setQuickTitle('');
+    } catch {
+      toast.error('Could not create task');
+    }
+  };
+
+  const handleSendDigest = () => {
+    sendDigestMutation.mutate(undefined, {
+      onSuccess: (res) =>
+        toast.success('OrbitMail digest dispatched', {
+          description: `Sent via ${res.dispatch.provider}`
+        }),
+      onError: () => toast.error('Failed to send OrbitMail digest')
+    });
+  };
 
   return (
-    <div className={`rounded-2xl p-6 border relative overflow-hidden transition-all ${
-      isDark
-        ? 'apple-glass border-violet-500/25 bg-gradient-to-br from-zinc-900/90 via-zinc-950 to-[#0c0d12] shadow-xl text-zinc-100'
-        : 'bg-white border-violet-500/20 shadow-md shadow-violet-500/5 text-zinc-900'
-    }`}>
+    <div className="rounded-2xl p-5 sm:p-6 border border-border-button-default bg-background-primary-default shadow-card relative overflow-hidden transition-colors space-y-5 font-sans">
+      {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        {/* Title & Info */}
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-400 shrink-0">
-            <CalendarDays className="w-5 h-5 text-violet-400" />
+          <div className="size-10 rounded-xl bg-accent-500/12 border border-accent-500/25 flex items-center justify-center text-accent-500 shrink-0">
+            <CalendarDays className="size-5" />
           </div>
           <div>
-            <div className="flex items-center space-x-2">
-              <span className={`text-sm font-bold ${isDark ? 'text-white' : 'text-zinc-900'}`}>Vertical 1: Planner & Task OS</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30 flex items-center space-x-1">
-                <Sparkles className="w-2.5 h-2.5 text-violet-400" />
-                <span>TickTick Engine</span>
+            <div className="flex items-center flex-wrap gap-2">
+              <span className="text-sm font-bold text-text-primary">
+                Planner &amp; Task OS
+              </span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-accent-500/12 text-accent-500 border border-accent-500/25">
+                TickTick Engine
               </span>
             </div>
-            <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'} mt-0.5`}>
-              Multi-column task continuum: Lists, Kanban boards, Eisenhower Matrix, and time blocking.
+            <p className="text-xs text-text-secondary mt-0.5">
+              Sectioned Kanban, Eisenhower Matrix, OrbitMail alerts &amp; modular focus tools.
             </p>
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={() => navigate('/planner')}
-            className={`min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl text-xs font-medium flex items-center space-x-1.5 transition-all cursor-pointer ${
-              isDark
-                ? 'bg-zinc-800/80 hover:bg-zinc-800 text-zinc-300 border border-zinc-700/60'
-                : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border border-zinc-200 shadow-sm'
-            }`}
+            type="button"
+            disabled={sendDigestMutation.isPending}
+            onClick={handleSendDigest}
+            className="td-pressable min-h-10 px-3 py-2 rounded-xl border border-border-button-default bg-background-secondary-default text-xs font-medium text-text-primary flex items-center gap-1.5 hover:border-border-button-hover disabled:opacity-50"
           >
-            <Plus className="w-3.5 h-3.5 text-violet-400" />
-            <span>+ Add Task</span>
+            <Mail className="size-3.5 text-accent-500" />
+            <span>{sendDigestMutation.isPending ? 'Sending...' : 'OrbitMail Digest'}</span>
+            <Send className="size-3 text-text-tertiary" />
           </button>
 
           <button
+            type="button"
             onClick={() => navigate('/planner')}
-            className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white text-xs font-medium flex items-center space-x-1.5 transition-all shadow-md cursor-pointer"
+            className="td-pressable min-h-10 px-4 py-2 rounded-xl bg-accent-600 hover:bg-accent-700 text-text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs"
           >
             <span>Open Planner OS</span>
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="size-4" />
           </button>
         </div>
       </div>
 
-      {/* Metrics Row */}
-      <div className={`grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-5 border-t ${isDark ? 'border-zinc-800/80' : 'border-zinc-200'}`}>
-        <div>
-          <div className={`text-[11px] font-mono uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'} flex items-center space-x-1`}>
-            <Clock className="w-3 h-3 text-cyan-400" />
-            <span>Today's Queue</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold font-mono text-cyan-400 mt-1">
-            {todayCount} Tasks
-          </div>
-          <div className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'} mt-0.5`}>Scheduled for today</div>
-        </div>
+      {/* Ultra-Minimal 1-line Inline Task Capture */}
+      <form
+        onSubmit={handleQuickAdd}
+        className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border-button-default bg-background-secondary-default/70 focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-500/15 transition-all"
+      >
+        <Plus className="size-4 text-accent-500 shrink-0" />
+        <input
+          type="text"
+          value={quickTitle}
+          onChange={(e) => setQuickTitle(e.target.value)}
+          placeholder="Add quick task to Inbox... (Press Enter)"
+          className="flex-1 min-w-0 bg-transparent text-xs font-medium text-text-primary placeholder:text-text-placeholder focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={!quickTitle.trim() || createTaskMutation.isPending}
+          className="td-pressable size-7 rounded-lg bg-accent-600 text-text-white flex items-center justify-center disabled:opacity-30 hover:bg-accent-700"
+          title="Add to Inbox"
+        >
+          <ArrowRight className="size-3.5" />
+        </button>
+      </form>
 
-        <div>
-          <div className={`text-[11px] font-mono uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'} flex items-center space-x-1`}>
-            <AlertCircle className="w-3 h-3 text-rose-400" />
-            <span>Overdue Alerts</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold font-mono text-rose-400 mt-1">
-            {overdueCount} Tasks
-          </div>
-          <div className="text-[10px] text-rose-400/80 mt-0.5">Needs immediate attention</div>
-        </div>
+      {/* Live Metrics Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4 border-t border-separator-border">
+        {[
+          {
+            label: 'Pending',
+            value: pendingCount,
+            icon: ListChecks,
+            tone: 'text-text-primary',
+            iconTone: 'text-accent-500'
+          },
+          {
+            label: 'Overdue',
+            value: overdueCount,
+            icon: AlertCircle,
+            tone: overdueCount > 0 ? 'text-status-rose-text' : 'text-text-primary',
+            iconTone: 'text-rose-500'
+          },
+          {
+            label: "Today's Queue",
+            value: todayCount,
+            icon: Clock,
+            tone: 'text-accent-500',
+            iconTone: 'text-accent-500'
+          },
+          {
+            label: 'Next 7 Days',
+            value: next7DaysCount,
+            icon: CalendarDays,
+            tone: 'text-text-primary',
+            iconTone: 'text-cyan-500'
+          },
+          {
+            label: 'Completed',
+            value: completedCount,
+            icon: CheckCircle2,
+            tone: 'text-emerald-500',
+            iconTone: 'text-emerald-500'
+          }
+        ].map((metric) => {
+          const Icon = metric.icon;
+          return (
+            <div
+              key={metric.label}
+              className="rounded-xl border border-separator-border bg-background-secondary-default/55 p-3"
+            >
+              <div className="text-[11px] font-mono uppercase tracking-wider text-text-secondary flex items-center gap-1.5">
+                <Icon className={cx('size-3', metric.iconTone)} />
+                <span className="truncate">{metric.label}</span>
+              </div>
+              <div className={cx('text-xl font-bold font-mono tabular-nums mt-1', metric.tone)}>
+                {metric.value}
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
-        <div>
-          <div className={`text-[11px] font-mono uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'} flex items-center space-x-1`}>
-            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-            <span>Completed</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold font-mono text-emerald-400 mt-1">
-            {completedCount}
-          </div>
-          <div className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'} mt-0.5`}>Resolved in database</div>
-        </div>
+      {/* Quick Navigation Pills */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() => navigate('/planner')}
+          className="td-pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-button-default bg-background-secondary-default text-xs font-medium text-text-primary hover:border-accent-500/40"
+        >
+          <Inbox className="size-3.5 text-accent-500" />
+          <span>Inbox</span>
+          <span className="font-mono tabular-nums text-[11px] text-text-tertiary">
+            {stats?.inboxCount ?? 0}
+          </span>
+        </button>
 
-        <div>
-          <div className={`text-[11px] font-mono uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'} flex items-center space-x-1`}>
-            <Layers className="w-3 h-3 text-violet-400" />
-            <span>View Modes</span>
-          </div>
-          <div className="text-sm font-semibold mt-1.5 flex items-center space-x-1.5">
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700 border border-zinc-200'}`}>List</span>
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700 border border-zinc-200'}`}>Board</span>
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700 border border-zinc-200'}`}>Matrix</span>
-          </div>
-          <div className="text-[10px] text-violet-400 mt-1">NLP Smart Input Enabled</div>
-        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/planner')}
+          className="td-pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-button-default bg-background-secondary-default text-xs font-medium text-text-primary hover:border-accent-500/40"
+        >
+          <CalendarDays className="size-3.5 text-accent-500" />
+          <span>Today</span>
+          <span className="font-mono tabular-nums text-[11px] text-text-tertiary">
+            {todayCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/planner')}
+          className="td-pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-button-default bg-background-secondary-default text-xs font-medium text-text-primary hover:border-accent-500/40"
+        >
+          <Grid2X2 className="size-3.5 text-emerald-500" />
+          <span>Eisenhower Matrix</span>
+          <span className="font-mono tabular-nums text-[11px] text-text-tertiary">
+            {(stats?.eisenhower?.q1 ?? 0) + (stats?.eisenhower?.q2 ?? 0)}
+          </span>
+        </button>
       </div>
     </div>
   );

@@ -1,18 +1,17 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, asc, sql, ne, inArray } from 'drizzle-orm';
+import { eq, and, asc, sql } from 'drizzle-orm';
 import { getDb } from '../_core/db';
 import {
   taskListsTable,
   taskFoldersTable,
   taskColumnsTable,
   tasksTable,
-  type TaskList,
-  type TaskFolder,
   type TaskColumn
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { resolveTodayIso, addDaysToIso } from './Tasks';
 import type { Env, AppVariables } from '../types';
 
 export const listsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -61,31 +60,15 @@ const updateColumnSchema = z.object({
   orderIndex: z.number().int().optional()
 });
 
-function getTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function getTomorrowIso(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
-
-function getNext7DaysIso(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 7);
-  return d.toISOString().slice(0, 10);
-}
-
 // ── GET / (List User Lists + Folders + Counts) ──────
 listsRoute.get('/', async (c) => {
   try {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
 
-    const todayStr = getTodayIso();
-    const tomorrowStr = getTomorrowIso();
-    const next7DaysStr = getNext7DaysIso();
+    const todayStr = resolveTodayIso(c.req.query('today'));
+    const tomorrowStr = addDaysToIso(todayStr, 1);
+    const next7DaysStr = addDaysToIso(todayStr, 7);
 
     // Run folders, lists, columns, per-list counts, and smart view counts in a single parallel roundtrip
     const [folders, rawLists, columnRows, taskCounts, smartCountRow] = await Promise.all([
@@ -108,20 +91,30 @@ listsRoute.get('/', async (c) => {
       db
         .select({
           listId: tasksTable.listId,
-          activeCount: sql<number>`SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END)`,
-          totalCount: sql<number>`count(*)`
+          activeCount: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          totalCount: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} != 'trashed' THEN 1 ELSE 0 END), 0)`
         })
         .from(tasksTable)
         .where(eq(tasksTable.userId, userId))
         .groupBy(tasksTable.listId),
       db
         .select({
-          today: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) <= ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
-          tomorrow: sql<number>`COALESCE(SUM(CASE WHEN substr(${tasksTable.dueDate}, 1, 10) = ${tomorrowStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
-          next7Days: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) >= ${todayStr} AND substr(${tasksTable.dueDate}, 1, 10) <= ${next7DaysStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
-          all: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived') THEN 1 ELSE 0 END), 0)`,
+          today: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) <= ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          todayOnly: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) = ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          overdue: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) < ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          tomorrow: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) = ${tomorrowStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          next7Days: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) >= ${todayStr} AND substr(${tasksTable.dueDate}, 1, 10) <= ${next7DaysStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          all: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          inProgress: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'in_progress' THEN 1 ELSE 0 END), 0)`,
           completed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' THEN 1 ELSE 0 END), 0)`,
-          wontDo: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'wont_do' THEN 1 ELSE 0 END), 0)`
+          completedToday: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' AND ${tasksTable.completedAt} IS NOT NULL AND substr(${tasksTable.completedAt}, 1, 10) = ${todayStr} THEN 1 ELSE 0 END), 0)`,
+          wontDo: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'wont_do' THEN 1 ELSE 0 END), 0)`,
+          trashed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'trashed' THEN 1 ELSE 0 END), 0)`,
+          orbitmail: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.contextType} = 'orbitmail' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          q1: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'urgent' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          q2: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'high' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          q3: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'medium' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+          q4: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} IN ('low', 'none') AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`
         })
         .from(tasksTable)
         .where(eq(tasksTable.userId, userId))
@@ -166,19 +159,32 @@ listsRoute.get('/', async (c) => {
     }
 
     const countsMap = new Map<string, { activeCount: number; totalCount: number }>();
+    let inboxActiveTotal = 0;
+    let inboxAllTotal = 0;
+
     for (const row of taskCounts) {
+      const active = Number(row.activeCount || 0);
+      const total = Number(row.totalCount || 0);
+      if (row.listId === null || row.listId === 'inbox' || (inboxList && row.listId === inboxList.id)) {
+        inboxActiveTotal += active;
+        inboxAllTotal += total;
+      }
       if (row.listId) {
         countsMap.set(row.listId, {
-          activeCount: Number(row.activeCount || 0),
-          totalCount: Number(row.totalCount || 0)
+          activeCount: active,
+          totalCount: total
         });
       }
     }
 
     const enrichedLists = lists.map((l) => {
-      const counts = countsMap.get(l.id) || { activeCount: 0, totalCount: 0 };
+      const isInboxFlag = l.isInbox === 1;
+      const counts = isInboxFlag
+        ? { activeCount: inboxActiveTotal, totalCount: inboxAllTotal }
+        : countsMap.get(l.id) || { activeCount: 0, totalCount: 0 };
       return {
         ...l,
+        isInbox: isInboxFlag,
         columns: columnsMap.get(l.id) || [],
         activeCount: counts.activeCount,
         totalCount: counts.totalCount
@@ -186,13 +192,25 @@ listsRoute.get('/', async (c) => {
     });
 
     const smartCounts = {
+      inbox: inboxActiveTotal,
       today: Number(smartCountRow?.today || 0),
+      todayOnly: Number(smartCountRow?.todayOnly || 0),
+      overdue: Number(smartCountRow?.overdue || 0),
       tomorrow: Number(smartCountRow?.tomorrow || 0),
       next7Days: Number(smartCountRow?.next7Days || 0),
       all: Number(smartCountRow?.all || 0),
-      inbox: inboxList ? (countsMap.get(inboxList.id)?.activeCount || 0) : 0,
+      inProgress: Number(smartCountRow?.inProgress || 0),
       completed: Number(smartCountRow?.completed || 0),
-      wontDo: Number(smartCountRow?.wontDo || 0)
+      completedToday: Number(smartCountRow?.completedToday || 0),
+      wontDo: Number(smartCountRow?.wontDo || 0),
+      trashed: Number(smartCountRow?.trashed || 0),
+      orbitmail: Number(smartCountRow?.orbitmail || 0),
+      eisenhower: {
+        q1: Number(smartCountRow?.q1 || 0),
+        q2: Number(smartCountRow?.q2 || 0),
+        q3: Number(smartCountRow?.q3 || 0),
+        q4: Number(smartCountRow?.q4 || 0)
+      }
     };
 
     return jsonOk(c, {
@@ -203,7 +221,7 @@ listsRoute.get('/', async (c) => {
     });
   } catch (error: any) {
     console.error('Fetch lists error:', error);
-    return jsonError(c, error?.message || 'Failed to fetch task lists', 'FETCH_LISTS_ERROR', 500);
+    return jsonError(c, 'Failed to fetch task lists', 'FETCH_LISTS_ERROR', 500);
   }
 });
 
@@ -219,7 +237,17 @@ listsRoute.post('/', async (c) => {
 
     const db = getDb(c.env);
 
-    // Compute orderIndex if not supplied
+    if (parsed.data.folderId) {
+      const ownedFolder = await db
+        .select({ id: taskFoldersTable.id })
+        .from(taskFoldersTable)
+        .where(and(eq(taskFoldersTable.id, parsed.data.folderId), eq(taskFoldersTable.userId, userId)))
+        .get();
+      if (!ownedFolder) {
+        return jsonError(c, 'Target folder not found', 'NOT_FOUND', 404);
+      }
+    }
+
     let orderIndex = parsed.data.orderIndex;
     if (orderIndex === undefined) {
       const maxOrderRow = await db
@@ -246,7 +274,6 @@ listsRoute.post('/', async (c) => {
 
     await db.insert(taskListsTable).values(newList);
 
-    // If kanban viewMode, create default columns: To Do, In Progress, Done
     if (parsed.data.viewMode === 'kanban') {
       await db.insert(taskColumnsTable).values([
         { id: crypto.randomUUID(), listId, name: 'To Do', orderIndex: 0 },
@@ -267,6 +294,7 @@ listsRoute.post('/', async (c) => {
       {
         list: {
           ...created,
+          isInbox: created?.isInbox === 1,
           columns,
           activeCount: 0,
           totalCount: 0
@@ -276,7 +304,7 @@ listsRoute.post('/', async (c) => {
     );
   } catch (error: any) {
     console.error('Create list error:', error);
-    return jsonError(c, error?.message || 'Failed to create list', 'CREATE_LIST_ERROR', 500);
+    return jsonError(c, 'Failed to create list', 'CREATE_LIST_ERROR', 500);
   }
 });
 
@@ -292,6 +320,17 @@ listsRoute.put('/:id', async (c) => {
     }
 
     const db = getDb(c.env);
+
+    if (parsed.data.folderId) {
+      const ownedFolder = await db
+        .select({ id: taskFoldersTable.id })
+        .from(taskFoldersTable)
+        .where(and(eq(taskFoldersTable.id, parsed.data.folderId), eq(taskFoldersTable.userId, userId)))
+        .get();
+      if (!ownedFolder) {
+        return jsonError(c, 'Target folder not found', 'NOT_FOUND', 404);
+      }
+    }
 
     const existing = await db
       .select()
@@ -312,7 +351,10 @@ listsRoute.put('/:id', async (c) => {
     if (parsed.data.orderIndex !== undefined) updates.orderIndex = parsed.data.orderIndex;
     if (parsed.data.isArchived !== undefined) updates.isArchived = parsed.data.isArchived;
 
-    await db.update(taskListsTable).set(updates).where(eq(taskListsTable.id, id));
+    await db
+      .update(taskListsTable)
+      .set(updates)
+      .where(and(eq(taskListsTable.id, id), eq(taskListsTable.userId, userId)));
 
     const updated = await db.select().from(taskListsTable).where(eq(taskListsTable.id, id)).get();
     const columns = await db
@@ -321,10 +363,16 @@ listsRoute.put('/:id', async (c) => {
       .where(eq(taskColumnsTable.listId, id))
       .orderBy(asc(taskColumnsTable.orderIndex));
 
-    return jsonOk(c, { list: { ...updated, columns } });
+    return jsonOk(c, {
+      list: {
+        ...updated,
+        isInbox: updated?.isInbox === 1,
+        columns
+      }
+    });
   } catch (error: any) {
     console.error('Update list error:', error);
-    return jsonError(c, error?.message || 'Failed to update list', 'UPDATE_LIST_ERROR', 500);
+    return jsonError(c, 'Failed to update list', 'UPDATE_LIST_ERROR', 500);
   }
 });
 
@@ -349,7 +397,6 @@ listsRoute.delete('/:id', async (c) => {
       return jsonError(c, 'The default Inbox list cannot be deleted', 'FORBIDDEN', 400);
     }
 
-    // 1. Move tasks in this list to the Inbox list or unassign
     const inbox = await db
       .select()
       .from(taskListsTable)
@@ -361,22 +408,20 @@ listsRoute.delete('/:id', async (c) => {
       .set({ listId: inbox ? inbox.id : null, columnId: null })
       .where(and(eq(tasksTable.userId, userId), eq(tasksTable.listId, id)));
 
-    // 2. Delete columns
     await db.delete(taskColumnsTable).where(eq(taskColumnsTable.listId, id));
-
-    // 3. Delete list
-    await db.delete(taskListsTable).where(eq(taskListsTable.id, id));
+    await db
+      .delete(taskListsTable)
+      .where(and(eq(taskListsTable.id, id), eq(taskListsTable.userId, userId)));
 
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {
     console.error('Delete list error:', error);
-    return jsonError(c, error?.message || 'Failed to delete list', 'DELETE_LIST_ERROR', 500);
+    return jsonError(c, 'Failed to delete list', 'DELETE_LIST_ERROR', 500);
   }
 });
 
 // ── FOLDER CRUD ─────────────────────────────────────
 
-// POST /folders (Create Folder)
 listsRoute.post('/folders', async (c) => {
   try {
     const userId = c.get('userId')!;
@@ -412,11 +457,10 @@ listsRoute.post('/folders', async (c) => {
     return jsonOk(c, { folder: created }, 201);
   } catch (error: any) {
     console.error('Create folder error:', error);
-    return jsonError(c, error?.message || 'Failed to create folder', 'CREATE_FOLDER_ERROR', 500);
+    return jsonError(c, 'Failed to create folder', 'CREATE_FOLDER_ERROR', 500);
   }
 });
 
-// PUT /folders/:id (Update Folder)
 listsRoute.put('/folders/:id', async (c) => {
   try {
     const userId = c.get('userId')!;
@@ -449,11 +493,10 @@ listsRoute.put('/folders/:id', async (c) => {
     return jsonOk(c, { folder: updated });
   } catch (error: any) {
     console.error('Update folder error:', error);
-    return jsonError(c, error?.message || 'Failed to update folder', 'UPDATE_FOLDER_ERROR', 500);
+    return jsonError(c, 'Failed to update folder', 'UPDATE_FOLDER_ERROR', 500);
   }
 });
 
-// DELETE /folders/:id (Delete Folder)
 listsRoute.delete('/folders/:id', async (c) => {
   try {
     const userId = c.get('userId')!;
@@ -470,25 +513,22 @@ listsRoute.delete('/folders/:id', async (c) => {
       return jsonError(c, 'Folder not found', 'NOT_FOUND', 404);
     }
 
-    // Unassign lists in this folder
     await db
       .update(taskListsTable)
       .set({ folderId: null })
       .where(and(eq(taskListsTable.userId, userId), eq(taskListsTable.folderId, id)));
 
-    // Delete folder
     await db.delete(taskFoldersTable).where(eq(taskFoldersTable.id, id));
 
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {
     console.error('Delete folder error:', error);
-    return jsonError(c, error?.message || 'Failed to delete folder', 'DELETE_FOLDER_ERROR', 500);
+    return jsonError(c, 'Failed to delete folder', 'DELETE_FOLDER_ERROR', 500);
   }
 });
 
 // ── COLUMN CRUD ─────────────────────────────────────
 
-// POST /:listId/columns (Create Column in List)
 listsRoute.post('/:listId/columns', async (c) => {
   try {
     const userId = c.get('userId')!;
@@ -534,11 +574,10 @@ listsRoute.post('/:listId/columns', async (c) => {
     return jsonOk(c, { column: created }, 201);
   } catch (error: any) {
     console.error('Create column error:', error);
-    return jsonError(c, error?.message || 'Failed to create column', 'CREATE_COLUMN_ERROR', 500);
+    return jsonError(c, 'Failed to create column', 'CREATE_COLUMN_ERROR', 500);
   }
 });
 
-// PUT /columns/:id (Update Column)
 listsRoute.put('/columns/:id', async (c) => {
   try {
     const userId = c.get('userId')!;
@@ -551,7 +590,6 @@ listsRoute.put('/columns/:id', async (c) => {
 
     const db = getDb(c.env);
 
-    // Verify ownership via taskListsTable
     const column = await db
       .select({
         column: taskColumnsTable,
@@ -576,11 +614,10 @@ listsRoute.put('/columns/:id', async (c) => {
     return jsonOk(c, { column: updated });
   } catch (error: any) {
     console.error('Update column error:', error);
-    return jsonError(c, error?.message || 'Failed to update column', 'UPDATE_COLUMN_ERROR', 500);
+    return jsonError(c, 'Failed to update column', 'UPDATE_COLUMN_ERROR', 500);
   }
 });
 
-// DELETE /columns/:id (Delete Column)
 listsRoute.delete('/columns/:id', async (c) => {
   try {
     const userId = c.get('userId')!;
@@ -601,18 +638,15 @@ listsRoute.delete('/columns/:id', async (c) => {
       return jsonError(c, 'Column not found', 'NOT_FOUND', 404);
     }
 
-    // Unassign tasks in this column
     await db
       .update(tasksTable)
       .set({ columnId: null })
-      .where(eq(tasksTable.columnId, id));
-
-    // Delete column
+      .where(and(eq(tasksTable.userId, userId), eq(tasksTable.columnId, id)));
     await db.delete(taskColumnsTable).where(eq(taskColumnsTable.id, id));
 
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {
     console.error('Delete column error:', error);
-    return jsonError(c, error?.message || 'Failed to delete column', 'DELETE_COLUMN_ERROR', 500);
+    return jsonError(c, 'Failed to delete column', 'DELETE_COLUMN_ERROR', 500);
   }
 });

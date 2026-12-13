@@ -4,7 +4,7 @@ import {
   RiCalendarCheckFill,
   RiCheckboxCircleFill,
   RiFlashlightFill,
-  RiPushpinFill,
+  RiMailSendLine,
 } from "@remixicon/react";
 import { ProgressBar, ProgressCircle } from "@/components/base/progress/progress";
 import { Chip } from "@/components/base/badges/chip";
@@ -12,7 +12,7 @@ import { SpotlightCard } from "@/components/libraries/aceternity/SpotlightCard";
 import { FlipCounter } from "@/components/libraries/obsidian/MagneticButton";
 import { cx } from "@/utils/cx";
 import type { Task } from "../types";
-import { getIsoDate } from "../hooks/usePlanner";
+import { getIsoDate, usePlannerStats } from "../hooks/usePlanner";
 
 export type QuickFocusFilter = "all" | "overdue" | "high_priority" | "pinned";
 
@@ -25,7 +25,7 @@ interface PlannerInsightsBarProps {
 
 /**
  * Interactive Planner KPI & Momentum Strip powered by BoardUI Progress/Chip,
- * Aceternity SpotlightCard, and Obsidian FlipCounter.
+ * Aceternity SpotlightCard, Obsidian FlipCounter, and live usePlannerStats().
  */
 export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
   tasks,
@@ -33,41 +33,49 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
   onChangeQuickFilter,
   onJumpToMatrix,
 }) => {
+  const { data: stats } = usePlannerStats();
   const todayStr = getIsoDate(0);
 
-  const nonAbandoned = tasks.filter((t) => !t.wontDo && t.status !== "wont_do");
+  const nonAbandoned = tasks.filter(
+    (t) => !t.wontDo && t.status !== "wont_do" && t.status !== "trashed",
+  );
   const totalCount = nonAbandoned.length;
   const completedCount = nonAbandoned.filter((t) => t.completed).length;
   const activeTasks = nonAbandoned.filter((t) => !t.completed);
-  const overdueCount = activeTasks.filter((t) => t.dueDate && t.dueDate < todayStr).length;
+  const viewOverdueCount = activeTasks.filter((t) => t.dueDate && t.dueDate < todayStr).length;
   const highPriorityCount = activeTasks.filter(
     (t) => t.priority === "urgent" || t.priority === "high",
   ).length;
-  const pinnedCount = activeTasks.filter((t) => t.isPinned).length;
   const completionPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  const pendingTotal = stats?.pendingCount ?? activeTasks.length;
+  const overdueTotal = stats?.overdueCount ?? viewOverdueCount;
+  const todayTotal = stats?.todayCount ?? activeTasks.filter((t) => t.dueDate && t.dueDate <= todayStr).length;
+  const next7DaysTotal = stats?.next7DaysCount ?? 0;
+  const orbitmailQueue = stats?.orbitmailCount ?? activeTasks.filter((t) => t.orbitmailNotify).length;
 
   const cards = [
     {
       id: "all" as const,
-      label: "Active Queue",
-      value: activeTasks.length,
-      badge: `${totalCount} total`,
+      label: "Pending Queue",
+      value: pendingTotal,
+      badge: `${todayTotal} today`,
       badgeColor: "purple" as const,
       icon: RiCalendarCheckFill,
       tone: "from-violet-500 to-indigo-600",
-      spotlight: "rgba(139, 92, 246, 0.16)",
-      caption: "Show all in current view",
+      spotlight: "rgba(139, 92, 246, 0.14)",
+      caption: `${next7DaysTotal} scheduled next 7 days`,
     },
     {
       id: "overdue" as const,
       label: "Overdue Radar",
-      value: overdueCount,
-      badge: overdueCount > 0 ? "Needs attention" : "On track",
-      badgeColor: overdueCount > 0 ? ("rose" as const) : ("lime" as const),
+      value: overdueTotal,
+      badge: overdueTotal > 0 ? "Needs attention" : "On track",
+      badgeColor: overdueTotal > 0 ? ("rose" as const) : ("lime" as const),
       icon: RiAlertFill,
-      tone: overdueCount > 0 ? "from-rose-500 to-red-600" : "from-emerald-500 to-teal-600",
-      spotlight: overdueCount > 0 ? "rgba(244, 63, 94, 0.16)" : "rgba(16, 185, 129, 0.14)",
-      caption: overdueCount > 0 ? "Click to isolate overdue" : "Zero overdue backlog",
+      tone: overdueTotal > 0 ? "from-rose-500 to-red-600" : "from-emerald-500 to-teal-600",
+      spotlight: overdueTotal > 0 ? "rgba(244, 63, 94, 0.14)" : "rgba(16, 185, 129, 0.12)",
+      caption: overdueTotal > 0 ? "Click to isolate overdue" : "Zero overdue backlog",
     },
     {
       id: "high_priority" as const,
@@ -77,25 +85,25 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
       badgeColor: highPriorityCount > 0 ? ("orange" as const) : ("neutral" as const),
       icon: RiFlashlightFill,
       tone: "from-amber-400 to-orange-500",
-      spotlight: "rgba(245, 158, 11, 0.15)",
-      caption: "Filter critical tasks",
+      spotlight: "rgba(245, 158, 11, 0.14)",
+      caption: "Filter critical tasks in view",
     },
     {
       id: "pinned" as const,
-      label: "Pinned Focus",
-      value: pinnedCount,
+      label: "OrbitMail Queue",
+      value: orbitmailQueue,
       badge: `${completionPct}% done`,
       badgeColor: "cyan" as const,
-      icon: RiPushpinFill,
+      icon: RiMailSendLine,
       tone: "from-sky-400 to-blue-600",
-      spotlight: "rgba(56, 189, 248, 0.15)",
-      caption: "Top pinned priorities",
+      spotlight: "rgba(56, 189, 248, 0.14)",
+      caption: "Alert-enabled tasks",
     },
   ];
 
   return (
     <div className="space-y-3">
-      {/* Interactive KPI Bento Row (Mobile 2-col -> Tablet 2/4-col -> Laptop 4-col) */}
+      {/* 4 Compact KPI Cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-4">
         {cards.map((card) => {
           const Icon = card.icon;
@@ -111,7 +119,7 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
               }
               className={cx(
                 "td-card-interactive cursor-pointer rounded-2xl border p-3.5 transition-all select-none",
-                "bg-background-primary-default/85 backdrop-blur-xl",
+                "bg-background-primary-default",
                 isSelected
                   ? "border-accent-500 ring-1 ring-accent-500/30 shadow-sm"
                   : "border-border-button-default shadow-card hover:border-border-button-hover",
@@ -127,14 +135,14 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
                   <Icon className="size-4" aria-hidden />
                 </span>
                 <Chip variant="caption" color={card.badgeColor}>
-                  {card.badge}
+                  <span className="tabular-nums">{card.badge}</span>
                 </Chip>
               </div>
 
               <div className="mt-2.5 flex items-baseline justify-between gap-2">
                 <div>
                   <p className="text-caption-1-medium text-text-secondary">{card.label}</p>
-                  <div className="text-title-1-semibold text-text-primary mt-0.5">
+                  <div className="text-title-1-semibold text-text-primary mt-0.5 tabular-nums">
                     <FlipCounter value={card.value} />
                   </div>
                 </div>
@@ -146,8 +154,8 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
         })}
       </div>
 
-      {/* Momentum Progress Strip */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-border-button-default bg-background-primary-default/80 px-3.5 py-2.5 backdrop-blur-xl shadow-card sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4">
+      {/* Momentum Strip */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 shadow-card sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4">
         <div className="flex items-center gap-3 min-w-0 flex-1 sm:min-w-55">
           <ProgressCircle
             value={completionPct}
@@ -169,15 +177,19 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-caption-1-medium text-text-secondary">
+        <div className="flex flex-wrap items-center gap-2 text-caption-1-medium text-text-secondary">
           <span className="tabular-nums">
-            {completedCount}/{totalCount} tasks completed
+            {completedCount}/{totalCount} in view
+          </span>
+          <span className="text-separator-border">|</span>
+          <span className="tabular-nums text-text-tertiary">
+            Today {todayTotal} · 7D {next7DaysTotal}
           </span>
           <span className="text-separator-border">|</span>
           <button
             type="button"
             onClick={onJumpToMatrix}
-            className="cursor-pointer font-semibold text-accent-600 transition-colors hover:text-accent-500 dark:text-accent-400"
+            className="cursor-pointer font-semibold text-accent-500 transition-colors hover:underline"
           >
             Prioritize in Matrix →
           </button>

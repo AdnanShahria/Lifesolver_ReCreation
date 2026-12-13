@@ -2,13 +2,22 @@ export type PriorityLevel = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 
 export type ViewMode = 'list' | 'kanban' | 'matrix';
 
-export type SmartView = 'inbox' | 'today' | 'tomorrow' | '7days' | 'matrix' | 'wont_do' | 'completed' | 'all';
+export type SmartView =
+  | 'inbox'
+  | 'today'
+  | 'tomorrow'
+  | '7days'
+  | 'matrix'
+  | 'wont_do'
+  | 'completed'
+  | 'trash'
+  | 'all';
 
-export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'wont_do' | 'archived';
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'wont_do' | 'archived' | 'trashed';
 
 export type TaskKind = 'TEXT' | 'CHECKLIST' | 'NOTE';
 
-export type RecurrencePattern = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
+export type RecurrencePattern = 'none' | 'daily' | 'weekdays' | 'weekly' | 'biweekly' | 'monthly' | 'yearly' | 'custom';
 
 export interface Subtask {
   id: string;
@@ -20,6 +29,13 @@ export interface Subtask {
   snoozeReminderTime?: string;
   timeZone?: string;
   createdAt: string;
+}
+
+export interface TaskSection {
+  id: string;
+  listId: string;
+  name: string;
+  orderIndex: number;
 }
 
 export interface Task {
@@ -36,6 +52,7 @@ export interface Task {
   isAllDay?: boolean;
   timeZone?: string;
   annoyingAlert?: boolean;
+  orbitmailNotify?: boolean;
   listId?: string;
   tags: string[];
   isPinned?: boolean;
@@ -62,6 +79,10 @@ export interface TaskList {
   color: string;
   icon?: string;
   folderId?: string;
+  isInbox?: boolean;
+  columns?: TaskSection[];
+  activeCount?: number;
+  totalCount?: number;
   taskCount?: number;
 }
 
@@ -83,9 +104,21 @@ export interface PlannerStats {
   tomorrowCount: number;
   next7DaysCount: number;
   allCount: number;
+  pendingCount: number;
+  inProgressCount: number;
   overdueCount: number;
   completedCount: number;
+  completedTodayCount: number;
   wontDoCount?: number;
+  trashedCount: number;
+  orbitmailCount: number;
+  eisenhower: {
+    q1: number;
+    q2: number;
+    q3: number;
+    q4: number;
+  };
+  inboxId?: string | null;
 }
 
 export interface CreateTaskInput {
@@ -97,6 +130,7 @@ export interface CreateTaskInput {
   isAllDay?: boolean;
   timeZone?: string;
   annoyingAlert?: boolean;
+  orbitmailNotify?: boolean;
   listId?: string;
   columnId?: string;
   parentTaskId?: string;
@@ -111,23 +145,37 @@ export interface CreateTaskInput {
   repeatFrom?: 'due_date' | 'completion_date';
   reminderTime?: string;
   isPinned?: boolean;
-  subtasks?: Array<{
-    title: string;
-    completed?: boolean;
-    dueDate?: string;
-    reminderTime?: string;
-    snoozeReminderTime?: string;
-    timeZone?: string;
-  } | string>;
+  subtasks?: Array<
+    | {
+        title: string;
+        completed?: boolean;
+        dueDate?: string;
+        reminderTime?: string;
+        snoozeReminderTime?: string;
+        timeZone?: string;
+      }
+    | string
+  >;
 }
 
 export interface BatchTaskActionInput {
   taskIds: string[];
-  action: 'complete' | 'uncomplete' | 'delete' | 'reschedule' | 'set_priority' | 'move_list';
+  action:
+    | 'complete'
+    | 'uncomplete'
+    | 'delete'
+    | 'trash'
+    | 'restore'
+    | 'permanent_delete'
+    | 'reschedule'
+    | 'set_priority'
+    | 'move_list'
+    | 'move_column';
   data?: {
-    dueDate?: string;
-    listId?: string;
-    priority?: PriorityLevel;
+    dueDate?: string | null;
+    listId?: string | null;
+    columnId?: string | null;
+    priority?: PriorityLevel | (string & {});
   };
 }
 

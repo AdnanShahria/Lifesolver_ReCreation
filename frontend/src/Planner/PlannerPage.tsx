@@ -22,7 +22,10 @@ import {
   Ban,
   CheckCircle2,
   CheckSquare,
-  Command
+  Command,
+  Trash2,
+  LayoutGrid,
+  Mail
 } from 'lucide-react';
 import { Sidebar } from '../_core/Sidebar';
 import { PlannerSidebar } from './components/PlannerSidebar';
@@ -34,6 +37,12 @@ import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { CreateTaskModal } from './components/CreateTaskModal';
 import { PlannerInsightsBar, type QuickFocusFilter } from './components/PlannerInsightsBar';
 import { PlannerCommandPalette } from './components/PlannerCommandPalette';
+import { PlannerWidgetsTray } from './widgets/PlannerWidgetsTray';
+import {
+  loadEnabledWidgetIds,
+  saveEnabledWidgetIds,
+  type PlannerWidgetId
+} from './widgets/widgetRegistry';
 
 import {
   SegmentedControl,
@@ -46,7 +55,13 @@ import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter, MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
 
 import type { SmartView, ViewMode, Task, PriorityLevel, TaskStatus } from './types';
-import { useTasks, useTaskLists, useBatchTasks, getIsoDate } from './hooks/usePlanner';
+import {
+  useTasks,
+  useTaskLists,
+  usePlannerStats,
+  useBatchTasks,
+  getIsoDate
+} from './hooks/usePlanner';
 import { cx } from '@/utils/cx';
 
 const FOCUS_DURATION_SECONDS = 25 * 60;
@@ -61,6 +76,13 @@ export const PlannerPage: React.FC = () => {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [quickFilter, setQuickFilter] = useState<QuickFocusFilter>('all');
+  const [orbitmailFilter, setOrbitmailFilter] = useState(false);
+
+  // Modular Widgets Tray state
+  const [isWidgetsOpen, setIsWidgetsOpen] = useState(false);
+  const [enabledWidgetIds, setEnabledWidgetIds] = useState<PlannerWidgetId[]>(() =>
+    loadEnabledWidgetIds()
+  );
 
   // Search & Command Palette
   const [searchQuery, setSearchQuery] = useState('');
@@ -85,13 +107,15 @@ export const PlannerPage: React.FC = () => {
   // Mobile sidebar toggle
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  // Dedicated Add Card / Task Modal
+  // Dedicated Create Task Modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [createModalDefaultPriority, setCreateModalDefaultPriority] = useState<PriorityLevel>('medium');
+  const [createModalDefaultPriority, setCreateModalDefaultPriority] =
+    useState<PriorityLevel>('medium');
   const [createModalDefaultStatus, setCreateModalDefaultStatus] = useState<TaskStatus>('todo');
 
-  // Focus modal state
+  // Focus session state (synced with Focus modal & Running Focus widget)
   const [focusActiveTask, setFocusActiveTask] = useState<Task | null>(null);
+  const [isFocusModalOpen, setIsFocusModalOpen] = useState(false);
   const [focusSecondsRemaining, setFocusSecondsRemaining] = useState(FOCUS_DURATION_SECONDS);
   const [isFocusRunning, setIsFocusRunning] = useState(true);
 
@@ -138,41 +162,78 @@ export const PlannerPage: React.FC = () => {
     };
   }, [focusActiveTask, isFocusRunning, focusSecondsRemaining]);
 
+  const isTrashView =
+    activeSmartView === 'trash' &&
+    !activeListId &&
+    !activeTag &&
+    !selectedDate &&
+    !orbitmailFilter;
+
+  const isInboxView =
+    activeSmartView === 'inbox' &&
+    !activeListId &&
+    !activeTag &&
+    !selectedDate &&
+    !orbitmailFilter;
+
   // Fetch tasks with active filters
   const { data: tasks = [] } = useTasks({
     smartView:
-      !activeListId && !activeTag && !selectedDate && activeSmartView
+      !activeListId && !activeTag && !selectedDate && !orbitmailFilter && activeSmartView
         ? activeSmartView
         : undefined,
     listId: activeListId || undefined,
     tag: activeTag || undefined,
-    search: debouncedSearchQuery
+    search: debouncedSearchQuery,
+    orbitmail: orbitmailFilter || undefined
   });
 
   const { data: lists = [] } = useTaskLists();
+  const { data: stats } = usePlannerStats();
+
+  const resolvedActiveList = useMemo(() => {
+    if (activeListId) {
+      return lists.find((l) => l.id === activeListId) || null;
+    }
+    if (isInboxView) {
+      return lists.find((l) => l.isInbox) || null;
+    }
+    return null;
+  }, [lists, activeListId, isInboxView]);
 
   const dateFilteredTasks = useMemo(() => {
     if (selectedDate) {
-      return tasks.filter((t) => t.dueDate === selectedDate);
+      return tasks.filter((t) => t.dueDate === selectedDate && t.status !== 'trashed');
     }
     return tasks;
   }, [tasks, selectedDate]);
 
-  // Apply quick KPI filter (from PlannerInsightsBar)
+  // Apply quick KPI filter
   const filteredTasks = useMemo(() => {
     const todayStr = getIsoDate(0);
     if (quickFilter === 'overdue') {
       return dateFilteredTasks.filter(
-        (t) => !t.completed && !t.wontDo && t.status !== 'wont_do' && t.dueDate && t.dueDate < todayStr
+        (t) =>
+          !t.completed &&
+          !t.wontDo &&
+          t.status !== 'wont_do' &&
+          t.status !== 'trashed' &&
+          t.dueDate &&
+          t.dueDate < todayStr
       );
     }
     if (quickFilter === 'high_priority') {
       return dateFilteredTasks.filter(
-        (t) => !t.completed && !t.wontDo && t.status !== 'wont_do' && (t.priority === 'urgent' || t.priority === 'high')
+        (t) =>
+          !t.completed &&
+          !t.wontDo &&
+          t.status !== 'wont_do' &&
+          t.status !== 'trashed' &&
+          (t.priority === 'urgent' || t.priority === 'high')
       );
     }
     if (quickFilter === 'pinned') {
-      return dateFilteredTasks.filter((t) => t.isPinned);
+      return dateFilteredTasks.filter((t) => t.isPinned && t.status !== 'trashed');
     }
     return dateFilteredTasks;
   }, [dateFilteredTasks, quickFilter]);
@@ -182,6 +243,13 @@ export const PlannerPage: React.FC = () => {
   }, [tasks, selectedTaskId]);
 
   const pageHeader = useMemo(() => {
+    if (orbitmailFilter) {
+      return {
+        title: 'OrbitMail Alerts',
+        icon: Mail,
+        badge: 'Filter'
+      };
+    }
     if (selectedDate) {
       return {
         title: `Date: ${selectedDate}`,
@@ -217,14 +285,16 @@ export const PlannerPage: React.FC = () => {
       case 'all':
         return { title: 'All Tasks', icon: ListCheck, badge: 'Master View' };
       case 'wont_do':
-        return { title: "Won't Do", icon: Ban, badge: 'TickTick Abandon' };
+        return { title: "Won't Do", icon: Ban, badge: 'Archived' };
       case 'completed':
-        return { title: 'Completed', icon: CheckCircle2, badge: 'Archived Tasks' };
+        return { title: 'Completed', icon: CheckCircle2, badge: 'Completed' };
+      case 'trash':
+        return { title: 'Trash', icon: Trash2, badge: 'Deleted Tasks' };
       case 'today':
       default:
         return { title: 'Today', icon: CalendarDays, badge: 'Smart View' };
     }
-  }, [selectedDate, activeTag, activeListId, activeSmartView, lists]);
+  }, [orbitmailFilter, selectedDate, activeTag, activeListId, activeSmartView, lists]);
 
   const HeaderIcon = pageHeader.icon;
 
@@ -241,6 +311,15 @@ export const PlannerPage: React.FC = () => {
     setFocusActiveTask(task);
     setFocusSecondsRemaining(FOCUS_DURATION_SECONDS);
     setIsFocusRunning(true);
+    setIsFocusModalOpen(true);
+  };
+
+  const handleToggleWidget = (id: PlannerWidgetId) => {
+    setEnabledWidgetIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((w) => w !== id) : [...prev, id];
+      saveEnabledWidgetIds(next);
+      return next;
+    });
   };
 
   const handleToggleBatchSelect = (taskId: string) => {
@@ -276,12 +355,7 @@ export const PlannerPage: React.FC = () => {
   const ringCircumference = 2 * Math.PI * ringRadius;
 
   return (
-    <div
-      className={cx(
-        'flex h-screen w-screen overflow-hidden font-sans transition-colors duration-200 selection:bg-violet-500/20 selection:text-violet-900',
-        isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#f5f5f7] text-zinc-900'
-      )}
-    >
+    <div className="flex h-screen w-screen overflow-hidden font-sans transition-colors duration-200 bg-background-secondary-default text-text-primary selection:bg-accent-500/20">
       {/* ── Column 1: Global LifeSolver App Rail ── */}
       <Sidebar currentVertical="planner" theme={theme} onToggleTheme={toggleTheme} />
 
@@ -291,6 +365,7 @@ export const PlannerPage: React.FC = () => {
         onSelectSmartView={(v) => {
           setActiveSmartView(v);
           setQuickFilter('all');
+          setOrbitmailFilter(false);
           if (v === 'matrix') {
             setViewMode('matrix');
           } else if (viewMode === 'matrix') {
@@ -301,15 +376,28 @@ export const PlannerPage: React.FC = () => {
         onSelectListId={(id) => {
           setActiveListId(id);
           setQuickFilter('all');
+          setOrbitmailFilter(false);
         }}
         activeTag={activeTag}
         onSelectTag={(tg) => {
           setActiveTag(tg);
           setQuickFilter('all');
+          setOrbitmailFilter(false);
         }}
         selectedDate={selectedDate}
         onSelectDate={(dt) => {
           setSelectedDate(dt);
+          setQuickFilter('all');
+          setOrbitmailFilter(false);
+        }}
+        activeQuickFilter={quickFilter}
+        onSelectQuickFilter={(f) => {
+          setQuickFilter(f);
+          setOrbitmailFilter(false);
+        }}
+        orbitmailFilter={orbitmailFilter}
+        onToggleOrbitMailFilter={() => {
+          setOrbitmailFilter((v) => !v);
           setQuickFilter('all');
         }}
         isMobileOpen={isMobileSidebarOpen}
@@ -321,23 +409,11 @@ export const PlannerPage: React.FC = () => {
       />
 
       {/* ── Column 3: Center Workspace ── */}
-      <main
-        className={cx(
-          'relative flex-1 flex flex-col min-w-0 overflow-hidden transition-colors duration-200',
-          isDark ? 'bg-[#090a0f]' : 'bg-[#fbfbfd]'
-        )}
-      >
-        {/* Atmospheric Mesh Glows */}
-        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-          <div className="absolute -top-32 left-1/4 rounded-full bg-violet-400/10 blur-3xl size-96 dark:bg-violet-600/15" />
-          <div className="absolute top-1/3 -right-20 rounded-full bg-blue-400/10 blur-3xl size-96 dark:bg-blue-600/10" />
-          <div className="absolute -bottom-20 left-1/3 size-125 rounded-full bg-indigo-300/10 blur-3xl dark:bg-indigo-500/10" />
-        </div>
-
-        {/* Workspace Top Header Bar (Adapts across Mobile / Tablet / Laptop) */}
+      <main className="relative flex-1 flex flex-col min-w-0 overflow-hidden bg-background-primary-default transition-colors duration-200">
+        {/* Workspace Top Header Bar */}
         <header className="px-3 py-2.5 flex flex-col gap-2 shrink-0 z-10 transition-colors apple-navbar-material sm:px-5 lg:px-6">
           <div className="flex items-center justify-between gap-2 min-h-11">
-            {/* Left Title & Mobile/Tablet Drawer Menu */}
+            {/* Left Title & Mobile Drawer Menu */}
             <div className="flex items-center space-x-2.5 min-w-0 sm:space-x-3">
               <button
                 type="button"
@@ -349,7 +425,7 @@ export const PlannerPage: React.FC = () => {
               </button>
 
               <div className="flex items-center space-x-2 min-w-0 sm:space-x-2.5">
-                <div className="rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-accent-600 shrink-0 shadow-2xs size-8 sm:size-9 dark:text-accent-400">
+                <div className="rounded-2xl bg-accent-500/10 border border-accent-500/20 flex items-center justify-center text-accent-500 shrink-0 size-8 sm:size-9">
                   <HeaderIcon className="size-4" />
                 </div>
 
@@ -366,9 +442,8 @@ export const PlannerPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Right Controls: Search + ⌘K + Select + SegmentedControl (Tablet/Laptop) + Magnetic CTA */}
+            {/* Right Controls */}
             <div className="flex items-center space-x-1.5 shrink-0 sm:space-x-2">
-              {/* Mobile/Tablet Search Toggle */}
               <button
                 type="button"
                 aria-label="Search tasks"
@@ -376,22 +451,21 @@ export const PlannerPage: React.FC = () => {
                 className={cx(
                   'lg:hidden p-2 rounded-xl border transition-colors',
                   isMobileSearchOpen || searchQuery
-                    ? 'border-accent-500 bg-accent-500/10 text-accent-600 dark:text-accent-400'
-                    : 'border-border-button-default bg-background-primary-default/80 text-text-secondary'
+                    ? 'border-accent-500 bg-accent-500/10 text-accent-500'
+                    : 'border-border-button-default bg-background-primary-default text-text-secondary'
                 )}
               >
                 <Search className="size-4" />
               </button>
 
-              {/* Laptop Search Input */}
-              <div className="relative hidden w-48 lg:block xl:w-56">
+              <div className="relative hidden w-44 lg:block xl:w-52">
                 <Search className="text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2 size-4" />
                 <input
                   type="text"
                   placeholder="Search tasks..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-7 py-1.5 rounded-xl border border-border-button-default bg-background-primary-default/80 text-xs text-text-primary transition-all font-medium placeholder:text-text-placeholder focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/15"
+                  className="w-full pl-9 pr-7 py-1.5 rounded-xl border border-border-button-default bg-background-primary-default text-xs text-text-primary transition-all font-medium placeholder:text-text-placeholder focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/15"
                 />
                 {searchQuery && (
                   <button
@@ -404,20 +478,38 @@ export const PlannerPage: React.FC = () => {
                 )}
               </div>
 
+              {/* Modular Widgets Tray Toggle */}
+              <button
+                type="button"
+                title="Toggle Modular Widgets Tray"
+                onClick={() => setIsWidgetsOpen((v) => !v)}
+                className={cx(
+                  'td-pressable inline-flex items-center gap-1.5 rounded-xl border p-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1.5',
+                  isWidgetsOpen
+                    ? 'border-accent-500 bg-accent-500/12 text-accent-500'
+                    : 'border-border-button-default bg-background-primary-default text-text-secondary hover:border-border-button-hover hover:text-text-primary'
+                )}
+              >
+                <LayoutGrid className="size-3.5" />
+                <span className="hidden xl:inline">Widgets</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-background-secondary-default text-[10px] font-mono tabular-nums text-text-secondary">
+                  {enabledWidgetIds.length}
+                </span>
+              </button>
+
               {/* ⌘K Command Palette Trigger */}
               <button
                 type="button"
                 title="Open Command Palette (Ctrl+K)"
                 onClick={() => setIsCommandOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border-button-default bg-background-primary-default/80 p-2 text-xs font-medium text-text-secondary transition-colors sm:px-2.5 sm:py-1.5 hover:border-border-button-hover hover:text-text-primary"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border-button-default bg-background-primary-default p-2 text-xs font-medium text-text-secondary transition-colors sm:px-2.5 sm:py-1.5 hover:border-border-button-hover hover:text-text-primary"
               >
                 <Command className="size-3.5 text-accent-500" />
                 <span className="hidden xl:inline">Commands</span>
                 <Kbd className="hidden sm:inline-flex">⌘K</Kbd>
               </button>
 
-              {/* Multi-select toggle (Tablet/Laptop inline) */}
-              {viewMode === 'list' && (
+              {viewMode === 'list' && !isTrashView && (
                 <button
                   type="button"
                   title="Toggle multi-select batch actions"
@@ -428,8 +520,8 @@ export const PlannerPage: React.FC = () => {
                   className={cx(
                     'hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-all md:inline-flex',
                     isMultiSelectMode
-                      ? 'border-accent-500 bg-accent-500/12 text-accent-600 dark:text-accent-300'
-                      : 'border-border-button-default bg-background-primary-default/80 text-text-secondary hover:text-text-primary'
+                      ? 'border-accent-500 bg-accent-500/12 text-accent-500'
+                      : 'border-border-button-default bg-background-primary-default text-text-secondary hover:text-text-primary'
                   )}
                 >
                   <CheckSquare className="size-3.5" />
@@ -437,7 +529,7 @@ export const PlannerPage: React.FC = () => {
                 </button>
               )}
 
-              {/* View Mode Switcher (Inline on Tablet/Laptop md+) */}
+              {/* View Mode Switcher */}
               <div className="hidden md:block">
                 <SegmentedControl
                   aria-label="Planner view mode"
@@ -463,7 +555,6 @@ export const PlannerPage: React.FC = () => {
                 </SegmentedControl>
               </div>
 
-              {/* Prominent "+ New Task" Magnetic CTA */}
               <MagneticButton
                 type="button"
                 onClick={() => {
@@ -478,7 +569,6 @@ export const PlannerPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Mobile/Tablet Expandable Search Row */}
           {isMobileSearchOpen && (
             <div className="lg:hidden relative">
               <Search className="text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2 size-4" />
@@ -502,7 +592,7 @@ export const PlannerPage: React.FC = () => {
             </div>
           )}
 
-          {/* Mobile View Switcher + Select Strip (< 768px) */}
+          {/* Mobile View Switcher (< 768px) */}
           <div className="md:hidden flex items-center justify-between gap-2 pt-0.5">
             <SegmentedControl
               aria-label="Mobile planner view mode"
@@ -527,7 +617,7 @@ export const PlannerPage: React.FC = () => {
               </SegmentedControlItem>
             </SegmentedControl>
 
-            {viewMode === 'list' && (
+            {viewMode === 'list' && !isTrashView && (
               <button
                 type="button"
                 onClick={() => {
@@ -537,8 +627,8 @@ export const PlannerPage: React.FC = () => {
                 className={cx(
                   'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium shrink-0',
                   isMultiSelectMode
-                    ? 'border-accent-500 bg-accent-500/12 text-accent-600 dark:text-accent-300'
-                    : 'border-border-button-default bg-background-primary-default/80 text-text-secondary'
+                    ? 'border-accent-500 bg-accent-500/12 text-accent-500'
+                    : 'border-border-button-default bg-background-primary-default text-text-secondary'
                 )}
               >
                 <CheckSquare className="size-3.5" />
@@ -548,47 +638,98 @@ export const PlannerPage: React.FC = () => {
           </div>
         </header>
 
-        {/* Scrollable Workspace Body (Extra bottom clearance for Mobile Bottom Dock) */}
-        <div className="relative z-1 flex-1 overflow-y-auto px-3 py-4 pb-24 space-y-5 custom-scrollbar sm:px-6 sm:py-6 sm:space-y-6 lg:px-8 md:pb-16">
+        {/* Scrollable Workspace Body */}
+        <div className="relative z-1 flex-1 overflow-y-auto px-3 py-4 pb-24 space-y-5 custom-scrollbar sm:px-6 sm:py-6 sm:space-y-5 lg:px-8 md:pb-16">
+          {/* ── Collapsible Modular Widgets Tray ── */}
+          {isWidgetsOpen && (
+            <div className="max-w-6xl mx-auto">
+              <PlannerWidgetsTray
+                isOpen={isWidgetsOpen}
+                enabledWidgetIds={enabledWidgetIds}
+                onToggleWidget={handleToggleWidget}
+                onCloseTray={() => setIsWidgetsOpen(false)}
+                tasks={dateFilteredTasks}
+                stats={stats}
+                onSelectSmartView={(view) => {
+                  setActiveListId(null);
+                  setActiveTag(null);
+                  setSelectedDate(null);
+                  setOrbitmailFilter(false);
+                  setActiveSmartView(view);
+                  if (view === 'matrix') setViewMode('matrix');
+                  else if (viewMode === 'matrix') setViewMode('list');
+                }}
+                onJumpToMatrix={() => setViewMode('matrix')}
+                onSelectDate={(dt) => {
+                  setSelectedDate(dt);
+                  setActiveListId(null);
+                  setActiveTag(null);
+                  setOrbitmailFilter(false);
+                }}
+                onToggleOrbitMailFilter={() => {
+                  setOrbitmailFilter((v) => !v);
+                  setQuickFilter('all');
+                }}
+                focusTask={focusActiveTask}
+                focusSecondsRemaining={focusSecondsRemaining}
+                isFocusRunning={isFocusRunning}
+                onStartFocusTask={(t) => {
+                  setFocusActiveTask(t);
+                  setFocusSecondsRemaining(FOCUS_DURATION_SECONDS);
+                  setIsFocusRunning(true);
+                }}
+                onToggleFocusRunning={() => setIsFocusRunning((r) => !r)}
+                onResetFocus={() => setFocusSecondsRemaining(FOCUS_DURATION_SECONDS)}
+              />
+            </div>
+          )}
+
           {/* ── Interactive KPI Bento & Momentum Strip ── */}
-          <div className="max-w-5xl mx-auto">
-            <PlannerInsightsBar
-              tasks={dateFilteredTasks}
-              activeQuickFilter={quickFilter}
-              onChangeQuickFilter={setQuickFilter}
-              onJumpToMatrix={() => setViewMode('matrix')}
-            />
-          </div>
+          {!isTrashView && (
+            <div className="max-w-6xl mx-auto">
+              <PlannerInsightsBar
+                tasks={dateFilteredTasks}
+                activeQuickFilter={quickFilter}
+                onChangeQuickFilter={setQuickFilter}
+                onJumpToMatrix={() => setViewMode('matrix')}
+              />
+            </div>
+          )}
 
           {/* ── Quick Add Input (NLP Powered) ── */}
-          <div className="max-w-4xl mx-auto">
-            <QuickAddTaskInput
-              defaultListId={activeListId}
-              defaultDueDate={
-                selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
-              }
-              onTaskCreated={(id) => {
-                setSelectedTaskId(id);
-                toast.success('Task added');
-              }}
-              onOpenFullModal={() => setIsCreateModalOpen(true)}
-            />
-          </div>
+          {!isTrashView && (
+            <div className="max-w-4xl mx-auto">
+              <QuickAddTaskInput
+                defaultListId={activeListId || (isInboxView ? resolvedActiveList?.id : null)}
+                defaultDueDate={
+                  selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
+                }
+                onTaskCreated={(id) => {
+                  setSelectedTaskId(id);
+                  toast.success('Task added');
+                }}
+                onOpenFullModal={() => setIsCreateModalOpen(true)}
+              />
+            </div>
+          )}
 
-          {/* Active Quick Filter Banner */}
-          {quickFilter !== 'all' && (
-            <div className="max-w-5xl mx-auto flex items-center justify-between rounded-xl border border-accent-500/30 bg-accent-500/10 px-3.5 py-2 text-xs">
+          {/* Active Quick Filter / OrbitMail Banner */}
+          {(quickFilter !== 'all' || orbitmailFilter) && (
+            <div className="max-w-6xl mx-auto flex items-center justify-between rounded-xl border border-accent-500/30 bg-accent-500/10 px-3.5 py-2 text-xs">
               <span className="font-medium text-text-primary">
                 Filtered by:{' '}
-                <span className="font-semibold capitalize text-accent-600 dark:text-accent-400">
-                  {quickFilter.replace('_', ' ')}
+                <span className="font-semibold capitalize text-accent-500">
+                  {orbitmailFilter ? 'OrbitMail Alerts' : quickFilter.replace('_', ' ')}
                 </span>{' '}
-                ({filteredTasks.length} matching)
+                (<span className="tabular-nums">{filteredTasks.length}</span> matching)
               </span>
               <button
                 type="button"
-                onClick={() => setQuickFilter('all')}
-                className="font-semibold text-accent-600 hover:underline dark:text-accent-400"
+                onClick={() => {
+                  setQuickFilter('all');
+                  setOrbitmailFilter(false);
+                }}
+                className="font-semibold text-accent-500 hover:underline"
               >
                 Reset filter
               </button>
@@ -596,7 +737,7 @@ export const PlannerPage: React.FC = () => {
           )}
 
           {/* ── View Rendering (List, Board, Matrix) ── */}
-          <div className="max-w-5xl mx-auto pb-20">
+          <div className={cx('mx-auto pb-20', viewMode === 'kanban' ? 'max-w-full' : 'max-w-6xl')}>
             {viewMode === 'list' && (
               <TaskListView
                 tasks={filteredTasks}
@@ -607,6 +748,8 @@ export const PlannerPage: React.FC = () => {
                 isMultiSelectMode={isMultiSelectMode}
                 selectedBatchIds={selectedBatchIds}
                 onToggleBatchSelect={handleToggleBatchSelect}
+                activeSmartView={activeSmartView}
+                isTrashView={isTrashView}
               />
             )}
 
@@ -620,6 +763,12 @@ export const PlannerPage: React.FC = () => {
                   setCreateModalDefaultStatus(defaultStatus || 'todo');
                   setIsCreateModalOpen(true);
                 }}
+                activeList={resolvedActiveList}
+                isInboxView={isInboxView}
+                defaultListId={activeListId || (isInboxView ? resolvedActiveList?.id : null)}
+                defaultDueDate={
+                  selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
+                }
               />
             )}
 
@@ -653,7 +802,7 @@ export const PlannerPage: React.FC = () => {
         onSetPriority={(priority) =>
           runBatchAction('set_priority', `Updated priority to ${priority}`, { priority })
         }
-        onDeleteSelected={() => runBatchAction('delete', 'Deleted selected tasks')}
+        onDeleteSelected={() => runBatchAction('delete', 'Moved selected tasks to Trash')}
         onClearSelection={() => {
           setSelectedBatchIds([]);
           setIsMultiSelectMode(false);
@@ -672,6 +821,7 @@ export const PlannerPage: React.FC = () => {
           setActiveListId(null);
           setActiveTag(null);
           setSelectedDate(null);
+          setOrbitmailFilter(false);
           setActiveSmartView(view);
           if (view === 'matrix') setViewMode('matrix');
         }}
@@ -679,6 +829,7 @@ export const PlannerPage: React.FC = () => {
           setActiveListId(listId);
           setActiveTag(null);
           setSelectedDate(null);
+          setOrbitmailFilter(false);
         }}
         onSelectViewMode={setViewMode}
         onOpenCreateTask={() => setIsCreateModalOpen(true)}
@@ -695,7 +846,7 @@ export const PlannerPage: React.FC = () => {
         onStartFocus={handleStartFocusSession}
       />
 
-      {/* ── Dedicated Create Task / Add Card Modal ── */}
+      {/* ── Dedicated Ultra-Minimal Create Task Modal ── */}
       <CreateTaskModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
@@ -712,13 +863,13 @@ export const PlannerPage: React.FC = () => {
       />
 
       {/* ── Aceternity + Obsidian Pomodoro Focus Session Modal ── */}
-      {focusActiveTask && (
+      {focusActiveTask && isFocusModalOpen && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <SpotlightCard
             spotlightColor="rgba(139, 92, 246, 0.22)"
             className="td-popover-enter w-full max-w-md bg-background-primary-default/95 backdrop-blur-2xl border border-border-button-default rounded-3xl p-7 shadow-sidebar space-y-6 text-center font-sans"
           >
-            <div className="rounded-2xl bg-violet-500/12 border border-violet-500/25 flex items-center justify-center text-accent-500 mx-auto shadow-sm size-14">
+            <div className="rounded-2xl bg-accent-500/12 border border-accent-500/25 flex items-center justify-center text-accent-500 mx-auto shadow-sm size-14">
               <Sparkles className="size-7" />
             </div>
 
@@ -734,7 +885,6 @@ export const PlannerPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Animated SVG Circular Progress Timer Display */}
             <div className="relative py-2 flex items-center justify-center">
               <div className="relative size-48 flex items-center justify-center">
                 <svg className="size-full -rotate-90" viewBox="0 0 180 180" aria-hidden>
@@ -759,7 +909,7 @@ export const PlannerPage: React.FC = () => {
                   />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <div className="text-4xl font-mono font-bold text-text-primary tracking-tight">
+                  <div className="text-4xl font-mono font-bold text-text-primary tracking-tight tabular-nums">
                     <FlipCounter value={formatTimerDisplay(focusSecondsRemaining)} />
                   </div>
                   <span className="mt-1 text-[11px] font-medium text-text-tertiary">
@@ -769,7 +919,6 @@ export const PlannerPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Timer Controls */}
             <div className="flex items-center justify-center space-x-3">
               <MagneticButton
                 type="button"
@@ -800,10 +949,10 @@ export const PlannerPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setFocusActiveTask(null)}
+                onClick={() => setIsFocusModalOpen(false)}
                 className="px-4 py-2 rounded-xl bg-background-secondary-default text-xs font-semibold text-text-primary transition-colors hover:bg-background-secondary-hover"
               >
-                Close Session
+                Minimize
               </button>
             </div>
           </SpotlightCard>

@@ -53,6 +53,9 @@ interface AuthContextType {
   login: (token: string, user: User) => void;
   logout: () => void;
   loginWithCredentials: (email: string, password: string) => Promise<User>;
+  startGoogleAuth: (mode?: 'login' | 'register') => Promise<void>;
+  exchangeGoogleOAuthCode: (oauthCode: string) => Promise<User>;
+  loginWithGoogleCredential: (credential: string) => Promise<User>;
   register: (name: string, email: string, password: string) => Promise<{ user: User; requiresVerification: boolean }>;
   verifyOtp: (email: string, otpCode: string, purpose?: 'verification' | 'reset_password' | 'detox') => Promise<boolean>;
   resendOtp: (email: string, purpose?: 'verification' | 'reset_password' | 'detox') => Promise<void>;
@@ -90,6 +93,7 @@ export function isTokenValid(token: string | null): boolean {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const inFlightOAuthExchanges = new Map<string, Promise<User>>();
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Hard Login Session Initialization:
@@ -245,6 +249,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const startGoogleAuth = async (mode: 'login' | 'register' = 'login'): Promise<void> => {
+    const origin = window.location.origin;
+    const status = await api.get<{ configured: boolean; callbackUrl: string }>(
+      `/api/auth/google/status?origin=${encodeURIComponent(origin)}`,
+    );
+    if (!status.configured) {
+      throw new Error('Google sign-in is not configured on the server yet.');
+    }
+    window.location.assign(
+      `/api/auth/google?mode=${encodeURIComponent(mode)}&origin=${encodeURIComponent(origin)}`,
+    );
+  };
+
+  const exchangeGoogleOAuthCode = (oauthCode: string): Promise<User> => {
+    const existing = inFlightOAuthExchanges.get(oauthCode);
+    if (existing) {
+      return existing;
+    }
+
+    setIsLoading(true);
+    const promise = api
+      .post<AuthResponse>('/api/auth/google/exchange', { oauthCode })
+      .then((res) => {
+        login(res.token, res.user);
+        applySessionMetadata(res.settings, res.subscription);
+        return res.user;
+      })
+      .finally(() => {
+        inFlightOAuthExchanges.delete(oauthCode);
+        setIsLoading(false);
+      });
+
+    inFlightOAuthExchanges.set(oauthCode, promise);
+    return promise;
+  };
+
+  const loginWithGoogleCredential = async (credential: string): Promise<User> => {
+    setIsLoading(true);
+    try {
+      const res = await api.post<AuthResponse>('/api/auth/google/token', { credential });
+      login(res.token, res.user);
+      applySessionMetadata(res.settings, res.subscription);
+      return res.user;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const register = async (name: string, email: string, password: string): Promise<{ user: User; requiresVerification: boolean }> => {
     setIsLoading(true);
     try {
@@ -338,6 +390,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         logout,
         loginWithCredentials,
+        startGoogleAuth,
+        exchangeGoogleOAuthCode,
+        loginWithGoogleCredential,
         register,
         verifyOtp,
         resendOtp,

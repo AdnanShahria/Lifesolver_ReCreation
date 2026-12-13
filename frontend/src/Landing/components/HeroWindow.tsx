@@ -1,29 +1,41 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  CheckCircle2,
-  Wallet,
-  BookOpen,
-  Flame,
-  Sparkles,
-  Send,
-  Play,
-  Pause,
-  RotateCcw,
-} from 'lucide-react';
+  RiCheckDoubleLine,
+  RiWallet3Line,
+  RiBookOpenLine,
+  RiFireLine,
+  RiSparkling2Line,
+  RiSendPlane2Line,
+  RiPlayFill,
+  RiPauseFill,
+  RiRestartLine,
+  RiCloseCircleLine,
+  RiCheckboxCircleFill,
+  RiShieldCheckLine,
+} from '@remixicon/react';
 import { cx } from '@/utils/cx';
+import { StatCards, type Stat } from '@/components/application/dashboard/stat-cards';
+import { AgentThinking } from '@/components/application/agent-thinking/agent-thinking';
+import { Chip } from '@/components/base/badges/chip';
+import { Counter } from '@/components/base/badges/counter';
+import { StatusDot } from '@/components/base/badges/status-dot';
+import { Button } from '@/components/base/buttons/button';
+import { IconButton } from '@/components/base/buttons/icon-button';
+import { Input } from '@/components/base/input/input';
+import { Meter } from '@/components/base/meter/meter';
+import { ProgressBar } from '@/components/base/progress/progress';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
-import { ProgressTrack } from '@/components/base/progress/progress';
-import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
+import { Switch } from '@/components/base/switch/switch';
 import { BenchoTaskCheckbox } from '@/components/libraries/bencho/BenchoTaskCheckbox';
-import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 
-type TabKey = 'cockpit' | 'orbit' | 'focus';
+type TabKey = 'cockpit' | 'orbit' | 'focus' | 'compare';
 
 interface CockpitTask {
   id: number;
   title: string;
   done: boolean;
   tag: string;
+  chipColor: 'lime' | 'purple' | 'rose' | 'cyan';
 }
 
 export const HeroWindow: React.FC = () => {
@@ -35,7 +47,7 @@ export const HeroWindow: React.FC = () => {
     const rect = cardRef.current.getBoundingClientRect();
     const xPct = (e.clientX - rect.left) / rect.width - 0.5;
     const yPct = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ x: -yPct * 5, y: xPct * 6 });
+    setTilt({ x: -yPct * 3.5, y: xPct * 4 });
   };
 
   const handleMouseLeave = () => {
@@ -43,12 +55,15 @@ export const HeroWindow: React.FC = () => {
   };
 
   const [activeTab, setActiveTab] = useState<TabKey>('cockpit');
+  const [autoCyclePaused, setAutoCyclePaused] = useState(false);
+  const [compareArch, setCompareArch] = useState<'legacy' | 'lifesolver'>('lifesolver');
+  const [shieldEnabled, setShieldEnabled] = useState(true);
 
   const [tasks, setTasks] = useState<CockpitTask[]>([
-    { id: 1, title: 'Review Series B Cap Table & Liquidity', done: true, tag: 'Finance' },
-    { id: 2, title: 'Deep Focus: ML Neural Graph Optimization', done: true, tag: 'Mind' },
-    { id: 3, title: 'Biometric Cardiovascular Protocol (45m)', done: false, tag: 'Health' },
-    { id: 4, title: 'Rebalance Institutional Crypto Enclave', done: false, tag: 'Assets' },
+    { id: 1, title: 'Review Q3 business financials & cash cushion', done: true, tag: 'Finance', chipColor: 'lime' },
+    { id: 2, title: 'Deep focus: Finalize product strategy deck', done: true, tag: 'Notes', chipColor: 'purple' },
+    { id: 3, title: 'Afternoon gym & cardio session (45m)', done: false, tag: 'Health', chipColor: 'rose' },
+    { id: 4, title: 'Update travel insurance & key documents', done: false, tag: 'Vault', chipColor: 'cyan' },
   ]);
 
   const completedInList = tasks.filter((t) => t.done).length;
@@ -57,13 +72,59 @@ export const HeroWindow: React.FC = () => {
   const executionRatio = Math.round((tasksDone / tasksTotal) * 100);
 
   const toggleTask = (id: number) => {
+    setAutoCyclePaused(true);
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
   };
+
+  const cockpitStats: Stat[] = [
+    {
+      id: 'tasks',
+      icon: RiCheckDoubleLine,
+      label: 'Tasks done',
+      value: `${tasksDone}/${tasksTotal}`,
+      delta: `${executionRatio}%`,
+      deltaColor: 'lime',
+    },
+    {
+      id: 'buffer',
+      icon: RiWallet3Line,
+      label: 'Savings cushion',
+      value: '$14.3k',
+      delta: '24 mo',
+      deltaColor: 'lime',
+    },
+    {
+      id: 'retention',
+      icon: RiBookOpenLine,
+      label: 'Study focus',
+      value: '9.2h',
+      delta: '93% kept',
+      deltaColor: 'neutral',
+    },
+    {
+      id: 'streak',
+      icon: RiFireLine,
+      label: 'Habit streak',
+      value: '18 days',
+      delta: '+4d',
+      deltaColor: 'lime',
+    },
+  ];
 
   // Focus Pomodoro Timer (25:00)
   const totalFocusSeconds = 25 * 60;
   const [focusSeconds, setFocusSeconds] = useState(totalFocusSeconds);
   const [isFocusActive, setIsFocusActive] = useState(false);
+
+  // Gentle auto-cycle between Today -> Orbit -> Focus -> Compare until user interacts
+  useEffect(() => {
+    if (autoCyclePaused || isFocusActive) return;
+    const order: TabKey[] = ['cockpit', 'orbit', 'focus', 'compare'];
+    const id = window.setInterval(() => {
+      setActiveTab((prev) => order[(order.indexOf(prev) + 1) % order.length]);
+    }, 5200);
+    return () => window.clearInterval(id);
+  }, [autoCyclePaused, isFocusActive]);
 
   useEffect(() => {
     if (!isFocusActive) return;
@@ -86,7 +147,7 @@ export const HeroWindow: React.FC = () => {
   };
 
   const focusProgress = ((totalFocusSeconds - focusSeconds) / totalFocusSeconds) * 100;
-  const focusRadius = 58;
+  const focusRadius = 56;
   const focusCircumference = 2 * Math.PI * focusRadius;
   const focusDashOffset = focusCircumference - (focusProgress / 100) * focusCircumference;
 
@@ -96,40 +157,51 @@ export const HeroWindow: React.FC = () => {
   >([
     {
       sender: 'user',
-      text: 'Orbit, what is my runway status if I hire a senior infra engineer next month?',
+      text: 'Orbit, can I afford to hire a new team member next month without hurting our savings?',
     },
     {
       sender: 'orbit',
-      text: 'At an estimated $18,500/mo fully loaded compensation, your liquidity runway shifts from 24.2 months to 19.8 months. Cash reserve remains 210% above safety threshold.',
-      pill: 'Safe Scenario',
-      action: 'Simulated in Financial Ledger',
+      text: 'With an estimated $6,500/mo cost, your business runway shifts from 24 months to 19.8 months — still comfortably above your safety goal.',
+      pill: 'Safe to Hire',
+      action: 'Checked against your budget',
     },
   ]);
   const [inputPrompt, setInputPrompt] = useState('');
+  const [isOrbitThinking, setIsOrbitThinking] = useState(false);
 
   const quickPrompts = [
-    'Reschedule workout after deep work',
-    'How is my daily focus budget?',
-    'Summarize SM-2 backlog',
+    'Move workout after focus time',
+    'How much free time do I have today?',
+    'Summarize my study cards',
   ];
 
   const handleSendMessage = (textToSend?: string) => {
     const query = (textToSend || inputPrompt).trim();
-    if (!query) return;
+    if (!query || isOrbitThinking) return;
+    setAutoCyclePaused(true);
     setInputPrompt('');
     setChatMessages((prev) => [...prev, { sender: 'user', text: query }]);
+    setIsOrbitThinking(true);
     setTimeout(() => {
       setChatMessages((prev) => [
         ...prev,
         {
           sender: 'orbit',
-          text: `Executed "${query}" across Planner, Health, and Finance tables with zero conflicting state.`,
-          pill: 'Reconciled',
-          action: '8/8 Modules Synced',
+          text: `Done! I updated "${query}" across your calendar, habits, and budget with zero scheduling conflicts.`,
+          pill: 'Updated',
+          action: 'All tools aligned',
         },
       ]);
-    }, 360);
+      setIsOrbitThinking(false);
+    }, 650);
   };
+
+  const legacyApps = [
+    { app: 'To-Do Apps', role: 'Tasks', friction: 'No idea how tired or busy you really are' },
+    { app: 'Note Apps', role: 'Notes', friction: 'Great ideas get buried and forgotten' },
+    { app: 'Spreadsheets', role: 'Money', friction: 'Manual tracking usually stops after 2 weeks' },
+    { app: 'Generic Chat', role: 'AI', friction: 'Forgets your goals every time you close the tab' },
+  ];
 
   return (
     <div
@@ -146,158 +218,96 @@ export const HeroWindow: React.FC = () => {
           transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
-        <AstryxSurface
-          variant="elevated"
-          className="w-full rounded-3xl p-4 sm:p-5 lg:p-6 relative overflow-hidden h-130 sm:h-125 flex flex-col justify-between bg-background-primary-default/95 backdrop-blur-2xl shadow-[0_24px_60px_-16px_rgba(17,17,20,0.14)] dark:shadow-[0_28px_72px_-18px_rgba(0,0,0,0.75)]"
-        >
+        <div className="w-full rounded-3xl border border-border-button-default bg-background-primary-default p-4 sm:p-5 lg:p-6 shadow-waitlist sm:min-h-132 flex flex-col justify-between gap-4">
           {/* Window Chrome Bar */}
-          <div className="flex flex-wrap items-center justify-between pb-3.5 border-b border-separator-border mb-3.5 gap-2.5 shrink-0">
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5" aria-hidden="true">
-                <span className="size-2.5 rounded-full bg-[#ff5f56]/90 border border-black/10" />
-                <span className="size-2.5 rounded-full bg-[#ffbd2e]/90 border border-black/10" />
-                <span className="size-2.5 rounded-full bg-[#27c93f]/90 border border-black/10" />
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-separator-border gap-2.5 shrink-0">
+            <div className="flex items-center justify-between sm:justify-start gap-2.5">
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5" aria-hidden="true">
+                  <span className="size-2.5 rounded-full bg-rose-500/80" />
+                  <span className="size-2.5 rounded-full bg-amber-400/85" />
+                  <span className="size-2.5 rounded-full bg-emerald-500/85" />
+                </div>
+                <span className="text-body-2-semibold text-text-primary">
+                  LifeSolver Hub
+                </span>
               </div>
-              <span className="ml-2 text-body-2-semibold text-text-primary hidden sm:inline">
-                LifeSolver Cockpit
-              </span>
+              <Chip variant="caption" color="lime" className="inline-flex sm:hidden items-center gap-1.5">
+                <StatusDot color="green" />
+                <span>Live</span>
+              </Chip>
             </div>
 
-            <SegmentedControl
-              aria-label="Cockpit view switcher"
-              selectedKeys={[activeTab]}
-              onSelectionChange={(keys) => {
-                const next = Array.from(keys)[0] as TabKey | undefined;
-                if (next) setActiveTab(next);
-              }}
-            >
-              <SegmentedControlItem id="cockpit">Cockpit</SegmentedControlItem>
-              <SegmentedControlItem id="orbit">
-                <Sparkles className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" aria-hidden />
-                <span>Orbit AI</span>
-              </SegmentedControlItem>
-              <SegmentedControlItem id="focus">Focus</SegmentedControlItem>
-            </SegmentedControl>
-
-            <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
-              <span className="size-1.5 rounded-full bg-emerald-500" />
-              <span>18ms Edge</span>
+            <div className="w-full sm:w-auto overflow-x-auto">
+              <SegmentedControl
+                aria-label="Cockpit view switcher"
+                selectedKeys={[activeTab]}
+                onSelectionChange={(keys) => {
+                  const next = Array.from(keys)[0] as TabKey | undefined;
+                  if (next) {
+                    setAutoCyclePaused(true);
+                    setActiveTab(next);
+                  }
+                }}
+                className="w-full sm:w-auto justify-between sm:justify-start"
+              >
+                <SegmentedControlItem id="cockpit" className="flex-1 sm:flex-none px-2 sm:px-2.5">
+                  Today
+                </SegmentedControlItem>
+                <SegmentedControlItem id="orbit" className="flex-1 sm:flex-none px-2 sm:px-2.5">
+                  <RiSparkling2Line className="size-3.5 text-accent-600 hidden sm:inline" aria-hidden />
+                  <span>Orbit</span>
+                </SegmentedControlItem>
+                <SegmentedControlItem id="focus" className="flex-1 sm:flex-none px-2 sm:px-2.5">
+                  Focus
+                </SegmentedControlItem>
+                <SegmentedControlItem id="compare" className="flex-1 sm:flex-none px-2 sm:px-2.5">
+                  Compare
+                </SegmentedControlItem>
+              </SegmentedControl>
             </div>
+
+            <Chip variant="caption" color="lime" className="hidden sm:inline-flex items-center gap-1.5">
+              <StatusDot color="green" />
+              <span>All Synced</span>
+            </Chip>
           </div>
 
-          {/* ── TAB 1: EXECUTIVE COCKPIT ── */}
+          {/* ── TAB 1: EXECUTIVE COCKPIT (BOARDUI STATCARDS + METERS + BENCHO TASKS) ── */}
           {activeTab === 'cockpit' && (
-            <div className="td-popover-enter flex-1 flex flex-col justify-between min-h-0 gap-3">
-              {/* 4 Precision KPI Tiles */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 shrink-0">
-                <div className="rounded-2xl border border-separator-border bg-background-secondary-default/70 p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="size-7 rounded-lg bg-[#0071e3]/10 text-[#0071e3] dark:text-[#64d2ff] flex items-center justify-center">
-                      <CheckCircle2 className="size-4" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-[11px] font-mono text-text-secondary tabular-nums">
-                      {executionRatio}%
-                    </span>
-                  </div>
-                  <div className="mt-2.5">
-                    <div className="text-title-2-semibold text-text-primary tabular-nums font-mono flex items-baseline gap-1">
-                      <FlipCounter value={tasksDone} />
-                      <span className="text-caption-1-regular text-text-tertiary font-sans">
-                        / {tasksTotal}
-                      </span>
-                    </div>
-                    <div className="text-caption-1-medium text-text-secondary mt-0.5 truncate">
-                      Tasks executed
-                    </div>
-                  </div>
-                </div>
+            <div className="td-popover-enter flex-1 flex flex-col justify-between min-h-0 gap-3.5">
+              <StatCards
+                variant="plain"
+                columns={2}
+                stats={cockpitStats}
+                className="lg:grid-cols-2 xl:grid-cols-4 gap-2.5"
+              />
 
-                <div className="rounded-2xl border border-separator-border bg-background-secondary-default/70 p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="size-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                      <Wallet className="size-4" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                      Safe
-                    </span>
-                  </div>
-                  <div className="mt-2.5">
-                    <div className="text-title-2-semibold text-text-primary tabular-nums font-mono">
-                      $14.3k
-                    </div>
-                    <div className="text-caption-1-medium text-text-secondary mt-0.5 truncate">
-                      Liquid buffer
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-separator-border bg-background-secondary-default/70 p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="size-7 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                      <BookOpen className="size-4" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400">
-                      SM-2
-                    </span>
-                  </div>
-                  <div className="mt-2.5">
-                    <div className="text-title-2-semibold text-text-primary tabular-nums font-mono">
-                      9.2h
-                    </div>
-                    <div className="text-caption-1-medium text-text-secondary mt-0.5 truncate">
-                      Study retention
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-separator-border bg-background-secondary-default/70 p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="size-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                      <Flame className="size-4" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
-                      Active
-                    </span>
-                  </div>
-                  <div className="mt-2.5">
-                    <div className="text-title-2-semibold text-text-primary tabular-nums font-mono flex items-baseline gap-1">
-                      <span>18</span>
-                      <span className="text-caption-1-medium text-text-tertiary font-sans">days</span>
-                    </div>
-                    <div className="text-caption-1-medium text-text-secondary mt-0.5 truncate">
-                      Cadence streak
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Interactive High-Leverage Task Tray (Bencho Spring Checkboxes) */}
-              <AstryxSurface variant="inset" className="p-3.5 space-y-2.5 shrink-0">
-                <div className="flex items-center justify-between">
-                  <span className="text-caption-1-semibold text-text-primary">
+              {/* Interactive High-Leverage Task List (Flat tray — zero nested card borders) */}
+              <div className="rounded-2xl bg-background-secondary-default/70 p-3 sm:p-3.5 space-y-2">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-body-2-semibold text-text-primary">
                     High-leverage tasks
                   </span>
-                  <span className="text-[11px] font-mono text-text-secondary tabular-nums">
-                    {completedInList}/{tasks.length} completed
-                  </span>
+                  <Counter>{completedInList}/{tasks.length}</Counter>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-1.5">
                   {tasks.map((t) => (
                     <div
                       key={t.id}
                       onClick={() => toggleTask(t.id)}
                       className={cx(
-                        'p-2.5 rounded-xl border cursor-pointer transition-colors duration-150 flex items-center justify-between gap-2 select-none',
+                        'px-2.5 py-2 rounded-xl cursor-pointer transition-colors duration-150 flex items-center justify-between gap-2 select-none',
                         t.done
-                          ? 'bg-background-primary-default/50 border-separator-border text-text-tertiary'
-                          : 'bg-background-primary-default border-border-button-default text-text-primary hover:border-[#0071e3]/40',
+                          ? 'bg-background-primary-default/55 text-text-tertiary'
+                          : 'bg-background-primary-default text-text-primary hover:bg-background-primary-hover',
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <BenchoTaskCheckbox
                           checked={t.done}
-                          completedBgClassName="bg-[#0071e3]"
+                          completedBgClassName="bg-accent-500"
                           title={t.done ? 'Mark incomplete' : 'Mark complete'}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -313,43 +323,28 @@ export const HeroWindow: React.FC = () => {
                           {t.title}
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-background-secondary-default border border-separator-border text-text-secondary shrink-0">
+                      <Chip variant="caption" color={t.chipColor} className="shrink-0 font-mono">
                         {t.tag}
-                      </span>
+                      </Chip>
                     </div>
                   ))}
                 </div>
-              </AstryxSurface>
+              </div>
 
-              {/* BoardUI Progress Gauges */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
-                <div className="p-3 rounded-xl border border-separator-border bg-background-secondary-default/50 space-y-2">
-                  <div className="flex items-center justify-between text-caption-1-medium">
-                    <span className="text-text-secondary">Weekly execution ratio</span>
-                    <span className="font-mono text-[#0071e3] dark:text-[#64d2ff] font-semibold tabular-nums">
-                      {executionRatio}%
-                    </span>
-                  </div>
-                  <ProgressTrack
-                    percentage={executionRatio}
-                    size="sm"
-                    className="text-[#0071e3] dark:text-[#64d2ff]"
-                  />
-                </div>
-
-                <div className="p-3 rounded-xl border border-separator-border bg-background-secondary-default/50 space-y-2">
-                  <div className="flex items-center justify-between text-caption-1-medium">
-                    <span className="text-text-secondary">Financial runway buffer</span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
-                      84%
-                    </span>
-                  </div>
-                  <ProgressTrack
-                    percentage={84}
-                    size="sm"
-                    className="text-emerald-500"
-                  />
-                </div>
+              {/* BoardUI Progress & Meter Row (Hairline separator, no extra card boxes) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-separator-border">
+                <ProgressBar
+                  label="Weekly execution ratio"
+                  value={executionRatio}
+                  size="sm"
+                />
+                <Meter
+                  label="Financial runway buffer"
+                  value={84}
+                  valueLabel="24.2 mo"
+                  tone="success"
+                  size="sm"
+                />
               </div>
             </div>
           )}
@@ -357,7 +352,7 @@ export const HeroWindow: React.FC = () => {
           {/* ── TAB 2: ORBIT AI INTELLIGENCE ── */}
           {activeTab === 'orbit' && (
             <div className="td-popover-enter flex-1 flex flex-col justify-between min-h-0 gap-3">
-              <div className="flex-1 overflow-y-auto min-h-0 pr-1 space-y-2.5">
+              <div className="flex-1 overflow-y-auto min-h-56 max-h-72 pr-1 space-y-2.5">
                 {chatMessages.map((msg, i) => (
                   <div
                     key={i}
@@ -367,35 +362,49 @@ export const HeroWindow: React.FC = () => {
                       className={cx(
                         'max-w-[88%] rounded-2xl px-3.5 py-2.5 text-body-2-regular leading-relaxed',
                         msg.sender === 'user'
-                          ? 'bg-[#0071e3] text-text-white rounded-br-sm'
+                          ? 'bg-accent-500 text-text-white rounded-br-sm'
                           : 'bg-background-secondary-default border border-separator-border text-text-primary rounded-bl-sm space-y-2',
                       )}
                     >
                       <div>{msg.text}</div>
                       {msg.pill && (
-                        <div className="pt-2 border-t border-separator-border flex items-center justify-between gap-3 text-[11px] font-mono text-text-secondary">
-                          <span className="text-[#0071e3] dark:text-[#64d2ff] font-semibold">
+                        <div className="pt-2 border-t border-separator-border flex items-center justify-between gap-3 text-caption-1-medium font-mono text-text-secondary">
+                          <Chip variant="caption" color="blue">
                             {msg.pill}
-                          </span>
+                          </Chip>
                           <span>{msg.action}</span>
                         </div>
                       )}
                     </div>
                   </div>
                 ))}
+
+                {isOrbitThinking && (
+                  <div className="flex justify-start">
+                    <div className="rounded-2xl rounded-bl-sm bg-background-secondary-default border border-separator-border px-3.5 py-2.5">
+                      <AgentThinking
+                        variant="stars"
+                        tone="accent"
+                        label="Querying 8 relational pillars"
+                        showTimer
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2.5 pt-1 shrink-0">
                 <div className="flex flex-wrap gap-1.5">
                   {quickPrompts.map((p, idx) => (
-                    <button
+                    <Button
                       key={idx}
-                      type="button"
+                      variant="secondary"
+                      size="xs"
                       onClick={() => handleSendMessage(p)}
-                      className="px-2.5 py-1 rounded-full bg-background-secondary-default hover:bg-background-tertiary-default border border-border-button-default text-[11px] text-text-secondary hover:text-text-primary font-medium transition-colors cursor-pointer"
+                      className="rounded-full"
                     >
                       {p}
-                    </button>
+                    </Button>
                   ))}
                 </div>
 
@@ -404,31 +413,31 @@ export const HeroWindow: React.FC = () => {
                     e.preventDefault();
                     handleSendMessage();
                   }}
-                  className="relative flex items-center gap-2"
+                  className="flex items-center gap-2"
                 >
-                  <input
-                    type="text"
+                  <Input
+                    aria-label="Ask Orbit to synthesize your day"
                     value={inputPrompt}
-                    onChange={(e) => setInputPrompt(e.target.value)}
+                    onChange={setInputPrompt}
                     placeholder="Ask Orbit to synthesize your day"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-background-secondary-default border border-border-button-default text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 transition-colors"
+                    leadingIcon={RiSparkling2Line}
+                    className="flex-1"
                   />
-                  <button
+                  <IconButton
                     type="submit"
-                    className="size-9 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer active:scale-95"
+                    icon={RiSendPlane2Line}
                     aria-label="Send prompt to Orbit"
-                  >
-                    <Send className="size-4" strokeWidth={1.75} />
-                  </button>
+                    disabled={!inputPrompt.trim() || isOrbitThinking}
+                  />
                 </form>
               </div>
             </div>
           )}
 
-          {/* ── TAB 3: DEEP WORK ENCLAVE (POMODORO) ── */}
+          {/* ── TAB 3: DEEP WORK ENCLAVE (POMODORO + FEED SHIELD SWITCH) ── */}
           {activeTab === 'focus' && (
-            <div className="td-popover-enter flex-1 flex flex-col items-center justify-center text-center gap-5 my-auto min-h-0">
-              <div className="relative size-36 flex items-center justify-center shrink-0">
+            <div className="td-popover-enter flex-1 flex flex-col items-center justify-between text-center gap-4 py-2 min-h-0">
+              <div className="relative size-36 flex items-center justify-center shrink-0 my-auto">
                 <svg className="size-full -rotate-90" viewBox="0 0 140 140" aria-hidden="true">
                   <circle
                     cx="70"
@@ -443,57 +452,181 @@ export const HeroWindow: React.FC = () => {
                     cy="70"
                     r={focusRadius}
                     fill="none"
-                    stroke="#0071e3"
                     strokeWidth="6"
                     strokeLinecap="round"
                     strokeDasharray={focusCircumference}
                     strokeDashoffset={focusDashOffset}
-                    style={{ transition: 'stroke-dashoffset 300ms cubic-bezier(0.16, 1, 0.3, 1)' }}
+                    className="stroke-accent-500 transition-[stroke-dashoffset] duration-300 ease-out"
                   />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <div className="text-3xl font-semibold text-text-primary font-mono tabular-nums tracking-tight">
+                  <div className="text-display-4-semibold text-text-primary font-mono tabular-nums">
                     {formatTimer(focusSeconds)}
                   </div>
-                  <div className="text-[11px] text-text-secondary mt-0.5 font-mono">
+                  <div className="text-caption-1-medium text-text-secondary font-mono">
                     {isFocusActive ? 'Deep work active' : 'Session paused'}
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="medium"
+                  leadingIcon={isFocusActive ? RiPauseFill : RiPlayFill}
                   onClick={() => setIsFocusActive(!isFocusActive)}
-                  className="px-5 py-2 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-text-white font-semibold text-body-2-semibold flex items-center gap-2 transition-colors cursor-pointer active:scale-98"
+                  className="rounded-full px-5"
                 >
-                  {isFocusActive ? (
-                    <Pause className="size-3.5" strokeWidth={2} />
-                  ) : (
-                    <Play className="size-3.5" strokeWidth={2} />
-                  )}
-                  <span>{isFocusActive ? 'Pause flow' : 'Initiate focus'}</span>
-                </button>
-                <button
-                  type="button"
+                  {isFocusActive ? 'Pause flow' : 'Initiate focus'}
+                </Button>
+                <IconButton
+                  icon={RiRestartLine}
+                  aria-label="Reset focus session"
                   onClick={() => {
                     setIsFocusActive(false);
                     setFocusSeconds(totalFocusSeconds);
                   }}
-                  className="p-2 rounded-full bg-background-secondary-default hover:bg-background-tertiary-default text-text-secondary hover:text-text-primary border border-border-button-default transition-colors cursor-pointer"
-                  title="Reset session"
-                  aria-label="Reset focus session"
-                >
-                  <RotateCcw className="size-4" strokeWidth={1.75} />
-                </button>
+                />
               </div>
 
-              <p className="text-caption-1-regular text-text-secondary max-w-xs leading-relaxed shrink-0">
-                Distraction shielding suppresses algorithmic feeds and updates your daily planner blocks automatically.
-              </p>
+              <div className="w-full rounded-xl border border-separator-border bg-background-secondary-default px-4 py-3 flex items-center justify-between gap-4 text-left">
+                <div className="min-w-0">
+                  <div className="text-body-2-semibold text-text-primary">
+                    Feed Eradicator & Planner Lock
+                  </div>
+                  <div className="text-caption-1-regular text-text-secondary truncate">
+                    Suppresses algorithmic feeds and syncs deep-work blocks
+                  </div>
+                </div>
+                <Switch
+                  aria-label="Toggle Feed Eradicator"
+                  isSelected={shieldEnabled}
+                  onChange={setShieldEnabled}
+                />
+              </div>
             </div>
           )}
-        </AstryxSurface>
+
+          {/* ── TAB 4: CONVENTIONAL STACK VS LIFESOLVER OMNISCIENT OS ── */}
+          {activeTab === 'compare' && (
+            <div className="td-popover-enter flex-1 flex flex-col justify-between min-h-0 gap-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-separator-border">
+                <div className="flex items-center gap-2">
+                  <StatusDot color={compareArch === 'lifesolver' ? 'green' : 'yellow'} />
+                  <span className="text-body-2-semibold text-text-primary">
+                    {compareArch === 'lifesolver'
+                      ? 'LifeSolver All-in-One Workspace'
+                      : '8 Separate Apps'}
+                  </span>
+                </div>
+                <SegmentedControl
+                  aria-label="Comparison view"
+                  selectedKeys={[compareArch]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as 'legacy' | 'lifesolver' | undefined;
+                    if (next) {
+                      setAutoCyclePaused(true);
+                      setCompareArch(next);
+                    }
+                  }}
+                >
+                  <SegmentedControlItem id="legacy">8 Separate Apps</SegmentedControlItem>
+                  <SegmentedControlItem id="lifesolver">LifeSolver</SegmentedControlItem>
+                </SegmentedControl>
+              </div>
+
+              {compareArch === 'legacy' ? (
+                <div className="space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {legacyApps.map((item) => (
+                      <div
+                        key={item.app}
+                        className="rounded-xl bg-background-secondary-default/75 p-3 space-y-1"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-body-2-semibold text-text-primary">{item.app}</span>
+                          <Chip variant="caption" color="rose">
+                            {item.role}
+                          </Chip>
+                        </div>
+                        <p className="text-caption-1-regular text-text-secondary flex items-start gap-1.5">
+                          <RiCloseCircleLine className="size-3.5 shrink-0 text-status-rose-text mt-0.5" aria-hidden />
+                          <span>{item.friction}</span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-3 border-t border-separator-border space-y-2.5">
+                    <Meter
+                      label="Weekly time lost switching apps"
+                      value={78}
+                      valueLabel="14.2 hrs/wk lost"
+                      tone="error"
+                      size="sm"
+                    />
+                    <div className="flex items-center justify-between gap-2 text-caption-1-medium text-text-secondary">
+                      <span>Apps talking to each other: None</span>
+                      <Button size="xs" variant="primary" onClick={() => setCompareArch('lifesolver')}>
+                        See LifeSolver
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-body-2-semibold text-text-primary flex items-center gap-1.5">
+                        <RiShieldCheckLine className="size-4 text-accent-600 shrink-0" aria-hidden />
+                        <span>All 8 tools working together seamlessly</span>
+                      </span>
+                      <Chip variant="caption" color="lime" className="shrink-0">
+                        Connected
+                      </Chip>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-caption-1-medium">
+                      <div className="rounded-xl bg-background-secondary-default/75 px-3 py-2.5 flex items-center gap-2">
+                        <RiCheckboxCircleFill className="size-4 text-accent-600 shrink-0" aria-hidden />
+                        <span className="text-text-primary truncate">Schedule adapts to sleep</span>
+                      </div>
+                      <div className="rounded-xl bg-background-secondary-default/75 px-3 py-2.5 flex items-center gap-2">
+                        <RiCheckboxCircleFill className="size-4 text-accent-600 shrink-0" aria-hidden />
+                        <span className="text-text-primary truncate">Notes + smart flashcards</span>
+                      </div>
+                      <div className="rounded-xl bg-background-secondary-default/75 px-3 py-2.5 flex items-center gap-2">
+                        <RiCheckboxCircleFill className="size-4 text-accent-600 shrink-0" aria-hidden />
+                        <span className="text-text-primary truncate">Budgets + savings runway</span>
+                      </div>
+                      <div className="rounded-xl bg-background-secondary-default/75 px-3 py-2.5 flex items-center gap-2">
+                        <RiCheckboxCircleFill className="size-4 text-accent-600 shrink-0" aria-hidden />
+                        <span className="text-text-primary truncate">Private vault + Orbit AI</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-separator-border space-y-2.5">
+                    <Meter
+                      label="Time reclaimed every week"
+                      value={94}
+                      valueLabel="+14.2 hrs/wk"
+                      tone="success"
+                      size="sm"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-caption-1-medium text-text-secondary">
+                      <span>
+                        Smart adjustment: Slept 5.4h → <strong className="text-text-primary">Protects 90m recharge</strong>
+                      </span>
+                      <Button size="xs" variant="secondary" onClick={() => setActiveTab('cockpit')}>
+                        View Today
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

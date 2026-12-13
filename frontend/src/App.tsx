@@ -6,6 +6,7 @@ import { QuickDashboardView } from './Dashboard/QuickDashboardView';
 import { AuthPage } from './Auth/AuthPage';
 import { FinancePage } from './Finance';
 import { PlannerPage } from './Planner/PlannerPage';
+import { SuperAdminPage } from './Admin';
 import { VerticalPlaceholderPage } from './_core/VerticalPlaceholderPage';
 
 function AppRoutes() {
@@ -37,12 +38,21 @@ function AppRoutes() {
       <Route 
         path="/dashboard" 
         element={
-          <QuickDashboardView onBackToLanding={() => navigate('/')} />
+          isAuthenticated ? (
+            <QuickDashboardView onBackToLanding={() => navigate('/')} />
+          ) : (
+            <Navigate to="/auth?mode=login" replace />
+          )
         } 
       />
 
       {/* ── Vertical 1: Planner OS ── */}
-      <Route path="/planner" element={<PlannerPage />} />
+      <Route 
+        path="/planner" 
+        element={
+          isAuthenticated ? <PlannerPage /> : <Navigate to="/auth?mode=login" replace />
+        } 
+      />
 
       {/* ── Vertical 2: Mind OS ── */}
       <Route path="/mind" element={<VerticalPlaceholderPage />} />
@@ -71,8 +81,18 @@ function AppRoutes() {
       <Route path="/copilot" element={<VerticalPlaceholderPage />} />
 
       {/* ── System & Utilities ── */}
-      <Route path="/admin" element={<VerticalPlaceholderPage />} />
-      <Route path="/sysadmin" element={<VerticalPlaceholderPage />} />
+      <Route
+        path="/admin"
+        element={
+          isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
+        }
+      />
+      <Route
+        path="/sysadmin"
+        element={
+          isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
+        }
+      />
       <Route path="/settings" element={<VerticalPlaceholderPage />} />
       <Route path="/support" element={<VerticalPlaceholderPage />} />
 

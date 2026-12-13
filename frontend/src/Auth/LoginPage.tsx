@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../_core/AuthContext';
 import { useTheme } from '../_core/ThemeContext';
 import { AuthShell } from './AuthShell';
-import { Mail, KeyRound, ArrowRight, Eye, EyeOff, Zap, ShieldCheck, Check } from 'lucide-react';
+import { GoogleAuthButton } from './GoogleAuthButton';
+import { Mail, KeyRound, ArrowRight, Eye, EyeOff, Check } from 'lucide-react';
 
 interface LoginPageProps {
   onNavigateRegister?: () => void;
@@ -15,7 +16,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   onNavigateForgotPassword,
   onSuccess
 }) => {
-  const { loginWithCredentials } = useAuth();
+  const { loginWithCredentials, startGoogleAuth } = useAuth();
   const { isDark } = useTheme();
 
   const [email, setEmail] = useState('');
@@ -23,6 +24,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [keepLoggedIn, setKeepLoggedIn] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -40,24 +42,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleDevQuickSignIn = async () => {
+  const handleGoogleContinue = async () => {
     setError(null);
-    setIsLoading(true);
+    setGoogleLoading(true);
     try {
-      await loginWithCredentials('adnan@orbit.dev', 'Password123!');
-      onSuccess?.();
+      await startGoogleAuth('login');
     } catch (err: any) {
-      setError(err?.message || 'Quick sign in failed');
-    } finally {
-      setIsLoading(false);
+      setError(err?.message || 'Google authentication failed');
+      setGoogleLoading(false);
     }
   };
 
   return (
     <AuthShell
       title="Welcome Back"
-      subtitle="Sign in to your private LifeSolver session and encrypted vault"
-      badge="Persistent Hard Session"
+      subtitle="Sign in to your LifeSolver account"
       footerLink={{
         text: "Don't have an account yet?",
         actionText: 'Create account',
@@ -128,7 +127,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your vault password"
+              placeholder="Enter your password"
               className={`w-full pl-10 pr-12 h-12 rounded-2xl text-base sm:text-sm font-apple-text transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
                 isDark 
                   ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-500 focus:border-[#0071e3]' 
@@ -160,7 +159,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               {keepLoggedIn && <Check className="w-3 h-3 stroke-[3]" />}
             </div>
             <span className={isDark ? 'text-zinc-300' : 'text-zinc-700'}>
-              Keep me logged in indefinitely
+              Keep me signed in
             </span>
           </label>
         </div>
@@ -175,40 +174,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
           ) : (
             <>
-              <span>Sign In to LifeSolver</span>
+              <span>Sign in to LifeSolver</span>
               <ArrowRight className="w-4 h-4" />
             </>
           )}
         </button>
       </form>
 
-      {/* Quick Developer / Demo Sign In */}
-      <div className="pt-2">
-        <button
-          type="button"
-          onClick={handleDevQuickSignIn}
+      {/* Google OAuth Sign In */}
+      <div className="pt-2 space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="flex-1 border-t border-separator-border" />
+          <span className="text-[11px] text-text-tertiary">or</span>
+          <div className="flex-1 border-t border-separator-border" />
+        </div>
+        <GoogleAuthButton
+          onClick={handleGoogleContinue}
           disabled={isLoading}
-          className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-xs transition-all cursor-pointer ${
-            isDark 
-              ? 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white' 
-              : 'bg-zinc-100/80 hover:bg-zinc-100 border-zinc-200 text-zinc-700 hover:text-zinc-950 shadow-sm'
-          }`}
-        >
-          <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 rounded-lg bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
-              <Zap className="w-3.5 h-3.5 fill-cyan-400/20" />
-            </div>
-            <span className="font-semibold">Quick Sign In (adnan@orbit.dev)</span>
-          </div>
-          <span className="text-[11px] font-mono text-cyan-600 dark:text-cyan-400 font-bold">
-            1-Click &rarr;
-          </span>
-        </button>
-      </div>
-
-      <div className="pt-2 flex items-center justify-center space-x-1.5 text-[11px] text-zinc-500 font-apple-text">
-        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 stroke-[2]" />
-        <span>Hardware-Accelerated Web Crypto · PBKDF2 SHA-256</span>
+          loading={googleLoading}
+          label="Continue with Google"
+        />
       </div>
     </AuthShell>
   );

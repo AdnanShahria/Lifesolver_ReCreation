@@ -110,7 +110,7 @@ async function handleCreateSubtask(c: any, taskId: string) {
     return jsonOk(c, { subtask: created }, 201);
   } catch (error: any) {
     console.error('Create subtask error:', error);
-    return jsonError(c, error?.message || 'Failed to create subtask', 'CREATE_SUBTASK_ERROR', 500);
+    return jsonError(c, 'Failed to create subtask', 'CREATE_SUBTASK_ERROR', 500);
   }
 }
 
@@ -164,7 +164,7 @@ async function handleUpdateSubtask(c: any, id: string) {
     return jsonOk(c, { subtask: updated });
   } catch (error: any) {
     console.error('Update subtask error:', error);
-    return jsonError(c, error?.message || 'Failed to update subtask', 'UPDATE_SUBTASK_ERROR', 500);
+    return jsonError(c, 'Failed to update subtask', 'UPDATE_SUBTASK_ERROR', 500);
   }
 }
 
@@ -199,7 +199,7 @@ async function handleDeleteSubtask(c: any, id: string) {
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {
     console.error('Delete subtask error:', error);
-    return jsonError(c, error?.message || 'Failed to delete subtask', 'DELETE_SUBTASK_ERROR', 500);
+    return jsonError(c, 'Failed to delete subtask', 'DELETE_SUBTASK_ERROR', 500);
   }
 }
 

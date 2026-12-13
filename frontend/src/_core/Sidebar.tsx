@@ -57,8 +57,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user, subscription, logout } = useAuth();
   const globalTheme = useTheme();
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatarUrl]);
+
+  const userInitials = user?.name
+    ? user.name.slice(0, 2).toUpperCase()
+    : user?.email
+      ? user.email.slice(0, 2).toUpperCase()
+      : 'U';
+
+  const planLabel =
+    subscription?.planId === 'elite'
+      ? 'Elite Plan'
+      : subscription?.planId === 'pro'
+        ? 'Pro Plan'
+        : 'Free Plan';
 
   const theme = propTheme || globalTheme.theme;
   const onToggleTheme = propToggleTheme || globalTheme.toggleTheme;
@@ -606,17 +624,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <div className="flex items-center space-x-2.5 min-w-0">
                 {/* User Avatar */}
-                <div className="rounded-full bg-linear-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-sm ring-2 ring-violet-500/20 size-8">
-                  {user?.name ? user.name.slice(0, 2).toUpperCase() : 'AS'}
+                <div className="rounded-full overflow-hidden bg-linear-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-sm ring-2 ring-violet-500/20 size-8">
+                  {user?.avatarUrl && !avatarError ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user?.name || 'User avatar'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarError(true)}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <span>{userInitials}</span>
+                  )}
                 </div>
 
                 {isExpanded && (
                   <div className="text-left min-w-0">
                     <div className="text-xs font-bold truncate text-zinc-900 dark:text-white">
-                      {user?.name || 'Adnan'}
+                      {user?.name || 'Account'}
                     </div>
                     <div className="text-[10px] text-zinc-500 truncate font-medium dark:text-zinc-400">
-                      {user?.email || 'adnan@lifesolver.app'}
+                      {user?.email || ''}
                     </div>
                   </div>
                 )}
@@ -637,13 +665,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {/* User Info Header */}
                 <div className="px-3 py-2 border-b border-black/6 mb-1.5 dark:border-white/8">
                   <div className="text-xs font-bold text-zinc-900 dark:text-white">
-                    {user?.name || 'Adnan Shahria'}
+                    {user?.name || 'Account'}
                   </div>
                   <div className="text-[11px] text-zinc-500 truncate dark:text-zinc-400">
-                    {user?.email || 'adnan@lifesolver.app'}
+                    {user?.email || ''}
                   </div>
                   <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 text-[10px] font-bold border border-emerald-500/20 dark:text-emerald-300">
-                    Pro Plan · Unlimited
+                    {planLabel}
                   </span>
                 </div>
 
@@ -680,11 +708,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => {
                       setUserMenuOpen(false);
                       logout();
+                      navigate('/');
                     }}
                     className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-red-600 flex items-center space-x-2 transition-colors dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
                   >
                     <LogOut className="size-3.5" />
-                    <span>Log Out Session</span>
+                    <span>Sign Out</span>
                   </button>
                 </div>
               </div>

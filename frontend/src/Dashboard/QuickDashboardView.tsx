@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../_core/AuthContext';
 import { useTheme } from '../_core/ThemeContext';
@@ -29,6 +29,22 @@ interface QuickDashboardViewProps {
 export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackToLanding }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatarUrl]);
+
+  const userInitials = user?.name
+    ? user.name.slice(0, 2).toUpperCase()
+    : user?.email
+      ? user.email.slice(0, 2).toUpperCase()
+      : 'U';
+
+  const handleSignOut = () => {
+    logout();
+    navigate('/');
+  };
 
   const { theme, isDark, toggleTheme } = useTheme();
 
@@ -64,34 +80,46 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
               <span>Landing Page</span>
             </button>
             <div className={`h-5 w-px ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`} />
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center font-bold text-xs text-white">
-                LS
+            <div className="flex items-center space-x-2.5">
+              <div className="w-8 h-8 rounded-full overflow-hidden bg-violet-600 flex items-center justify-center font-bold text-xs text-white shrink-0">
+                {user?.avatarUrl && !avatarError ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user?.name || 'User avatar'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarError(true)}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span>{userInitials}</span>
+                )}
               </div>
               <div>
                 <div className={`text-xs font-bold leading-none ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                  LifeSolver Command Cockpit
+                  {user?.name || 'Account'}
                 </div>
-                <div className="text-[10px] text-emerald-500 font-mono mt-0.5">Session: {user?.email}</div>
+                <div className={`text-[11px] mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {user?.email || ''}
+                </div>
               </div>
             </div>
           </div>
 
           <div className="flex items-center space-x-3">
-            <div className={`hidden sm:flex items-center space-x-2 text-xs font-mono px-3 py-1.5 rounded-xl border ${
+            <div className={`hidden sm:flex items-center space-x-2 text-xs px-3 py-1.5 rounded-xl border ${
               isDark
                 ? 'text-zinc-400 bg-zinc-900/80 border-zinc-800'
                 : 'text-zinc-600 bg-zinc-100/90 border-zinc-200'
             }`}>
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Cloudflare D1 Edge Synchronized</span>
+              <span>Synced</span>
             </div>
             <button
-              onClick={logout}
-              className="px-3.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/25 text-xs font-medium flex items-center space-x-1.5 transition-all"
+              onClick={handleSignOut}
+              className="px-3.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/25 text-xs font-medium flex items-center space-x-1.5 transition-all cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>End Session</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </div>
@@ -103,12 +131,12 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             : 'bg-gradient-to-r from-violet-50/90 via-white to-indigo-50/90 border-violet-200 shadow-sm text-zinc-900'
         }`}>
           <div className="max-w-2xl space-y-3 relative z-10">
-            <div className="inline-flex items-center space-x-2 text-xs font-mono text-violet-500 bg-violet-500/10 px-2.5 py-1 rounded-md border border-violet-500/20">
+            <div className="inline-flex items-center space-x-2 text-xs text-violet-500 bg-violet-500/10 px-2.5 py-1 rounded-md border border-violet-500/20">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Commander Access Confirmed</span>
+              <span>Dashboard</span>
             </div>
             <h1 className={`text-2xl sm:text-4xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-              Welcome back, {user?.name || 'Commander'}.
+              Welcome back, {user?.name || 'there'}.
             </h1>
             <p className={`text-xs sm:text-sm ${isDark ? 'text-zinc-300' : 'text-zinc-600'} leading-relaxed`}>
               All 8 verticals are synchronized with zero entropy. Your daily equilibrium is currently at <strong className="text-emerald-500 font-mono">94.8%</strong>.

@@ -123,6 +123,7 @@ export async function signUserToken(
       sub: user.id,
       email: user.email,
       name: user.name,
+      purpose: 'session',
       iat: now,
       exp: now + expiresInSeconds
     },

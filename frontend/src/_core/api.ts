@@ -65,7 +65,12 @@ export const api = {
 
       const data = await parseResponsePayload(response);
       if (!response.ok || (data && data.ok === false)) {
-        throw new Error(data?.message || `Request failed with status ${response.status}`);
+        const message =
+          data?.message ||
+          (response.status >= 500
+            ? 'Unable to connect to the server. Please make sure the backend service is running and try again.'
+            : `Request failed with status ${response.status}`);
+        throw new Error(message);
       }
 
       return (data?.data !== undefined ? data.data : data) as T;

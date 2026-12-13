@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import { useTheme } from '../../_core/ThemeContext';
 import {
   Inbox,
   CalendarDays,
@@ -17,7 +16,11 @@ import {
   Trash2,
   FolderPlus,
   Ban,
-  CheckCircle2
+  CheckCircle2,
+  Mail,
+  AlertCircle,
+  Flag,
+  Pin
 } from 'lucide-react';
 import type { SmartView, TaskList } from '../types';
 import {
@@ -31,6 +34,8 @@ import {
   useToggleFolderCollapse,
   getIsoDate
 } from '../hooks/usePlanner';
+import type { QuickFocusFilter } from './PlannerInsightsBar';
+import { cx } from '@/utils/cx';
 
 interface PlannerSidebarProps {
   activeSmartView: SmartView | null;
@@ -41,20 +46,41 @@ interface PlannerSidebarProps {
   onSelectTag: (tag: string | null) => void;
   selectedDate: string | null;
   onSelectDate: (date: string | null) => void;
+  activeQuickFilter?: QuickFocusFilter;
+  onSelectQuickFilter?: (filter: QuickFocusFilter) => void;
+  orbitmailFilter?: boolean;
+  onToggleOrbitMailFilter?: () => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
   onOpenCreateTask?: () => void;
 }
 
 const PRESET_COLORS = [
-  '#8b5cf6', // Violet
-  '#06b6d4', // Cyan
-  '#6366f1', // Indigo
-  '#10b981', // Emerald
-  '#f59e0b', // Amber
-  '#f43f5e', // Rose
-  '#ec4899', // Pink
+  '#8b5cf6',
+  '#4772FA',
+  '#06b6d4',
+  '#10b981',
+  '#f59e0b',
+  '#f43f5e',
+  '#ec4899'
 ];
+
+const TAG_DOT_COLORS = [
+  '#FFB000',
+  '#8b5cf6',
+  '#f43f5e',
+  '#10b981',
+  '#4772FA',
+  '#06b6d4'
+];
+
+function getTagDotColor(tag: string): string {
+  let hash = 0;
+  for (let i = 0; i < tag.length; i++) {
+    hash = (hash * 31 + tag.charCodeAt(i)) | 0;
+  }
+  return TAG_DOT_COLORS[Math.abs(hash) % TAG_DOT_COLORS.length];
+}
 
 export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   activeSmartView,
@@ -65,11 +91,13 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   onSelectTag,
   selectedDate,
   onSelectDate,
+  activeQuickFilter = 'all',
+  onSelectQuickFilter,
+  orbitmailFilter = false,
+  onToggleOrbitMailFilter,
   isMobileOpen = false,
-  onCloseMobile,
-  onOpenCreateTask
+  onCloseMobile
 }) => {
-  const { isDark } = useTheme();
   const { data: stats } = usePlannerStats();
   const { data: lists = [] } = useTaskLists();
   const { data: folders = [] } = useTaskFolders();
@@ -80,7 +108,8 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   const createFolderMutation = useCreateFolder();
   const toggleFolderMutation = useToggleFolderCollapse();
 
-  // MiniCalendar State
+  // MiniCalendar State (toggleable inside Filters)
+  const [showCalendar, setShowCalendar] = useState(false);
   const [calDate, setCalDate] = useState(() => new Date());
 
   // New List / Folder Form states
@@ -92,20 +121,21 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
-  // Extract unique tags from tasks
+  const nonInboxLists = useMemo(() => lists.filter((l) => !l.isInbox), [lists]);
+
   const availableTags = useMemo(() => {
     const tagsSet = new Set<string>();
     allTasks.forEach((t) => {
+      if (t.status === 'trashed') return;
       (t.tags || []).forEach((tg) => tagsSet.add(tg.toLowerCase()));
     });
     return Array.from(tagsSet);
   }, [allTasks]);
 
-  // Set of dates that have tasks due
   const taskDatesMap = useMemo(() => {
     const map = new Map<string, number>();
     allTasks.forEach((t) => {
-      if (t.dueDate && !t.completed) {
+      if (t.dueDate && !t.completed && t.status !== 'trashed') {
         map.set(t.dueDate, (map.get(t.dueDate) || 0) + 1);
       }
     });
@@ -119,12 +149,10 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   const todayStr = getIsoDate(0);
 
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstDayIndex = new Date(year, month, 1).getDay(); // 0 for Sun
+  const firstDayIndex = new Date(year, month, 1).getDay();
 
   const daysGrid = useMemo(() => {
     const grid: { dayNum: number; dateStr: string; isCurrentMonth: boolean }[] = [];
-
-    // Previous month padding
     const prevMonthDays = new Date(year, month, 0).getDate();
     for (let i = firstDayIndex - 1; i >= 0; i--) {
       const d = prevMonthDays - i;
@@ -133,14 +161,10 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       const dateStr = `${prevY}-${String(prevM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       grid.push({ dayNum: d, dateStr, isCurrentMonth: false });
     }
-
-    // Current month
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       grid.push({ dayNum: d, dateStr, isCurrentMonth: true });
     }
-
-    // Next month padding
     const remaining = 35 - grid.length > 0 ? 35 - grid.length : 42 - grid.length;
     for (let d = 1; d <= remaining; d++) {
       const nextM = month === 11 ? 0 : month + 1;
@@ -148,28 +172,17 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       const dateStr = `${nextY}-${String(nextM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       grid.push({ dayNum: d, dateStr, isCurrentMonth: false });
     }
-
     return grid;
   }, [year, month, firstDayIndex, daysInMonth]);
-
-  const handlePrevMonth = () => {
-    setCalDate(new Date(year, month - 1, 1));
-  };
-
-  const handleNextMonth = () => {
-    setCalDate(new Date(year, month + 1, 1));
-  };
 
   const handleCreateList = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newListName.trim()) return;
-
     await createListMutation.mutateAsync({
       name: newListName.trim(),
       color: newListColor,
       folderId: newListFolderId || undefined
     });
-
     setNewListName('');
     setIsAddingList(false);
   };
@@ -177,7 +190,6 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFolderName.trim()) return;
-
     await createFolderMutation.mutateAsync(newFolderName.trim());
     setNewFolderName('');
     setIsAddingFolder(false);
@@ -188,9 +200,16 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
     label: string,
     Icon: React.ElementType,
     count?: number,
-    iconColor?: string
+    iconColor?: string,
+    extraBadge?: React.ReactNode
   ) => {
-    const isSelected = activeSmartView === view && !activeListId && !activeTag && !selectedDate;
+    const isSelected =
+      activeSmartView === view &&
+      !activeListId &&
+      !activeTag &&
+      !selectedDate &&
+      !orbitmailFilter;
+
     return (
       <button
         key={view}
@@ -202,78 +221,71 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           onSelectDate(null);
           if (onCloseMobile) onCloseMobile();
         }}
-        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all group select-none ${
+        className={cx(
+          'td-pill-slide td-pressable w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium group select-none',
           isSelected
-            ? isDark
-              ? 'bg-white/12 text-white shadow-xs border border-white/[0.14] font-semibold'
-              : 'bg-white text-zinc-950 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-gray-200/80 font-semibold'
-            : isDark
-            ? 'text-zinc-400 hover:text-white hover:bg-white/4'
-            : 'text-zinc-600 hover:text-zinc-950 hover:bg-black/4'
-        }`}
+            ? 'bg-background-primary-default text-text-primary shadow-card border border-border-button-default font-semibold'
+            : 'text-text-secondary border border-transparent hover:text-text-primary hover:bg-background-secondary-default/70'
+        )}
       >
-        <div className="flex items-center space-x-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Icon
-            className={`shrink-0 transition-colors size-4 ${
-              iconColor || (isSelected ? 'text-[#4772FA]' : 'text-zinc-400')
-            }`}
+            className={cx(
+              'shrink-0 size-4 transition-colors',
+              iconColor || (isSelected ? 'text-accent-500' : 'text-text-tertiary')
+            )}
           />
           <span className="truncate">{label}</span>
         </div>
-        {count !== undefined && count > 0 && (
-          <span
-            className={`px-2 py-0.5 text-[10px] font-mono rounded-full font-medium ${
-              isSelected
-                ? 'bg-blue-100 text-[#4772FA] dark:bg-blue-950 dark:text-blue-300'
-                : isDark
-                ? 'bg-zinc-800 text-zinc-400'
-                : 'bg-black/6 text-zinc-600 group-hover:text-zinc-950'
-            }`}
-          >
-            {count}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {extraBadge}
+          {count !== undefined && count > 0 && (
+            <span
+              className={cx(
+                'px-1.5 py-0.5 text-[11px] font-mono tabular-nums rounded-md',
+                isSelected ? 'text-accent-500 font-semibold' : 'text-text-tertiary'
+              )}
+            >
+              {count}
+            </span>
+          )}
+        </div>
       </button>
     );
   };
 
   const renderListRow = (list: TaskList) => {
     const isSelected = activeListId === list.id && !selectedDate && !activeTag;
+    const count = list.activeCount ?? list.taskCount ?? 0;
+
     return (
       <div
         key={list.id}
-        className={`group flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-all select-none ${
-          isSelected
-            ? isDark
-              ? 'bg-zinc-800 text-white shadow-xs border border-white/8 font-semibold'
-              : 'bg-white text-zinc-950 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-black/6 font-semibold'
-            : isDark
-            ? 'text-zinc-400 hover:text-white hover:bg-white/4'
-            : 'text-zinc-600 hover:text-zinc-950 hover:bg-black/4'
-        }`}
         onClick={() => {
           onSelectListId(list.id);
           onSelectTag(null);
           onSelectDate(null);
           if (onCloseMobile) onCloseMobile();
         }}
+        className={cx(
+          'td-pill-slide group flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer select-none',
+          isSelected
+            ? 'bg-background-primary-default text-text-primary shadow-card border border-border-button-default font-semibold'
+            : 'text-text-secondary border border-transparent hover:text-text-primary hover:bg-background-secondary-default/70'
+        )}
       >
-        <div className="flex items-center space-x-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className="rounded-full shrink-0 shadow-sm ring-1 ring-black/8 size-2.5"
+            className="rounded-full shrink-0 size-2.5"
             style={{ backgroundColor: list.color }}
           />
           <span className="truncate">{list.name}</span>
         </div>
 
-        <div className="flex items-center space-x-1">
-          {list.taskCount !== undefined && list.taskCount > 0 && (
-            <span
-              className={`px-1.5 py-0.5 text-[10px] font-mono rounded-full ${
-                isSelected ? 'bg-violet-100 text-violet-700' : 'bg-black/6 text-[#6e6e73]'
-              }`}
-            >
-              {list.taskCount}
+        <div className="flex items-center gap-1">
+          {count > 0 && (
+            <span className="px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-text-tertiary">
+              {count}
             </span>
           )}
           <button
@@ -289,7 +301,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                 }
               }
             }}
-            className="opacity-0 p-1 rounded-md text-[#8d8d93] transition-opacity group-hover:opacity-100 hover:text-red-500 hover:bg-red-50"
+            className="opacity-0 p-1 rounded-md text-text-tertiary transition-opacity group-hover:opacity-100 hover:text-status-rose-text hover:bg-status-rose-background"
           >
             <Trash2 className="size-3.5" />
           </button>
@@ -298,187 +310,149 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
     );
   };
 
+  const eisenhowerPriorityCount =
+    (stats?.eisenhower?.q1 ?? 0) + (stats?.eisenhower?.q2 ?? 0);
+
   return (
     <>
-      {/* Mobile Backdrop */}
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-black/25 backdrop-blur-sm z-30 lg:hidden"
+          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30 lg:hidden"
         />
       )}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 w-[86vw] max-w-xs shrink-0 flex flex-col transition-transform duration-300 font-sans apple-sidebar-material lg:static lg:z-20 sm:w-72 ${
-          isDark ? 'text-zinc-100' : 'text-zinc-900'
-        } ${
+        className={cx(
+          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col transition-transform duration-300 font-sans apple-sidebar-material text-text-primary lg:static lg:z-20 sm:w-64',
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        )}
       >
         {/* Mobile Header Close */}
-        <div className={`lg:hidden flex items-center justify-between p-4 border-b ${
-          isDark ? 'bg-[#12131a] border-white/8' : 'bg-white border-black/6'
-        }`}>
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+        <div className="lg:hidden flex items-center justify-between p-4 border-b border-separator-border bg-background-primary-default">
+          <span className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">
             Planner Navigation
           </span>
           <button
             type="button"
             onClick={onCloseMobile}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+            className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        {/* Scrollable Container */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 space-y-6 custom-scrollbar">
-          {/* ── MiniCalendar (Apple Calendar Style) ── */}
-          <div className="rounded-2xl p-3.5 apple-card-glass">
-            <div className="flex items-center justify-between mb-2.5 px-1">
-              <span className="text-xs font-bold text-zinc-900 tracking-tight dark:text-white">
-                {monthName}
-              </span>
-              <div className="flex items-center space-x-1">
-                <button
-                  type="button"
-                  onClick={handlePrevMonth}
-                  className="p-1 rounded-lg text-zinc-400 transition-colors hover:text-zinc-900 hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-5 custom-scrollbar">
+          {/* ── Smart Views (TickTick Order) ── */}
+          <div className="space-y-0.5">
+            {renderSmartNavItem(
+              'today',
+              'Today',
+              CalendarDays,
+              stats?.todayCount,
+              'text-[#4772FA]',
+              stats && stats.overdueCount > 0 ? (
+                <span
+                  title={`${stats.overdueCount} overdue`}
+                  className="px-1.5 py-0.5 rounded-md bg-status-rose-background text-status-rose-text text-[10px] font-mono font-semibold tabular-nums"
                 >
-                  <ChevronLeft className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNextMonth}
-                  className="p-1 rounded-lg text-zinc-400 transition-colors hover:text-zinc-900 hover:bg-black/4 dark:hover:text-white dark:hover:bg-white/6"
-                >
-                  <ChevronRight className="size-3.5" />
-                </button>
+                  {stats.overdueCount} late
+                </span>
+              ) : null
+            )}
+            {renderSmartNavItem(
+              'tomorrow',
+              'Tomorrow',
+              Calendar,
+              stats?.tomorrowCount,
+              'text-[#FFB000]'
+            )}
+            {renderSmartNavItem(
+              '7days',
+              'Next 7 Days',
+              CalendarRange,
+              stats?.next7DaysCount,
+              'text-[#8b5cf6]'
+            )}
+            {renderSmartNavItem(
+              'inbox',
+              'Inbox',
+              Inbox,
+              stats?.inboxCount,
+              'text-[#4772FA]'
+            )}
+            {renderSmartNavItem(
+              'matrix',
+              'Eisenhower Matrix',
+              Grid2X2,
+              eisenhowerPriorityCount > 0 ? eisenhowerPriorityCount : undefined,
+              'text-emerald-500'
+            )}
+            {renderSmartNavItem(
+              'all',
+              'All Tasks',
+              ListCheck,
+              stats?.allCount,
+              'text-cyan-500'
+            )}
+          </div>
+
+          {/* ── Lists & Folders ── */}
+          <div className="space-y-1.5 pt-2 border-t border-separator-border">
+            <div className="flex items-center justify-between px-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-text-tertiary tracking-wide">
+                  Lists
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-background-secondary-default border border-separator-border text-[10px] font-mono tabular-nums text-text-tertiary">
+                  Used: {nonInboxLists.length}
+                </span>
               </div>
-            </div>
-
-            {/* Weekday headers */}
-            <div className="grid grid-cols-7 text-center text-[10px] font-semibold text-[#8d8d93] mb-1.5">
-              <span>Su</span>
-              <span>Mo</span>
-              <span>Tu</span>
-              <span>We</span>
-              <span>Th</span>
-              <span>Fr</span>
-              <span>Sa</span>
-            </div>
-
-            {/* Calendar Days Matrix */}
-            <div className="grid grid-cols-7 gap-1 text-center">
-              {daysGrid.map((cell, idx) => {
-                const isToday = cell.dateStr === todayStr;
-                const isSelected = selectedDate === cell.dateStr;
-                const hasTasks = (taskDatesMap.get(cell.dateStr) || 0) > 0;
-
-                return (
-                  <button
-                    key={`${cell.dateStr}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      if (selectedDate === cell.dateStr) {
-                        onSelectDate(null);
-                      } else {
-                        onSelectDate(cell.dateStr);
-                        onSelectListId(null);
-                        onSelectTag(null);
-                      }
-                      if (onCloseMobile) onCloseMobile();
-                    }}
-                    className={`relative h-7 rounded-xl text-xs font-medium flex flex-col items-center justify-center transition-all ${
-                      isSelected
-                        ? 'bg-violet-600 text-white font-bold shadow-md shadow-violet-600/30'
-                        : isToday
-                        ? 'bg-violet-500/15 text-violet-700 font-bold border border-violet-500/30 dark:text-violet-300'
-                        : cell.isCurrentMonth
-                        ? isDark ? 'text-zinc-200 hover:bg-white/6' : 'text-[#1d1d1f] hover:bg-black/4'
-                        : 'text-[#c7c7cc] dark:text-zinc-600 hover:text-[#8d8d93]'
-                    }`}
-                  >
-                    <span>{cell.dayNum}</span>
-                    {hasTasks && (
-                      <span
-                        className={`absolute bottom-0.5 rounded-full size-1 ${
-                          isSelected ? 'bg-white' : 'bg-violet-500'
-                        }`}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ── Smart Views Section ── */}
-          <div className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-semibold text-[#8d8d93] tracking-widest uppercase">
-              Smart Views
-            </div>
-            {renderSmartNavItem('inbox', 'Inbox', Inbox, stats?.inboxCount, 'text-[#4772FA]')}
-            {renderSmartNavItem('today', 'Today', CalendarDays, stats?.todayCount, 'text-[#4772FA]')}
-            {renderSmartNavItem('tomorrow', 'Tomorrow', Calendar, stats?.tomorrowCount, 'text-[#FFB000]')}
-            {renderSmartNavItem('7days', 'Next 7 Days', CalendarRange, stats?.next7DaysCount, 'text-[#8B5CF6]')}
-            {renderSmartNavItem('matrix', 'Eisenhower Matrix', Grid2X2, undefined, 'text-[#10B981]')}
-            {renderSmartNavItem('all', 'All Tasks', ListCheck, stats?.allCount, 'text-[#06B6D4]')}
-            {renderSmartNavItem('wont_do', "Won't Do", Ban, stats?.wontDoCount, 'text-[#64748B]')}
-            {renderSmartNavItem('completed', 'Completed', CheckCircle2, stats?.completedCount, 'text-[#10B981]')}
-          </div>
-
-          {/* ── Project Folders & Lists ── */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between px-3">
-              <span className="text-[10px] font-semibold text-[#8d8d93] tracking-widest uppercase">
-                Projects &amp; Lists
-              </span>
-              <div className="flex items-center space-x-1">
+              <div className="flex items-center gap-0.5">
                 <button
                   type="button"
                   title="New Folder"
-                  onClick={() => setIsAddingFolder(true)}
-                  className="p-1 rounded-lg text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
+                  onClick={() => setIsAddingFolder((v) => !v)}
+                  className="p-1 rounded-lg text-text-tertiary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
                 >
                   <FolderPlus className="size-3.5" />
                 </button>
                 <button
                   type="button"
                   title="New List"
-                  onClick={() => setIsAddingList(true)}
-                  className="p-1 rounded-lg text-[#8d8d93] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
+                  onClick={() => setIsAddingList((v) => !v)}
+                  className="p-1 rounded-lg text-text-tertiary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
                 >
                   <Plus className="size-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* Folder creation form */}
             {isAddingFolder && (
               <form
                 onSubmit={handleCreateFolder}
-                className="p-3 rounded-2xl bg-white border border-black/8 shadow-sm space-y-2 animate-in fade-in"
+                className="td-section-collapse p-2.5 rounded-2xl bg-background-primary-default border border-border-button-default shadow-card space-y-2"
               >
                 <input
                   type="text"
                   autoFocus
-                  placeholder="Folder Name..."
+                  placeholder="Folder name..."
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-secondary-default border border-border-button-default text-xs text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
                 />
-                <div className="flex items-center justify-end space-x-1.5">
+                <div className="flex items-center justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={() => setIsAddingFolder(false)}
-                    className="px-2.5 py-1 text-[11px] text-[#6e6e73] hover:text-[#1d1d1f]"
+                    className="px-2 py-1 text-[11px] text-text-secondary hover:text-text-primary"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-3 py-1 text-[11px] bg-violet-600 text-white rounded-lg font-semibold shadow-sm hover:bg-violet-700"
+                    className="px-2.5 py-1 text-[11px] bg-accent-600 text-text-white rounded-lg font-semibold hover:bg-accent-700"
                   >
                     Create
                   </button>
@@ -486,42 +460,40 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
               </form>
             )}
 
-            {/* List creation form */}
             {isAddingList && (
               <form
                 onSubmit={handleCreateList}
-                className="p-3 rounded-2xl bg-white border border-black/8 shadow-sm space-y-2.5 animate-in fade-in"
+                className="td-section-collapse p-2.5 rounded-2xl bg-background-primary-default border border-border-button-default shadow-card space-y-2"
               >
                 <input
                   type="text"
                   autoFocus
-                  placeholder="List Name..."
+                  placeholder="List name..."
                   value={newListName}
                   onChange={(e) => setNewListName(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/6 text-xs text-[#1d1d1f] placeholder:text-[#8d8d93] focus:outline-none focus:border-violet-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-background-secondary-default border border-border-button-default text-xs text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
                 />
-
-                {/* Color picker */}
-                <div className="flex items-center space-x-1.5 pt-1">
+                <div className="flex items-center gap-1.5 pt-0.5">
                   {PRESET_COLORS.map((c) => (
                     <button
                       key={c}
                       type="button"
                       onClick={() => setNewListColor(c)}
-                      className={`rounded-full transition-transform size-4 ${
-                        newListColor === c ? 'scale-125 ring-2 ring-violet-500 ring-offset-1' : 'opacity-80 hover:opacity-100'
-                      }`}
+                      className={cx(
+                        'rounded-full transition-transform size-4',
+                        newListColor === c
+                          ? 'scale-120 ring-2 ring-accent-500 ring-offset-1 ring-offset-background-primary-default'
+                          : 'opacity-80 hover:opacity-100'
+                      )}
                       style={{ backgroundColor: c }}
                     />
                   ))}
                 </div>
-
-                {/* Folder Select */}
                 {folders.length > 0 && (
                   <select
                     value={newListFolderId}
                     onChange={(e) => setNewListFolderId(e.target.value)}
-                    className="w-full px-2.5 py-1 rounded-xl bg-[#f5f5f7] border border-black/6 text-[11px] text-[#1d1d1f] cursor-pointer focus:outline-none"
+                    className="w-full px-2 py-1 rounded-xl bg-background-secondary-default border border-border-button-default text-[11px] text-text-primary cursor-pointer focus:outline-none"
                   >
                     <option value="">No Folder (Root)</option>
                     {folders.map((f) => (
@@ -531,52 +503,51 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                     ))}
                   </select>
                 )}
-
-                <div className="flex items-center justify-end space-x-1.5 pt-1">
+                <div className="flex items-center justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={() => setIsAddingList(false)}
-                    className="px-2.5 py-1 text-[11px] text-[#6e6e73] hover:text-[#1d1d1f]"
+                    className="px-2 py-1 text-[11px] text-text-secondary hover:text-text-primary"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-3 py-1 text-[11px] bg-violet-600 text-white rounded-lg font-semibold shadow-sm hover:bg-violet-700"
+                    className="px-2.5 py-1 text-[11px] bg-accent-600 text-text-white rounded-lg font-semibold hover:bg-accent-700"
                   >
-                    Save List
+                    Save
                   </button>
                 </div>
               </form>
             )}
 
-            {/* Folders and Lists Tree */}
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {folders.map((folder) => {
-                const folderLists = lists.filter((l) => l.folderId === folder.id);
+                const folderLists = nonInboxLists.filter((l) => l.folderId === folder.id);
                 const isCollapsed = folder.isCollapsed;
-
                 return (
                   <div key={folder.id} className="space-y-0.5">
                     <button
                       type="button"
                       onClick={() => toggleFolderMutation.mutate(folder.id)}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#6e6e73] transition-colors hover:text-[#1d1d1f] hover:bg-black/4"
+                      className="w-full flex items-center justify-between px-2 py-1.5 rounded-xl text-xs font-medium text-text-secondary transition-colors hover:text-text-primary hover:bg-background-secondary-default/70"
                     >
-                      <div className="flex items-center space-x-2 truncate">
+                      <div className="flex items-center gap-2 truncate">
                         {isCollapsed ? (
-                          <ChevronRight className="text-[#8d8d93] shrink-0 size-3.5" />
+                          <ChevronRight className="text-text-tertiary shrink-0 size-3.5" />
                         ) : (
-                          <ChevronDown className="text-[#8d8d93] shrink-0 size-3.5" />
+                          <ChevronDown className="text-text-tertiary shrink-0 size-3.5" />
                         )}
-                        <Folder className="text-indigo-500 shrink-0 size-3.5" />
+                        <Folder className="text-text-tertiary shrink-0 size-3.5" />
                         <span className="truncate">{folder.name}</span>
                       </div>
-                      <span className="text-[10px] text-[#8d8d93]">{folderLists.length}</span>
+                      <span className="text-[10px] font-mono tabular-nums text-text-tertiary">
+                        {folderLists.length}
+                      </span>
                     </button>
 
                     {!isCollapsed && (
-                      <div className="pl-3.5 space-y-0.5 border-l border-black/6 ml-3">
+                      <div className="pl-3 space-y-0.5 border-l border-separator-border ml-3">
                         {folderLists.map((l) => renderListRow(l))}
                       </div>
                     )}
@@ -584,29 +555,28 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                 );
               })}
 
-              {/* Unfiled Lists */}
-              {lists.filter((l) => !l.folderId).map((l) => renderListRow(l))}
+              {nonInboxLists.filter((l) => !l.folderId).map((l) => renderListRow(l))}
             </div>
           </div>
 
-          {/* ── Tags Filter Chips ── */}
+          {/* ── Tags (TickTick List Row Style) ── */}
           {availableTags.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-3">
-                <span className="text-[10px] font-semibold text-[#8d8d93] tracking-widest uppercase">
+            <div className="space-y-1 pt-2 border-t border-separator-border">
+              <div className="flex items-center justify-between px-2">
+                <span className="text-[11px] font-semibold text-text-tertiary tracking-wide">
                   Tags
                 </span>
                 {activeTag && (
                   <button
                     type="button"
                     onClick={() => onSelectTag(null)}
-                    className="text-[10px] text-[#6e6e73] hover:text-[#1d1d1f]"
+                    className="text-[10px] text-accent-500 hover:underline"
                   >
                     Clear
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1.5 px-2">
+              <div className="space-y-0.5">
                 {availableTags.map((tag) => {
                   const isSelected = activeTag?.toLowerCase() === tag.toLowerCase();
                   return (
@@ -618,19 +588,229 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
                         onSelectDate(null);
                         if (onCloseMobile) onCloseMobile();
                       }}
-                      className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
+                      className={cx(
+                        'td-pill-slide w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors',
                         isSelected
-                          ? 'bg-cyan-500/15 text-cyan-800 border border-cyan-500/30 font-semibold shadow-sm'
-                          : 'bg-white text-[#6e6e73] border border-black/6 hover:text-[#1d1d1f] hover:border-black/12'
-                      }`}
+                          ? 'bg-background-primary-default text-text-primary border border-border-button-default shadow-card font-semibold'
+                          : 'text-text-secondary hover:text-text-primary hover:bg-background-secondary-default/70'
+                      )}
                     >
-                      <Tag className="text-cyan-600 size-3" />
-                      <span>#{tag}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Tag className="size-3.5 text-text-tertiary shrink-0" />
+                        <span className="truncate">{tag}</span>
+                      </span>
+                      <span
+                        className="size-2 rounded-full shrink-0"
+                        style={{ backgroundColor: getTagDotColor(tag) }}
+                      />
                     </button>
                   );
                 })}
               </div>
             </div>
+          )}
+
+          {/* ── Filters & Compact MiniCalendar ── */}
+          <div className="space-y-2 pt-2 border-t border-separator-border">
+            <div className="flex items-center justify-between px-2">
+              <span className="text-[11px] font-semibold text-text-tertiary tracking-wide">
+                Filters
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCalendar((v) => !v)}
+                className={cx(
+                  'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors',
+                  showCalendar || selectedDate
+                    ? 'text-accent-500 bg-accent-500/10'
+                    : 'text-text-tertiary hover:text-text-primary'
+                )}
+              >
+                <Calendar className="size-3" />
+                <span>{showCalendar ? 'Hide Cal' : 'Calendar'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 px-1">
+              {onSelectQuickFilter && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectQuickFilter(activeQuickFilter === 'overdue' ? 'all' : 'overdue')
+                    }
+                    className={cx(
+                      'inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors',
+                      activeQuickFilter === 'overdue'
+                        ? 'bg-status-rose-background text-status-rose-text border-rose-500/30'
+                        : 'bg-background-secondary-default text-text-secondary border-separator-border hover:text-text-primary'
+                    )}
+                  >
+                    <AlertCircle className="size-3" />
+                    <span>Overdue</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectQuickFilter(
+                        activeQuickFilter === 'high_priority' ? 'all' : 'high_priority'
+                      )
+                    }
+                    className={cx(
+                      'inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors',
+                      activeQuickFilter === 'high_priority'
+                        ? 'bg-status-orange-background text-status-orange-text border-amber-500/30'
+                        : 'bg-background-secondary-default text-text-secondary border-separator-border hover:text-text-primary'
+                    )}
+                  >
+                    <Flag className="size-3" />
+                    <span>Urgent &amp; High</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectQuickFilter(activeQuickFilter === 'pinned' ? 'all' : 'pinned')
+                    }
+                    className={cx(
+                      'inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors',
+                      activeQuickFilter === 'pinned'
+                        ? 'bg-accent-500/12 text-accent-500 border-accent-500/30'
+                        : 'bg-background-secondary-default text-text-secondary border-separator-border hover:text-text-primary'
+                    )}
+                  >
+                    <Pin className="size-3" />
+                    <span>Pinned</span>
+                  </button>
+                </>
+              )}
+
+              {onToggleOrbitMailFilter && (
+                <button
+                  type="button"
+                  onClick={onToggleOrbitMailFilter}
+                  className={cx(
+                    'inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors',
+                    orbitmailFilter
+                      ? 'bg-accent-500/15 text-accent-500 border-accent-500/40'
+                      : 'bg-background-secondary-default text-text-secondary border-separator-border hover:text-text-primary'
+                  )}
+                >
+                  <Mail className="size-3" />
+                  <span>OrbitMail Alerts</span>
+                  {(stats?.orbitmailCount ?? 0) > 0 && (
+                    <span className="font-mono tabular-nums text-[10px]">
+                      {stats?.orbitmailCount}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Toggleable Compact MiniCalendar */}
+            {(showCalendar || selectedDate) && (
+              <div className="td-section-collapse rounded-2xl p-2.5 bg-background-primary-default border border-border-button-default shadow-card">
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <span className="text-[11px] font-semibold text-text-primary">{monthName}</span>
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setCalDate(new Date(year, month - 1, 1))}
+                      className="p-1 rounded-md text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default"
+                    >
+                      <ChevronLeft className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalDate(new Date(year, month + 1, 1))}
+                      className="p-1 rounded-md text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default"
+                    >
+                      <ChevronRight className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-7 text-center text-[10px] font-medium text-text-tertiary mb-1">
+                  <span>Su</span>
+                  <span>Mo</span>
+                  <span>Tu</span>
+                  <span>We</span>
+                  <span>Th</span>
+                  <span>Fr</span>
+                  <span>Sa</span>
+                </div>
+
+                <div className="grid grid-cols-7 gap-0.5 text-center">
+                  {daysGrid.map((cell, idx) => {
+                    const isToday = cell.dateStr === todayStr;
+                    const isSelected = selectedDate === cell.dateStr;
+                    const hasTasks = (taskDatesMap.get(cell.dateStr) || 0) > 0;
+                    return (
+                      <button
+                        key={`${cell.dateStr}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          if (selectedDate === cell.dateStr) {
+                            onSelectDate(null);
+                          } else {
+                            onSelectDate(cell.dateStr);
+                            onSelectListId(null);
+                            onSelectTag(null);
+                          }
+                          if (onCloseMobile) onCloseMobile();
+                        }}
+                        className={cx(
+                          'relative h-6 rounded-lg text-[11px] font-medium flex items-center justify-center transition-colors',
+                          isSelected
+                            ? 'bg-accent-600 text-text-white font-semibold'
+                            : isToday
+                            ? 'bg-accent-500/15 text-accent-500 font-semibold'
+                            : cell.isCurrentMonth
+                            ? 'text-text-primary hover:bg-background-secondary-default'
+                            : 'text-text-tertiary/50 hover:text-text-tertiary'
+                        )}
+                      >
+                        <span className="tabular-nums">{cell.dayNum}</span>
+                        {hasTasks && (
+                          <span
+                            className={cx(
+                              'absolute bottom-0.5 rounded-full size-1',
+                              isSelected ? 'bg-white' : 'bg-accent-500'
+                            )}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Bottom Utility Links (Completed, Won't Do, Trash) ── */}
+        <div className="p-3 pt-2 border-t border-separator-border space-y-0.5">
+          {renderSmartNavItem(
+            'completed',
+            'Completed',
+            CheckCircle2,
+            stats?.completedCount,
+            'text-emerald-500'
+          )}
+          {renderSmartNavItem(
+            'wont_do',
+            "Won't Do",
+            Ban,
+            stats?.wontDoCount,
+            'text-text-tertiary'
+          )}
+          {renderSmartNavItem(
+            'trash',
+            'Trash',
+            Trash2,
+            stats?.trashedCount,
+            'text-rose-500'
           )}
         </div>
       </aside>

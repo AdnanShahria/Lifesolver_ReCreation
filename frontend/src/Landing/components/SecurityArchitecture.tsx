@@ -1,104 +1,161 @@
 import React from 'react';
-import { ShieldCheck, Lock, Database, Globe, WifiOff } from 'lucide-react';
+import {
+  RiShieldCheckLine,
+  RiLock2Line,
+  RiDatabase2Line,
+  RiGlobalLine,
+  RiWifiOffLine,
+  RiKey2Line,
+  RiCloudLine,
+  RiSparkling2Line,
+} from '@remixicon/react';
+import { Accordion, AccordionItem } from '@/components/base/accordion/accordion';
+import { Chip } from '@/components/base/badges/chip';
+import { StatusDot } from '@/components/base/badges/status-dot';
+import { Divider } from '@/components/base/divider/divider';
 import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
-import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
+import { DirectionalReveal, type ScrollDirection } from './MotionReveal';
 
-export const SecurityArchitecture: React.FC = () => {
+export const SecurityArchitecture: React.FC<{ scrollDirection?: ScrollDirection }> = ({
+  scrollDirection = 'down',
+}) => {
   const specs = [
     {
-      icon: Lock,
-      title: 'Client-side zero-knowledge enclave',
-      tech: 'AES-GCM-256 · PBKDF2 (100k iterations)',
-      desc: 'Your asset vault, confidential journal, and private credentials are encrypted in local memory before sync. We hold zero keys and cannot decrypt your records.',
+      icon: RiLock2Line,
+      title: 'Only you can read your private files',
+      tech: 'Bank-Grade Privacy Protection',
+      desc: 'Your private vault, personal journal, and financial records are locked before leaving your device — not even our team can view them.',
     },
     {
-      icon: Globe,
-      title: 'Sub-20ms Cloudflare distributed edge',
-      tech: 'Cloudflare Workers · D1 Distributed SQLite',
-      desc: 'Deployed across 300+ edge locations globally. Your personal operating system executes at the nearest edge enclave with zero central bottlenecks.',
+      icon: RiGlobalLine,
+      title: 'Fast wherever you travel',
+      tech: 'Global Instant Access',
+      desc: 'Whether you’re working from home, at the office, or abroad, LifeSolver stays responsive and smooth across every screen.',
     },
     {
-      icon: Database,
-      title: 'Relational cascade integrity',
-      tech: '24 Normalized Tables · Strict Foreign Keys',
-      desc: 'Unlike schemaless document stores that suffer silent drift, every task, habit, and ledger entry is governed by relational foreign keys.',
+      icon: RiDatabase2Line,
+      title: 'Everything stays neatly in sync',
+      tech: 'Reliable Everyday Updates',
+      desc: 'Check off a task on your phone or update your budget on your laptop — every connected view updates cleanly without duplicates.',
     },
     {
-      icon: WifiOff,
-      title: 'Offline-first deterministic outbox',
-      tech: 'Local-First IndexedDB · Drift SQLite Engine',
-      desc: 'Full execution remains instant offline or in flight. Mutations queue locally and reconcile deterministically when connectivity resumes.',
+      icon: RiWifiOffLine,
+      title: 'Reliable on flights and commutes',
+      tech: 'Full Offline Access',
+      desc: 'No Wi-Fi? No problem. Keep writing notes, logging expenses, and ticking off tasks offline — everything syncs automatically later.',
     },
   ];
 
   return (
-    <section id="architecture" className="py-20 sm:py-28 relative">
+    <section id="architecture" className="py-12 sm:py-24 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
-            <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
-            <span>Cryptographic & Edge Rigor</span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
-            Security enclave standards. Mathematically verified.
+        <DirectionalReveal direction="auto" scrollDirection={scrollDirection} className="text-center max-w-3xl mx-auto mb-8 sm:mb-14 space-y-3 sm:space-y-4">
+          <Chip variant="subtle" color="lime" className="inline-flex items-center gap-1.5 rounded-full px-3">
+            <RiShieldCheckLine className="size-3.5" aria-hidden />
+            <span>Privacy & Peace of Mind</span>
+          </Chip>
+          <h2 className="text-title-1-semibold sm:text-display-2-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.12]">
+            Built to protect your privacy from day one.
           </h2>
-          <p className="text-base sm:text-lg text-text-secondary leading-relaxed">
-            We do not ask for blind trust—we enforce it with client-side encryption, local-first execution, and zero telemetry.
+          <p className="text-body-regular sm:text-headline-regular text-text-secondary leading-relaxed">
+            Your plans, finances, and personal reflections stay safe, private, and available whenever you need them.
           </p>
-        </div>
+        </DirectionalReveal>
 
-        {/* 2x2 Specification Blueprint */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {/* 2x2 Promise Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
           {specs.map((item, idx) => {
             const Icon = item.icon;
             return (
-              <SpotlightCard
+              <DirectionalReveal
                 key={idx}
-                spotlightColor="rgba(16, 185, 129, 0.08)"
-                className="rounded-3xl ls-surface-card p-6 sm:p-8 space-y-5"
+                direction={idx % 2 === 0 ? 'left' : 'right'}
+                scrollDirection={scrollDirection}
+                delay={(idx % 2) * 0.06}
+                className="flex"
               >
-                <div className="flex items-center justify-between">
-                  <span className="size-11 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                    <Icon className="size-5" strokeWidth={1.7} />
-                  </span>
-                  <span className="text-caption-1-medium font-mono text-text-tertiary">
-                    Spec 0{idx + 1}
-                  </span>
-                </div>
-
-                <div className="space-y-2">
-                  <h3 className="text-title-2-semibold text-text-primary">
-                    {item.title}
-                  </h3>
-                  <div className="text-caption-1-semibold font-mono text-emerald-600 dark:text-emerald-400">
-                    {item.tech}
+                <SpotlightCard
+                  spotlightColor="rgba(132, 204, 22, 0.08)"
+                  className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-7 space-y-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="size-10 rounded-xl bg-status-lime-background text-status-lime-text flex items-center justify-center">
+                      <Icon className="size-5" aria-hidden />
+                    </span>
+                    <Chip variant="caption" color="neutral">
+                      0{idx + 1}
+                    </Chip>
                   </div>
-                  <p className="text-body-2-regular text-text-secondary leading-relaxed pt-1">
-                    {item.desc}
-                  </p>
-                </div>
-              </SpotlightCard>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-title-3-semibold sm:text-title-2-semibold text-text-primary">
+                      {item.title}
+                    </h3>
+                    <div className="text-caption-1-semibold text-status-lime-text">
+                      {item.tech}
+                    </div>
+                    <p className="text-body-2-regular text-text-secondary leading-relaxed pt-1">
+                      {item.desc}
+                    </p>
+                  </div>
+                </SpotlightCard>
+              </DirectionalReveal>
             );
           })}
         </div>
 
-        {/* Zero-Telemetry Mandate Bar */}
-        <AstryxSurface
-          variant="inset"
-          className="mt-6 p-4 sm:px-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-caption-1-medium"
-        >
-          <div className="flex items-center gap-3 text-text-secondary">
-            <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
-            <span>
-              <strong className="text-text-primary font-semibold">Zero-telemetry mandate:</strong>{' '}
-              We never track keystrokes, sell user profiles, or load third-party analytics scripts.
+        {/* Everyday Questions Accordion */}
+        <div className="mt-6">
+          <Accordion variant="contained" indicator="plus" defaultExpandedKeys={['keys']}>
+            <AccordionItem
+              id="keys"
+              icon={RiKey2Line}
+              title="Is my personal & financial data kept private?"
+              description="Locked for your eyes only — zero ads and zero data selling"
+            >
+              <p className="leading-relaxed">
+                Yes. Your private documents, journal entries, and financial records are encrypted with bank-grade security so only you can view them. We never sell your personal information or display third-party ads.
+              </p>
+            </AccordionItem>
+            <AccordionItem
+              id="sync"
+              icon={RiCloudLine}
+              title="Can I use LifeSolver offline on flights or commutes?"
+              description="Everything works smoothly without Wi-Fi and syncs later"
+            >
+              <p className="leading-relaxed">
+                Absolutely. You can check off tasks, capture notes, and log expenses anywhere without an internet connection. The moment you reconnect, all your devices update automatically.
+              </p>
+            </AccordionItem>
+            <AccordionItem
+              id="ai-gates"
+              icon={RiSparkling2Line}
+              title="Does Orbit AI change my schedule without asking?"
+              description="You always review and approve every suggestion first"
+            >
+              <p className="leading-relaxed">
+                Never. Orbit looks at your active plans to suggest helpful schedule shifts or budget tips in a clean preview card — nothing changes until you tap confirm.
+              </p>
+            </AccordionItem>
+          </Accordion>
+        </div>
+
+        {/* Clean Privacy Promise Bar */}
+        <Divider variant="fill" className="mt-5 rounded-2xl">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full">
+            <div className="flex items-center gap-2.5 text-caption-1-medium text-text-secondary">
+              <StatusDot color="green" />
+              <span>
+                <strong className="text-text-primary font-semibold">Our Privacy Promise:</strong>{' '}
+                We never track your personal activity, sell user profiles, or show ads.
+              </span>
+            </div>
+            <span className="text-caption-2-medium text-text-tertiary shrink-0">
+              Private · Ad-Free · Always Yours
             </span>
           </div>
-          <span className="font-mono text-text-tertiary shrink-0">
-            SHA-256 Verified · Cloudflare Edge
-          </span>
-        </AstryxSurface>
+        </Divider>
       </div>
     </section>
   );

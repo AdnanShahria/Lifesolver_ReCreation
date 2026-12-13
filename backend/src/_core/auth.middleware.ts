@@ -16,9 +16,12 @@ export async function authMiddleware(c: Context<{ Bindings: Env; Variables: AppV
       return jsonError(c, 'Invalid or expired token', 'UNAUTHORIZED', 401);
     }
 
-    const { payload } = jwt.decode<{ sub: string; email: string }>(token);
+    const { payload } = jwt.decode<{ sub: string; email: string; purpose?: string }>(token);
     if (!payload?.sub) {
       return jsonError(c, 'Invalid token payload', 'UNAUTHORIZED', 401);
+    }
+    if (payload.purpose && payload.purpose !== 'session') {
+      return jsonError(c, 'Invalid token type', 'UNAUTHORIZED', 401);
     }
 
     c.set('userId', payload.sub);

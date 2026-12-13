@@ -89,7 +89,7 @@ const SERVICES = [
     name: 'Backend API',
     tag: 'BACKEND',
     color: FG_VIOLET,
-    target: 'http://localhost:8788',
+    target: 'http://127.0.0.1:8788',
     port: 8788,
     dir: 'backend',
     pkgName: '@lifesolver/backend',
@@ -133,6 +133,9 @@ let activeLogFilter = 'all'; // 'all' | 'backend' | 'frontend' | 'extension'
 const startTime = Date.now();
 const childProcesses = new Map();
 let isShuttingDown = false;
+let backendWasOnline = false;
+let backendConsecutiveProbeFailures = 0;
+let lastBackendRestartAt = 0;
 
 // ── Helper: Format Uptime ────────────────────────────────────────────────────
 function getUptime() {
@@ -215,6 +218,11 @@ function pushLog(serviceId, text, isError = false) {
 function startService(service) {
   serviceStates[service.id].status = 'STARTING';
   serviceStates[service.id].health = 'Launching...';
+  if (service.id === 'backend') {
+    backendWasOnline = false;
+    backendConsecutiveProbeFailures = 0;
+    lastBackendRestartAt = Date.now();
+  }
 
   const args = pm === 'pnpm' 
     ? ['--filter', service.pkgName, 'dev']
@@ -238,9 +246,11 @@ function startService(service) {
     
     // Detect readiness signals
     if (service.id === 'backend') {
-      if (str.includes('Ready on') || str.includes('localhost:8788')) {
+      if (str.includes('Ready on') || str.includes('localhost:8788') || str.includes('127.0.0.1:8788')) {
         serviceStates.backend.status = 'ONLINE';
         serviceStates.backend.health = 'Cloudflare D1 Ready';
+        backendWasOnline = true;
+        backendConsecutiveProbeFailures = 0;
       }
     } else if (service.id === 'frontend') {
       if (str.includes('ready in') || str.includes('Local:')) {
@@ -267,7 +277,7 @@ function startService(service) {
   });
 
   child.on('exit', (code) => {
-    if (isShuttingDown) return;
+    if (isShuttingDown || childProcesses.get(service.id) !== child) return;
     serviceStates[service.id].status = code === 0 ? 'STOPPED' : 'ERROR';
     serviceStates[service.id].health = `Exited (code ${code})`;
     pushLog(service.id, `Process exited with code ${code}`, code !== 0);
@@ -276,20 +286,59 @@ function startService(service) {
 }
 
 // ── Active Health Prober ─────────────────────────────────────────────────────
+function handleBackendProbeFailure() {
+  if (isShuttingDown) return;
+  backendConsecutiveProbeFailures++;
+  if (serviceStates.backend.status !== 'STARTING') {
+    serviceStates.backend.health = 'Waiting on :8788';
+  }
+
+  const now = Date.now();
+  if (
+    (backendWasOnline || now - lastBackendRestartAt > 25_000) &&
+    backendConsecutiveProbeFailures >= 3 &&
+    now - lastBackendRestartAt > 15_000
+  ) {
+    pushLog('backend', 'Backend port :8788 unresponsive — restarting wrangler dev...', true);
+    const backendChild = childProcesses.get('backend');
+    if (backendChild?.pid) {
+      killProcessTree(backendChild.pid);
+    }
+    backendConsecutiveProbeFailures = 0;
+    backendWasOnline = false;
+    lastBackendRestartAt = now;
+    startService(SERVICES[0]);
+  }
+}
+
 function probeServices() {
   // Probe Backend (port 8788)
+  let backendProbeSettled = false;
   const reqBack = http.get('http://127.0.0.1:8788/api/system/probe', (res) => {
+    res.resume();
+    if (backendProbeSettled) return;
+    backendProbeSettled = true;
     if (res.statusCode === 200) {
+      backendConsecutiveProbeFailures = 0;
+      backendWasOnline = true;
       serviceStates.backend.status = 'ONLINE';
       serviceStates.backend.health = 'D1 Edge Verified';
+    } else {
+      handleBackendProbeFailure();
     }
   });
   reqBack.on('error', () => {
-    if (serviceStates.backend.status !== 'STARTING') {
-      serviceStates.backend.health = 'Waiting on :8788';
-    }
+    if (backendProbeSettled) return;
+    backendProbeSettled = true;
+    handleBackendProbeFailure();
   });
-  reqBack.setTimeout(800, () => reqBack.destroy());
+  reqBack.setTimeout(800, () => {
+    if (!backendProbeSettled) {
+      backendProbeSettled = true;
+      handleBackendProbeFailure();
+    }
+    reqBack.destroy();
+  });
 
   // Probe Frontend (port 5173)
   const reqFront = http.get('http://127.0.0.1:5173/', (res) => {
@@ -452,7 +501,7 @@ function setupInteractiveInput() {
 
     // 'b' -> Open Backend System Probe
     if (key.name === 'b') {
-      openBrowser('http://localhost:8788/api/system/probe');
+      openBrowser('http://127.0.0.1:8788/api/system/probe');
       return;
     }
 

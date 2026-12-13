@@ -5,10 +5,12 @@ import type {
   Task,
   TaskList,
   TaskFolder,
+  TaskSection,
   Subtask,
   SmartView,
   CreateTaskInput,
   UpdateTaskInput,
+  BatchTaskActionInput,
   PlannerStats
 } from '../types';
 
@@ -16,7 +18,10 @@ import type {
 export function getIsoDate(offsetDays = 0): string {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().split('T')[0];
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function formatDueDateLabel(dateStr?: string): {
@@ -44,11 +49,10 @@ export function formatDueDateLabel(dateStr?: string): {
     return { label: dateStr, isOverdue: true, isToday: false, isTomorrow: false };
   }
 
-  // Format month and day (e.g. Nov 4)
   try {
     const parts = dateStr.split('-');
     if (parts.length === 3) {
-      const date = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+      const date = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
       return {
         label: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         isOverdue: false,
@@ -72,7 +76,10 @@ export function normalizeTask(t: any): Task {
     try {
       parsedTags = JSON.parse(t.labels);
     } catch {
-      parsedTags = t.labels.split(',').map((s: string) => s.trim()).filter(Boolean);
+      parsedTags = t.labels
+        .split(',')
+        .map((s: string) => s.trim())
+        .filter(Boolean);
     }
   }
 
@@ -107,11 +114,15 @@ export function normalizeTask(t: any): Task {
     isAllDay: Boolean(t.isAllDay),
     timeZone: t.timeZone || '',
     annoyingAlert: Boolean(t.annoyingAlert),
+    orbitmailNotify:
+      t.orbitmailNotify !== undefined ? Boolean(t.orbitmailNotify) : t.contextType === 'orbitmail',
     listId: t.listId || undefined,
     columnId: t.columnId || undefined,
     parentTaskId: t.parentTaskId || undefined,
     tags: parsedTags,
     isPinned: Boolean(t.isPinned),
+    isFloating: Boolean(t.isFloating),
+    progress: typeof t.progress === 'number' ? t.progress : undefined,
     subtasks: normalizedSubtasks,
     recurrence: t.recurrence || t.recurrenceRule || 'none',
     recurrenceRule: t.recurrenceRule || undefined,
@@ -136,9 +147,20 @@ export function calculatePlannerStats(tasks: Task[]): PlannerStats {
   let next7DaysCount = 0;
   let overdueCount = 0;
   let completedCount = 0;
+  let completedTodayCount = 0;
   let wontDoCount = 0;
+  let trashedCount = 0;
+  let inProgressCount = 0;
+  let orbitmailCount = 0;
+  let pendingCount = 0;
+  const eisenhower = { q1: 0, q2: 0, q3: 0, q4: 0 };
 
   for (const t of tasks) {
+    if (t.status === 'trashed') {
+      trashedCount++;
+      continue;
+    }
+
     if (t.wontDo || t.status === 'wont_do') {
       wontDoCount++;
       continue;
@@ -146,8 +168,28 @@ export function calculatePlannerStats(tasks: Task[]): PlannerStats {
 
     if (t.completed || t.status === 'done') {
       completedCount++;
+      if (t.updatedAt && t.updatedAt.slice(0, 10) === today) {
+        completedTodayCount++;
+      }
       continue;
     }
+
+    if (t.status === 'archived') {
+      continue;
+    }
+
+    pendingCount++;
+    if (t.status === 'in_progress') {
+      inProgressCount++;
+    }
+    if (t.orbitmailNotify) {
+      orbitmailCount++;
+    }
+
+    if (t.priority === 'urgent') eisenhower.q1++;
+    else if (t.priority === 'high') eisenhower.q2++;
+    else if (t.priority === 'medium') eisenhower.q3++;
+    else eisenhower.q4++;
 
     if (!t.listId && !t.dueDate) {
       inboxCount++;
@@ -156,6 +198,7 @@ export function calculatePlannerStats(tasks: Task[]): PlannerStats {
     if (t.dueDate) {
       if (t.dueDate < today) {
         overdueCount++;
+        todayCount++;
       } else if (t.dueDate === today) {
         todayCount++;
       } else if (t.dueDate === tomorrow) {
@@ -173,10 +216,17 @@ export function calculatePlannerStats(tasks: Task[]): PlannerStats {
     todayCount,
     tomorrowCount,
     next7DaysCount,
-    allCount: tasks.filter((t) => !t.completed && !t.wontDo && t.status !== 'wont_do').length,
+    allCount: pendingCount,
+    pendingCount,
+    inProgressCount,
     overdueCount,
     completedCount,
-    wontDoCount
+    completedTodayCount,
+    wontDoCount,
+    trashedCount,
+    orbitmailCount,
+    eisenhower,
+    inboxId: null
   };
 }
 
@@ -184,18 +234,31 @@ export function calculatePlannerStats(tasks: Task[]): PlannerStats {
 
 const PLANNER_STALE_TIME = 1000 * 60 * 2; // 2 minutes (mutations keep cache synced)
 export const PLANNER_LISTS_BUNDLE_KEY = ['planner', 'lists-bundle'] as const;
+export const ORBITMAIL_STATUS_KEY = ['planner', 'orbitmail-status'] as const;
 
 interface PlannerListsBundleResponse {
   lists?: any[];
   folders?: any[];
   smartCounts?: {
+    inbox?: number;
     today?: number;
+    todayOnly?: number;
+    overdue?: number;
     tomorrow?: number;
     next7Days?: number;
     all?: number;
-    inbox?: number;
+    inProgress?: number;
     completed?: number;
+    completedToday?: number;
     wontDo?: number;
+    trashed?: number;
+    orbitmail?: number;
+    eisenhower?: {
+      q1?: number;
+      q2?: number;
+      q3?: number;
+      q4?: number;
+    };
   };
   inboxId?: string | null;
 }
@@ -208,7 +271,20 @@ function selectTaskLists(res: PlannerListsBundleResponse): TaskList[] {
     color: l.color || '#8b5cf6',
     icon: l.icon || 'List',
     folderId: l.folderId || undefined,
-    taskCount: l.activeCount ?? l.totalCount ?? 0
+    isInbox: Boolean(l.isInbox),
+    columns: Array.isArray(l.columns)
+      ? l.columns.map(
+          (col: any): TaskSection => ({
+            id: col.id,
+            listId: col.listId || l.id,
+            name: col.name,
+            orderIndex: Number(col.orderIndex || 0)
+          })
+        )
+      : [],
+    activeCount: Number(l.activeCount ?? 0),
+    totalCount: Number(l.totalCount ?? 0),
+    taskCount: Number(l.activeCount ?? l.totalCount ?? 0)
   }));
 }
 
@@ -230,9 +306,21 @@ function selectPlannerStats(res: PlannerListsBundleResponse): PlannerStats {
       tomorrowCount: Number(sc.tomorrow || 0),
       next7DaysCount: Number(sc.next7Days || 0),
       allCount: Number(sc.all || 0),
-      overdueCount: 0,
+      pendingCount: Number(sc.all || 0),
+      inProgressCount: Number(sc.inProgress || 0),
+      overdueCount: Number(sc.overdue || 0),
       completedCount: Number(sc.completed || 0),
-      wontDoCount: Number(sc.wontDo || 0)
+      completedTodayCount: Number(sc.completedToday || 0),
+      wontDoCount: Number(sc.wontDo || 0),
+      trashedCount: Number(sc.trashed || 0),
+      orbitmailCount: Number(sc.orbitmail || 0),
+      eisenhower: {
+        q1: Number(sc.eisenhower?.q1 || 0),
+        q2: Number(sc.eisenhower?.q2 || 0),
+        q3: Number(sc.eisenhower?.q3 || 0),
+        q4: Number(sc.eisenhower?.q4 || 0)
+      },
+      inboxId: res?.inboxId ?? null
     };
   }
   return {
@@ -241,24 +329,45 @@ function selectPlannerStats(res: PlannerListsBundleResponse): PlannerStats {
     tomorrowCount: 0,
     next7DaysCount: 0,
     allCount: 0,
+    pendingCount: 0,
+    inProgressCount: 0,
     overdueCount: 0,
     completedCount: 0,
-    wontDoCount: 0
+    completedTodayCount: 0,
+    wontDoCount: 0,
+    trashedCount: 0,
+    orbitmailCount: 0,
+    eisenhower: { q1: 0, q2: 0, q3: 0, q4: 0 },
+    inboxId: null
   };
+}
+
+function selectInboxId(res: PlannerListsBundleResponse): string | null {
+  return res?.inboxId ?? null;
 }
 
 function buildNormalizedTaskParams(filter?: {
   smartView?: SmartView;
   listId?: string;
   search?: string;
+  orbitmail?: boolean;
 }) {
-  const serverFilter: { search?: string; listId?: string; dueDate?: string; status?: string } = {};
+  const serverFilter: {
+    search?: string;
+    listId?: string;
+    dueDate?: string;
+    status?: string;
+    orbitmail?: boolean;
+  } = {};
 
   if (filter?.search && filter.search.trim()) {
     serverFilter.search = filter.search.trim();
   }
   if (filter?.listId) {
     serverFilter.listId = filter.listId;
+  }
+  if (filter?.orbitmail) {
+    serverFilter.orbitmail = true;
   }
   if (filter?.smartView) {
     switch (filter.smartView) {
@@ -280,6 +389,9 @@ function buildNormalizedTaskParams(filter?: {
       case 'completed':
         serverFilter.status = 'done';
         break;
+      case 'trash':
+        serverFilter.status = 'trashed';
+        break;
       case 'all':
       case 'matrix':
       default:
@@ -295,6 +407,7 @@ export function useTasks(filter?: {
   listId?: string;
   tag?: string;
   search?: string;
+  orbitmail?: boolean;
   quadrant?: 'q1' | 'q2' | 'q3' | 'q4';
 }) {
   const serverFilter = buildNormalizedTaskParams(filter);
@@ -313,7 +426,7 @@ export function useTasks(filter?: {
           if (quadrantFilter === 'q1') return t.priority === 'urgent';
           if (quadrantFilter === 'q2') return t.priority === 'high';
           if (quadrantFilter === 'q3') return t.priority === 'medium';
-          if (quadrantFilter === 'q4') return t.priority === 'low';
+          if (quadrantFilter === 'q4') return t.priority === 'low' || t.priority === 'none';
           return true;
         });
       }
@@ -326,10 +439,12 @@ export function useTasks(filter?: {
     queryKey: ['planner', 'tasks', serverFilter],
     queryFn: async (): Promise<Task[]> => {
       const params = new URLSearchParams();
+      params.set('today', getIsoDate(0));
       if (serverFilter.search) params.set('search', serverFilter.search);
       if (serverFilter.listId) params.set('listId', serverFilter.listId);
       if (serverFilter.dueDate) params.set('dueDate', serverFilter.dueDate);
       if (serverFilter.status) params.set('status', serverFilter.status);
+      if (serverFilter.orbitmail) params.set('orbitmail', 'true');
 
       const qs = params.toString();
       const endpoint = `/api/planner/tasks${qs ? `?${qs}` : ''}`;
@@ -345,7 +460,10 @@ export function useTasks(filter?: {
 function usePlannerListsBundle<T>(select: (res: PlannerListsBundleResponse) => T) {
   return useQuery({
     queryKey: PLANNER_LISTS_BUNDLE_KEY,
-    queryFn: () => api.get<PlannerListsBundleResponse>('/api/planner/lists'),
+    queryFn: () => {
+      const today = getIsoDate(0);
+      return api.get<PlannerListsBundleResponse>(`/api/planner/lists?today=${encodeURIComponent(today)}`);
+    },
     select,
     staleTime: PLANNER_STALE_TIME
   });
@@ -361,6 +479,10 @@ export function useTaskFolders() {
 
 export function usePlannerStats() {
   return usePlannerListsBundle(selectPlannerStats);
+}
+
+export function useInboxId() {
+  return usePlannerListsBundle(selectInboxId);
 }
 
 // ── Task Mutations (Real D1 Database Persistence) ─────────────────
@@ -390,6 +512,7 @@ export function useCreateTask() {
         isAllDay: input.isAllDay ? 1 : 0,
         timeZone: input.timeZone || null,
         annoyingAlert: input.annoyingAlert ? 1 : 0,
+        orbitmailNotify: Boolean(input.orbitmailNotify),
         listId: input.listId || null,
         columnId: input.columnId || null,
         parentTaskId: input.parentTaskId || null,
@@ -412,6 +535,7 @@ export function useCreateTask() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
       queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
     }
   });
 }
@@ -438,16 +562,22 @@ export function useBatchTasks() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (payload: {
-      taskIds: string[];
-      action: 'complete' | 'uncomplete' | 'delete' | 'reschedule' | 'set_priority' | 'move_list';
-      data?: { dueDate?: string; listId?: string; priority?: string };
-    }) => {
+    mutationFn: async (
+      payload: Omit<BatchTaskActionInput, 'data'> & {
+        data?: {
+          dueDate?: string | null;
+          listId?: string | null;
+          columnId?: string | null;
+          priority?: string;
+        };
+      }
+    ) => {
       return await api.post<{ success: boolean; count: number }>('/api/planner/tasks/batch', payload);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
       queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
     }
   });
 }
@@ -465,8 +595,15 @@ export function useUpdateTask() {
         payload.status = data.status || 'todo';
         payload.completed = false;
       }
+      if (data.orbitmailNotify !== undefined) {
+        payload.orbitmailNotify = Boolean(data.orbitmailNotify);
+      }
 
-      const res = await api.put<{ task: any }>(`/api/planner/tasks/${taskId}`, payload);
+      const today = getIsoDate(0);
+      const res = await api.put<{ task: any }>(
+        `/api/planner/tasks/${taskId}?today=${encodeURIComponent(today)}`,
+        payload
+      );
       return normalizeTask(res.task);
     },
     onSuccess: (updatedTask, { data }) => {
@@ -475,10 +612,13 @@ export function useUpdateTask() {
         data.status !== undefined ||
         data.completed !== undefined ||
         data.dueDate !== undefined ||
-        data.listId !== undefined;
+        data.listId !== undefined ||
+        data.columnId !== undefined ||
+        data.orbitmailNotify !== undefined;
       if (membershipChanged) {
         queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
         queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+        queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
       }
     }
   });
@@ -488,11 +628,15 @@ export function useDeleteTask() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (taskId: string): Promise<string> => {
-      await api.delete(`/api/planner/tasks/${taskId}`);
+    mutationFn: async (input: string | { taskId: string; permanent?: boolean }): Promise<string> => {
+      const taskId = typeof input === 'string' ? input : input.taskId;
+      const permanent = typeof input === 'object' && Boolean(input.permanent);
+      const qs = permanent ? '?permanent=true' : '';
+      await api.delete(`/api/planner/tasks/${taskId}${qs}`);
       return taskId;
     },
-    onMutate: async (taskId) => {
+    onMutate: async (input) => {
+      const taskId = typeof input === 'string' ? input : input.taskId;
       await queryClient.cancelQueries({ queryKey: ['planner', 'tasks'] });
       const previous = queryClient.getQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] });
       queryClient.setQueriesData<Task[]>({ queryKey: ['planner', 'tasks'] }, (old) =>
@@ -500,12 +644,73 @@ export function useDeleteTask() {
       );
       return { previous };
     },
-    onError: (_err, _taskId, context) => {
+    onError: (_err, _input, context) => {
       context?.previous.forEach(([key, data]) => {
         queryClient.setQueryData(key, data);
       });
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+export function useRestoreTask() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (taskId: string): Promise<Task> => {
+      const res = await api.post<{ task: any }>(`/api/planner/tasks/${taskId}/restore`, {});
+      return normalizeTask(res.task);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+export function useEmptyTrash() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (): Promise<{ emptied: boolean; count: number }> => {
+      return await api.post<{ emptied: boolean; count: number }>('/api/planner/tasks/trash/empty', {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+export function useReorderTask() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      orderIndex,
+      columnId,
+      listId
+    }: {
+      taskId: string;
+      orderIndex: number;
+      columnId?: string | null;
+      listId?: string | null;
+    }): Promise<Task> => {
+      const res = await api.post<{ task: any }>(`/api/planner/tasks/${taskId}/reorder`, {
+        orderIndex,
+        columnId,
+        listId
+      });
+      return normalizeTask(res.task);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
       queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
     }
   });
@@ -516,7 +721,11 @@ export function useToggleTaskComplete() {
 
   return useMutation({
     mutationFn: async (taskId: string): Promise<Task> => {
-      const res = await api.patch<{ task: any }>(`/api/planner/tasks/${taskId}/status`, {});
+      const today = getIsoDate(0);
+      const res = await api.patch<{ task: any }>(
+        `/api/planner/tasks/${taskId}/status?today=${encodeURIComponent(today)}`,
+        {}
+      );
       return normalizeTask(res.task);
     },
     onMutate: async (taskId) => {
@@ -542,6 +751,7 @@ export function useToggleTaskComplete() {
       patchCachedTask(queryClient, updatedTask.id, () => updatedTask);
       queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
       queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
     }
   });
 }
@@ -650,7 +860,7 @@ export function useDeleteSubtask() {
   });
 }
 
-// ── List & Folder Mutations ───────────────────────────────────────
+// ── List, Folder & Column Mutations ───────────────────────────────
 
 export function useCreateList() {
   const queryClient = useQueryClient();
@@ -678,6 +888,10 @@ export function useCreateList() {
         color: l.color,
         icon: l.icon || 'List',
         folderId: l.folderId || undefined,
+        isInbox: Boolean(l.isInbox),
+        columns: Array.isArray(l.columns) ? l.columns : [],
+        activeCount: 0,
+        totalCount: 0,
         taskCount: 0
       };
     },
@@ -759,6 +973,157 @@ export function useCreateFolder() {
           folders: [...(old.folders || []), { ...createdFolder, isCollapsed: createdFolder.isCollapsed ? 1 : 0 }]
         };
       });
+    }
+  });
+}
+
+export function useCreateColumn() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      listId,
+      name,
+      orderIndex
+    }: {
+      listId: string;
+      name: string;
+      orderIndex?: number;
+    }): Promise<TaskSection> => {
+      const res = await api.post<{ column: TaskSection }>(`/api/planner/lists/${listId}/columns`, {
+        name,
+        orderIndex
+      });
+      return res.column;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+export function useUpdateColumn() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      columnId,
+      name,
+      orderIndex
+    }: {
+      columnId: string;
+      name?: string;
+      orderIndex?: number;
+    }): Promise<TaskSection> => {
+      const res = await api.put<{ column: TaskSection }>(`/api/planner/lists/columns/${columnId}`, {
+        name,
+        orderIndex
+      });
+      return res.column;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+export function useDeleteColumn() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (columnId: string): Promise<{ deleted: boolean; id: string }> => {
+      return await api.delete<{ deleted: boolean; id: string }>(
+        `/api/planner/lists/columns/${columnId}`
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['planner', 'tasks'], refetchType: 'active' });
+      queryClient.invalidateQueries({ queryKey: PLANNER_LISTS_BUNDLE_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+// ── OrbitMail Hooks ───────────────────────────────────────────────
+
+export interface OrbitMailDispatchLog {
+  id: string;
+  type: 'digest' | 'reminder' | 'broadcast';
+  subject: string;
+  provider: 'orbitmail' | 'gmail' | 'resend' | 'devlog';
+  status: 'sent' | 'logged';
+  sentAt: string;
+  taskCount: number;
+}
+
+export interface OrbitMailStatusResponse {
+  provider: 'orbitmail' | 'gmail' | 'resend' | 'devlog';
+  orbitmailConfigured: boolean;
+  email: string;
+  alertTasksCount: number;
+  overdueCount: number;
+  todayCount: number;
+  pendingCount: number;
+  recentDispatches: OrbitMailDispatchLog[];
+}
+
+export function useOrbitMailStatus() {
+  return useQuery({
+    queryKey: ORBITMAIL_STATUS_KEY,
+    queryFn: () => {
+      const today = getIsoDate(0);
+      return api.get<OrbitMailStatusResponse>(
+        `/api/planner/orbitmail/status?today=${encodeURIComponent(today)}`
+      );
+    },
+    staleTime: PLANNER_STALE_TIME
+  });
+}
+
+export function useSendOrbitMailDigest() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async () => {
+      return await api.post<{
+        dispatch: {
+          provider: string;
+          status: string;
+          messageId: string;
+          sentAt: string;
+        };
+        counts: {
+          overdue: number;
+          today: number;
+          orbitmailAlerts: number;
+          pending: number;
+        };
+      }>('/api/planner/orbitmail/send-digest', {
+        today: getIsoDate(0)
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
+    }
+  });
+}
+
+export function useSendTaskOrbitMailReminder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (taskId: string) => {
+      return await api.post<{
+        dispatch: {
+          provider: string;
+          status: string;
+          messageId: string;
+          sentAt: string;
+        };
+        taskId: string;
+      }>(`/api/planner/orbitmail/remind/${taskId}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ORBITMAIL_STATUS_KEY, refetchType: 'active' });
     }
   });
 }

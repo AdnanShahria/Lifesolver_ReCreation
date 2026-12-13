@@ -1,33 +1,41 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Calendar,
-  Brain,
-  Wallet,
-  Activity,
-  Play,
-  Pause,
-  RotateCcw,
-  Lock,
-  Unlock,
-  Clock,
-  ShieldCheck,
-  Users,
-  Sparkles,
-} from 'lucide-react';
+  RiCalendarLine,
+  RiBrainLine,
+  RiWallet3Line,
+  RiPulseLine,
+  RiPlayFill,
+  RiPauseFill,
+  RiRestartLine,
+  RiLock2Line,
+  RiLockUnlockLine,
+  RiTimeLine,
+  RiShieldCheckLine,
+  RiTeamLine,
+  RiSparkling2Line,
+  RiRefreshLine,
+} from '@remixicon/react';
 import { cx } from '@/utils/cx';
 import { Chip } from '@/components/base/badges/chip';
+import { Counter } from '@/components/base/badges/counter';
+import { StatusDot } from '@/components/base/badges/status-dot';
+import { Button } from '@/components/base/buttons/button';
+import { IconButton } from '@/components/base/buttons/icon-button';
+import { Meter } from '@/components/base/meter/meter';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
-import { ProgressTrack } from '@/components/base/progress/progress';
+import { Switch } from '@/components/base/switch/switch';
 import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
-import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
 import { BenchoTaskCheckbox } from '@/components/libraries/bencho/BenchoTaskCheckbox';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
+import { DirectionalReveal, type ScrollDirection } from './MotionReveal';
 
-export const VerticalsBento: React.FC = () => {
+export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = ({
+  scrollDirection = 'down',
+}) => {
   // 1. Planner State
   const [plannerTasks, setPlannerTasks] = useState([
-    { id: 1, label: 'Review Board Materials', done: false },
-    { id: 2, label: 'Finalize Q3 Systems Architecture', done: true },
+    { id: 1, label: 'Prepare quarterly client presentation', done: false },
+    { id: 2, label: 'Finalize weekly team priorities', done: true },
   ]);
 
   // 2. Mind State: Flashcard flip
@@ -74,391 +82,406 @@ export const VerticalsBento: React.FC = () => {
   const [copilotExecuted, setCopilotExecuted] = useState(false);
 
   return (
-    <section id="features" className="py-20 sm:py-28 relative">
+    <section id="features" className="py-12 sm:py-24 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
-            <Sparkles className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
-            <span>The 8 Core Verticals</span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
-            Every dimension of life. Unified by design.
+        <DirectionalReveal direction="auto" scrollDirection={scrollDirection} className="text-center max-w-3xl mx-auto mb-8 sm:mb-14 space-y-3 sm:space-y-4">
+          <Chip variant="subtle" color="blue" className="inline-flex items-center gap-1.5 rounded-full px-3">
+            <RiSparkling2Line className="size-3.5" aria-hidden />
+            <span>8 Everyday Tools</span>
+          </Chip>
+          <h2 className="text-title-1-semibold sm:text-display-2-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.12]">
+            Everything you need. Together in one place.
           </h2>
-          <p className="text-base sm:text-lg text-text-secondary leading-relaxed">
-            Interactive, responsive, and relationally synchronized. Test any module below directly.
+          <p className="text-body-regular sm:text-headline-regular text-text-secondary leading-relaxed">
+            Every part of your day stays effortlessly in sync. Try any tool right below.
           </p>
-        </div>
+        </DirectionalReveal>
 
-        {/* Asymmetric 12-Column Editorial Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
+        {/* Asymmetric 12-Column Editorial Bento Grid (Single-Layer Cards — Zero Nested Boxes) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3.5 sm:gap-5">
           {/* 1. EXECUTIVE PLANNER (lg:col-span-7) */}
-          <SpotlightCard
-            spotlightColor="rgba(0, 113, 227, 0.08)"
-            className="lg:col-span-7 rounded-3xl ls-surface-card p-6 sm:p-7 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-[#0071e3]/10 text-[#0071e3] dark:text-[#64d2ff] flex items-center justify-center">
-                  <Calendar className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="blue" className="font-mono">
-                  Daily Flow
-                </Chip>
-              </div>
-              <h3 className="text-title-2-semibold text-text-primary">Executive Planner</h3>
-              <p className="text-body-regular text-text-secondary max-w-lg leading-relaxed">
-                Eisenhower priority matrix and adaptive time-blocking that automatically rebalances downstream slots when your day shifts.
-              </p>
-            </div>
-
-            <AstryxSurface variant="inset" className="p-3.5 space-y-2">
-              {plannerTasks.map((task) => (
-                <div
-                  key={task.id}
-                  onClick={() =>
-                    setPlannerTasks((prev) =>
-                      prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
-                    )
-                  }
-                  className="p-2.5 rounded-xl bg-background-primary-default border border-separator-border flex items-center justify-between gap-3 cursor-pointer hover:border-[#0071e3]/40 transition-colors select-none"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <BenchoTaskCheckbox
-                      checked={task.done}
-                      completedBgClassName="bg-[#0071e3]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPlannerTasks((prev) =>
-                          prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
-                        );
-                      }}
-                    />
-                    <span
-                      className={cx(
-                        'text-body-2-medium truncate',
-                        task.done ? 'line-through text-text-tertiary' : 'text-text-primary',
-                      )}
-                    >
-                      {task.label}
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-mono text-[#0071e3] dark:text-[#64d2ff] shrink-0">
-                    {task.done ? 'Synced' : 'Tap to complete'}
+          <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-7 flex">
+            <SpotlightCard
+              spotlightColor="rgba(59, 130, 246, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-blue-background text-status-blue-text flex items-center justify-center">
+                    <RiCalendarLine className="size-5" aria-hidden />
                   </span>
+                  <Chip variant="caption" color="blue" className="font-mono">
+                    Daily Flow
+                  </Chip>
                 </div>
-              ))}
-            </AstryxSurface>
-          </SpotlightCard>
+                <h3 className="text-title-3-semibold sm:text-title-2-semibold text-text-primary">Daily Planner</h3>
+                <p className="text-body-2-regular sm:text-body-regular text-text-secondary max-w-lg leading-relaxed">
+                  Smart priorities and flexible time-blocking that automatically shift your schedule whenever unexpected meetings come up.
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-separator-border space-y-1.5">
+                {plannerTasks.map((task) => (
+                  <div
+                    key={task.id}
+                    onClick={() =>
+                      setPlannerTasks((prev) =>
+                        prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
+                      )
+                    }
+                    className="px-2.5 py-2 rounded-xl bg-background-secondary-default/75 hover:bg-background-secondary-default flex items-center justify-between gap-3 cursor-pointer transition-colors select-none"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BenchoTaskCheckbox
+                        checked={task.done}
+                        completedBgClassName="bg-accent-500"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPlannerTasks((prev) =>
+                            prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
+                          );
+                        }}
+                      />
+                      <span
+                        className={cx(
+                          'text-body-2-medium truncate',
+                          task.done ? 'line-through text-text-tertiary' : 'text-text-primary',
+                        )}
+                      >
+                        {task.label}
+                      </span>
+                    </div>
+                    <Chip variant="caption" color={task.done ? 'lime' : 'neutral'} className="font-mono shrink-0">
+                      {task.done ? 'Synced' : 'Tap'}
+                    </Chip>
+                  </div>
+                ))}
+              </div>
+            </SpotlightCard>
+          </DirectionalReveal>
 
           {/* 2. SOVEREIGN FINANCE (lg:col-span-5) */}
-          <SpotlightCard
-            spotlightColor="rgba(16, 185, 129, 0.08)"
-            className="lg:col-span-5 rounded-3xl ls-surface-card p-6 sm:p-7 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  <Wallet className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="lime" className="font-mono">
-                  Capital
-                </Chip>
-              </div>
-              <h3 className="text-title-2-semibold text-text-primary">Sovereign Finance</h3>
-              <p className="text-body-regular text-text-secondary leading-relaxed">
-                Dual-ledger cash accounting with live runway countdowns and zero third-party banking aggregator leaks.
-              </p>
-            </div>
-
-            <AstryxSurface variant="inset" className="p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <SegmentedControl
-                  aria-label="Ledger view"
-                  selectedKeys={[ledgerType]}
-                  onSelectionChange={(keys) => {
-                    const next = Array.from(keys)[0] as 'standard' | 'runway' | undefined;
-                    if (next) setLedgerType(next);
-                  }}
-                >
-                  <SegmentedControlItem id="standard">Standard</SegmentedControlItem>
-                  <SegmentedControlItem id="runway">Runway</SegmentedControlItem>
-                </SegmentedControl>
-                <div className="text-title-2-semibold font-mono text-text-primary tabular-nums">
-                  <FlipCounter value={ledgerType === 'standard' ? '$14,250' : '24.2 mo'} />
+          <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.06} className="lg:col-span-5 flex">
+            <SpotlightCard
+              spotlightColor="rgba(132, 204, 22, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-lime-background text-status-lime-text flex items-center justify-center">
+                    <RiWallet3Line className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="lime">
+                    Money
+                  </Chip>
                 </div>
+                <h3 className="text-title-3-semibold sm:text-title-2-semibold text-text-primary">Money & Budgets</h3>
+                <p className="text-body-2-regular sm:text-body-regular text-text-secondary leading-relaxed">
+                  Clear income, spending, and savings tracking with live runway views — without sharing your bank passwords.
+                </p>
               </div>
-              <ProgressTrack
-                percentage={ledgerType === 'standard' ? 76 : 88}
-                size="sm"
-                className="text-emerald-500"
-              />
-            </AstryxSurface>
-          </SpotlightCard>
+
+              <div className="pt-3 border-t border-separator-border space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <SegmentedControl
+                    aria-label="Ledger view"
+                    selectedKeys={[ledgerType]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0] as 'standard' | 'runway' | undefined;
+                      if (next) setLedgerType(next);
+                    }}
+                  >
+                    <SegmentedControlItem id="standard">Standard</SegmentedControlItem>
+                    <SegmentedControlItem id="runway">Runway</SegmentedControlItem>
+                  </SegmentedControl>
+                  <div className="text-title-2-semibold font-mono text-text-primary tabular-nums">
+                    <FlipCounter value={ledgerType === 'standard' ? '$14,250' : '24.2 mo'} />
+                  </div>
+                </div>
+                <Meter
+                  aria-label="Runway health"
+                  value={ledgerType === 'standard' ? 76 : 88}
+                  tone="success"
+                  size="sm"
+                />
+              </div>
+            </SpotlightCard>
+          </DirectionalReveal>
 
           {/* 3. MIND & SECOND BRAIN (lg:col-span-4) */}
-          <SpotlightCard
-            spotlightColor="rgba(99, 102, 241, 0.08)"
-            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                  <Brain className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="purple" className="font-mono">
-                  Intellect
-                </Chip>
-              </div>
-              <h3 className="text-title-3-semibold text-text-primary">Mind & Second Brain</h3>
-              <p className="text-body-2-regular text-text-secondary leading-relaxed">
-                Bidirectional Markdown notes paired with algorithmic SuperMemo SM-2 spaced repetition.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsFlipped(!isFlipped)}
-              className="w-full text-left p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default hover:border-indigo-500/40 transition-colors cursor-pointer space-y-1.5 min-h-19"
+          <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-4 flex">
+            <SpotlightCard
+              spotlightColor="rgba(168, 85, 247, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
-              <div className="flex items-center justify-between text-[11px] font-mono">
-                <span className="text-indigo-600 dark:text-indigo-400 font-semibold">SM-2 Card</span>
-                <span className="text-text-tertiary">Click to flip</span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-purple-background text-status-purple-text flex items-center justify-center">
+                    <RiBrainLine className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="purple">
+                    Learning
+                  </Chip>
+                </div>
+                <h3 className="text-title-3-semibold text-text-primary">Notes & Flashcards</h3>
+                <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                  Organize meeting notes, book highlights, and smart flashcards that remind you right before you forget.
+                </p>
               </div>
-              <div className="text-caption-1-medium text-text-primary leading-snug">
-                {isFlipped
-                  ? 'A: Spaced intervals compound recall retention up to 340%.'
-                  : 'Q: What is the spacing effect in long-term memory?'}
+
+              <div className="pt-3 border-t border-separator-border space-y-2">
+                <div className="flex items-center justify-between">
+                  <Chip variant="caption" color="purple">
+                    Flashcard
+                  </Chip>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    leadingIcon={RiRefreshLine}
+                    onClick={() => setIsFlipped(!isFlipped)}
+                  >
+                    {isFlipped ? 'Show question' : 'Reveal answer'}
+                  </Button>
+                </div>
+                <p className="text-caption-1-medium text-text-primary leading-snug">
+                  {isFlipped
+                    ? 'A: Reviewing at timed intervals boosts long-term memory by over 3x.'
+                    : 'Q: Why does spaced review help you remember more in less time?'}
+                </p>
               </div>
-            </button>
-          </SpotlightCard>
+            </SpotlightCard>
+          </DirectionalReveal>
 
           {/* 4. HEALTH & HABITS (lg:col-span-4) */}
-          <SpotlightCard
-            spotlightColor="rgba(244, 63, 94, 0.08)"
-            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-                  <Activity className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="rose" className="font-mono">
-                  Vitality
-                </Chip>
+          <DirectionalReveal direction="auto" scrollDirection={scrollDirection} delay={0.05} className="lg:col-span-4 flex">
+            <SpotlightCard
+              spotlightColor="rgba(244, 63, 94, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-rose-background text-status-rose-text flex items-center justify-center">
+                    <RiPulseLine className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="rose" className="font-mono">
+                    Vitality
+                  </Chip>
+                </div>
+                <h3 className="text-title-3-semibold text-text-primary">Health & Habits</h3>
+                <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                  Track sleep, workouts, and daily habits so your schedule always works with your natural energy.
+                </p>
               </div>
-              <h3 className="text-title-3-semibold text-text-primary">Health & Habits</h3>
-              <p className="text-body-2-regular text-text-secondary leading-relaxed">
-                Circadian alignment, atomic habit streaks, and restorative sleep recovery tracking.
-              </p>
-            </div>
 
-            <AstryxSurface variant="inset" className="p-2.5 space-y-1.5">
-              <div
-                onClick={() => setHabit1(!habit1)}
-                className="flex items-center justify-between p-2 rounded-xl hover:bg-background-primary-default cursor-pointer transition-colors select-none"
-              >
-                <div className="flex items-center gap-2.5">
-                  <BenchoTaskCheckbox
-                    checked={habit1}
-                    completedBgClassName="bg-rose-500"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setHabit1(!habit1);
+              <div className="pt-3 border-t border-separator-border space-y-1">
+                <div
+                  onClick={() => setHabit1(!habit1)}
+                  className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-background-secondary-default cursor-pointer transition-colors select-none"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <BenchoTaskCheckbox
+                      checked={habit1}
+                      completedBgClassName="bg-accent-500"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setHabit1(!habit1);
+                      }}
+                    />
+                    <span className="text-caption-1-medium text-text-primary">Morning Workout</span>
+                  </div>
+                  <Counter>{habit1 ? '18d' : '0d'}</Counter>
+                </div>
+
+                <div
+                  onClick={() => setHabit2(!habit2)}
+                  className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-background-secondary-default cursor-pointer transition-colors select-none"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <BenchoTaskCheckbox
+                      checked={habit2}
+                      completedBgClassName="bg-accent-500"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setHabit2(!habit2);
+                      }}
+                    />
+                    <span className="text-caption-1-medium text-text-primary">Evening Walk</span>
+                  </div>
+                  <Counter>{habit2 ? '1d' : '0d'}</Counter>
+                </div>
+              </div>
+            </SpotlightCard>
+          </DirectionalReveal>
+
+          {/* 5. FOCUS TIMER (lg:col-span-4) */}
+          <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.1} className="lg:col-span-4 flex">
+            <SpotlightCard
+              spotlightColor="rgba(234, 179, 8, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-yellow-background text-status-yellow-text flex items-center justify-center">
+                    <RiTimeLine className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="yellow">
+                    Focus
+                  </Chip>
+                </div>
+                <h3 className="text-title-3-semibold text-text-primary">Focus Shield</h3>
+                <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                  Built-in distraction blocker and focus timer that helps you finish important work without interruptions.
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-separator-border flex items-center justify-between">
+                <div>
+                  <div className="text-title-2-semibold font-mono text-text-primary tabular-nums">
+                    {formatTime(focusSeconds)}
+                  </div>
+                  <div className="text-caption-2-medium text-text-secondary font-mono flex items-center gap-1.5 mt-0.5">
+                    <StatusDot color={isFocusRunning ? 'green' : 'yellow'} />
+                    <span>{isFocusRunning ? 'Flow active' : '25m interval'}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <IconButton
+                    size="small"
+                    icon={isFocusRunning ? RiPauseFill : RiPlayFill}
+                    aria-label="Toggle focus timer"
+                    onClick={() => setIsFocusRunning(!isFocusRunning)}
+                  />
+                  <IconButton
+                    size="small"
+                    icon={RiRestartLine}
+                    aria-label="Reset focus timer"
+                    onClick={() => {
+                      setIsFocusRunning(false);
+                      setFocusSeconds(25 * 60);
                     }}
                   />
-                  <span className="text-caption-1-medium text-text-primary">Cardio Protocol</span>
-                </div>
-                <span className="text-[11px] font-mono text-rose-600 dark:text-rose-400 tabular-nums">
-                  {habit1 ? '18d' : '0d'}
-                </span>
-              </div>
-
-              <div
-                onClick={() => setHabit2(!habit2)}
-                className="flex items-center justify-between p-2 rounded-xl hover:bg-background-primary-default cursor-pointer transition-colors select-none"
-              >
-                <div className="flex items-center gap-2.5">
-                  <BenchoTaskCheckbox
-                    checked={habit2}
-                    completedBgClassName="bg-rose-500"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setHabit2(!habit2);
-                    }}
-                  />
-                  <span className="text-caption-1-medium text-text-primary">Cold Plunge</span>
-                </div>
-                <span className="text-[11px] font-mono text-text-tertiary tabular-nums">
-                  {habit2 ? '1d' : '0d'}
-                </span>
-              </div>
-            </AstryxSurface>
-          </SpotlightCard>
-
-          {/* 5. FOCUS SHIELD (lg:col-span-4) */}
-          <SpotlightCard
-            spotlightColor="rgba(245, 158, 11, 0.08)"
-            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                  <Clock className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="yellow" className="font-mono">
-                  Attention
-                </Chip>
-              </div>
-              <h3 className="text-title-3-semibold text-text-primary">Focus Shield</h3>
-              <p className="text-body-2-regular text-text-secondary leading-relaxed">
-                Chrome MV3 extension with Feed Eradicator and strict deep-work interval enforcement.
-              </p>
-            </div>
-
-            <AstryxSurface variant="inset" className="p-3.5 flex items-center justify-between">
-              <div>
-                <div className="text-title-2-semibold font-mono text-text-primary tabular-nums">
-                  {formatTime(focusSeconds)}
-                </div>
-                <div className="text-[11px] text-text-secondary font-mono">
-                  {isFocusRunning ? 'Flow active' : '25m interval'}
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsFocusRunning(!isFocusRunning)}
-                  className="p-2 rounded-lg bg-background-primary-default hover:bg-background-tertiary-default text-amber-600 dark:text-amber-400 border border-border-button-default transition-colors cursor-pointer"
-                  aria-label="Toggle focus timer"
-                >
-                  {isFocusRunning ? <Pause className="size-4" /> : <Play className="size-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsFocusRunning(false);
-                    setFocusSeconds(25 * 60);
-                  }}
-                  className="p-2 rounded-lg bg-background-primary-default hover:bg-background-tertiary-default text-text-secondary border border-border-button-default transition-colors cursor-pointer"
-                  title="Reset timer"
-                  aria-label="Reset focus timer"
-                >
-                  <RotateCcw className="size-4" />
-                </button>
-              </div>
-            </AstryxSurface>
-          </SpotlightCard>
+            </SpotlightCard>
+          </DirectionalReveal>
 
           {/* 6. ASSETS & VAULT (lg:col-span-4) */}
-          <SpotlightCard
-            spotlightColor="rgba(6, 182, 212, 0.08)"
-            className="lg:col-span-4 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
-                  <ShieldCheck className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="cyan" className="font-mono">
-                  Enclave
-                </Chip>
-              </div>
-              <h3 className="text-title-3-semibold text-text-primary">Assets & AES-256 Vault</h3>
-              <p className="text-body-2-regular text-text-secondary leading-relaxed">
-                Client-side encrypted inventory for warranties, hardware keys, and private documents.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsVaultUnlocked(!isVaultUnlocked)}
-              className="w-full p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default hover:border-cyan-500/40 flex items-center justify-between transition-colors cursor-pointer"
+          <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-4 flex">
+            <SpotlightCard
+              spotlightColor="rgba(6, 182, 212, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
-              <span className="flex items-center gap-2 text-caption-1-medium font-mono text-text-primary">
-                {isVaultUnlocked ? (
-                  <Unlock className="size-4 text-emerald-500" />
-                ) : (
-                  <Lock className="size-4 text-cyan-600 dark:text-cyan-400" />
-                )}
-                <span>{isVaultUnlocked ? 'Vault decrypted' : 'Enclave sealed'}</span>
-              </span>
-              <span className="text-[11px] font-mono text-text-secondary">
-                {isVaultUnlocked ? 'AES OK' : 'PBKDF2'}
-              </span>
-            </button>
-          </SpotlightCard>
-
-          {/* 7. NETWORK INTELLIGENCE (lg:col-span-3) */}
-          <SpotlightCard
-            spotlightColor="rgba(168, 85, 247, 0.08)"
-            className="lg:col-span-3 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                  <Users className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="purple" className="font-mono">
-                  Alliances
-                </Chip>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-cyan-background text-status-cyan-text flex items-center justify-center">
+                    <RiShieldCheckLine className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="cyan">
+                    Private
+                  </Chip>
+                </div>
+                <h3 className="text-title-3-semibold text-text-primary">Private Document Vault</h3>
+                <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                  Keep passports, receipts, warranties, and confidential documents safely locked in one place.
+                </p>
               </div>
-              <h3 className="text-title-3-semibold text-text-primary">Network Intel</h3>
-              <p className="text-body-2-regular text-text-secondary leading-relaxed">
-                Relational touchpoint logs and follow-up cadences so key ties never go stale.
-              </p>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setNetworkAlertSent(!networkAlertSent)}
-              className="w-full p-3.5 rounded-2xl bg-background-secondary-default border border-border-button-default hover:border-purple-500/40 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-            >
-              <span className="text-caption-1-medium text-text-primary truncate">
-                {networkAlertSent ? 'Touchpoint queued' : 'Investor follow-up'}
-              </span>
-              <span className="text-[11px] font-mono text-purple-600 dark:text-purple-400 shrink-0">
-                {networkAlertSent ? 'Logged' : 'Queue'}
-              </span>
-            </button>
-          </SpotlightCard>
-
-          {/* 8. ORBIT CROSS-MODULE AI (lg:col-span-5) */}
-          <SpotlightCard
-            spotlightColor="rgba(0, 113, 227, 0.1)"
-            className="lg:col-span-5 rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="size-10 rounded-xl bg-[#0071e3]/10 text-[#0071e3] dark:text-[#64d2ff] flex items-center justify-center">
-                  <Sparkles className="size-5" strokeWidth={1.65} />
-                </span>
-                <Chip variant="caption" color="blue" className="font-mono">
-                  Copilot
-                </Chip>
+              <div className="pt-3 border-t border-separator-border flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {isVaultUnlocked ? (
+                    <RiLockUnlockLine className="size-4 text-status-lime-text shrink-0" aria-hidden />
+                  ) : (
+                    <RiLock2Line className="size-4 text-status-cyan-text shrink-0" aria-hidden />
+                  )}
+                  <span className="text-caption-1-semibold text-text-primary truncate">
+                    {isVaultUnlocked ? 'Vault unlocked' : 'Vault locked'}
+                  </span>
+                </div>
+                <Switch
+                  size="sm"
+                  aria-label="Toggle private vault lock"
+                  isSelected={isVaultUnlocked}
+                  onChange={setIsVaultUnlocked}
+                />
               </div>
-              <h3 className="text-title-3-semibold text-text-primary">Orbit Cross-Module AI</h3>
-              <p className="text-body-2-regular text-text-secondary leading-relaxed">
-                Multi-intent reasoning engine with explicit action preview cards and human consent gates across all 8 modules.
-              </p>
-            </div>
+            </SpotlightCard>
+          </DirectionalReveal>
 
-            <button
-              type="button"
-              onClick={() => setCopilotExecuted(!copilotExecuted)}
-              className="w-full p-3.5 rounded-2xl bg-[#0071e3]/10 border border-[#0071e3]/25 hover:bg-[#0071e3]/15 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          {/* 7. PEOPLE & RELATIONSHIPS (lg:col-span-3) */}
+          <DirectionalReveal direction="auto" scrollDirection={scrollDirection} delay={0.05} className="lg:col-span-3 flex">
+            <SpotlightCard
+              spotlightColor="rgba(168, 85, 247, 0.08)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
-              <span className="flex items-center gap-2 min-w-0">
-                <span className="size-2 rounded-full bg-[#0071e3] dark:bg-[#64d2ff] shrink-0" />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-purple-background text-status-purple-text flex items-center justify-center">
+                    <RiTeamLine className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="purple">
+                    Contacts
+                  </Chip>
+                </div>
+                <h3 className="text-title-3-semibold text-text-primary">People & Follow-ups</h3>
+                <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                  Remember client context, key dates, and check-in reminders so relationships stay warm.
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-separator-border flex items-center justify-between gap-2">
                 <span className="text-caption-1-medium text-text-primary truncate">
-                  {copilotExecuted ? 'Runway & calendar reconciled' : 'Run cross-domain check'}
+                  {networkAlertSent ? 'Reminder saved' : 'Client follow-up'}
                 </span>
-              </span>
-              <span className="text-[11px] font-mono font-semibold text-[#0071e3] dark:text-[#64d2ff] shrink-0">
-                {copilotExecuted ? 'Verified' : 'Execute'}
-              </span>
-            </button>
-          </SpotlightCard>
+                <Button
+                  size="xs"
+                  variant={networkAlertSent ? 'ghost' : 'secondary'}
+                  onClick={() => setNetworkAlertSent(!networkAlertSent)}
+                >
+                  {networkAlertSent ? 'Saved' : 'Remind'}
+                </Button>
+              </div>
+            </SpotlightCard>
+          </DirectionalReveal>
+
+          {/* 8. ORBIT PERSONAL AI (lg:col-span-5) */}
+          <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.1} className="lg:col-span-5 flex">
+            <SpotlightCard
+              spotlightColor="rgba(59, 130, 246, 0.1)"
+              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="size-9 sm:size-10 rounded-xl bg-status-blue-background text-status-blue-text flex items-center justify-center">
+                    <RiSparkling2Line className="size-5" aria-hidden />
+                  </span>
+                  <Chip variant="caption" color="blue">
+                    Assistant
+                  </Chip>
+                </div>
+                <h3 className="text-title-3-semibold text-text-primary">Orbit Personal AI</h3>
+                <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                  Smart suggestions that connect your schedule, goals, and budget — always asking your approval first.
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-separator-border flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <StatusDot color={copilotExecuted ? 'green' : 'indigo'} />
+                  <span className="text-caption-1-medium text-text-primary truncate">
+                    {copilotExecuted ? 'Schedule & budget aligned' : 'Check my week with Orbit'}
+                  </span>
+                </div>
+                <Button
+                  size="xs"
+                  variant={copilotExecuted ? 'secondary' : 'primary'}
+                  onClick={() => setCopilotExecuted(!copilotExecuted)}
+                >
+                  {copilotExecuted ? 'Done' : 'Preview'}
+                </Button>
+              </div>
+            </SpotlightCard>
+          </DirectionalReveal>
         </div>
       </div>
     </section>

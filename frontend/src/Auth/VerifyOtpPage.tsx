@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../_core/AuthContext';
+import { useTheme } from '../_core/ThemeContext';
 import { AuthShell } from './AuthShell';
-import { Mail, RefreshCw, ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Mail, RefreshCw, ArrowRight, CheckCircle2 } from 'lucide-react';
 
 interface VerifyOtpPageProps {
   initialEmail?: string;
@@ -15,6 +16,7 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
   onSuccess
 }) => {
   const { verifyOtp, resendOtp, user } = useAuth();
+  const { isDark } = useTheme();
   const [email, setEmail] = useState(initialEmail || user?.email || '');
   const [otpCode, setOtpCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -34,7 +36,7 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
     setError(null);
     try {
       await resendOtp(email, 'verification');
-      setSuccessMessage('A fresh verification code has been dispatched to your email.');
+      setSuccessMessage('We sent a new 6-digit code to your email.');
       setResendCooldown(60);
     } catch (err: any) {
       setError(err?.message || 'Failed to resend verification code');
@@ -56,7 +58,7 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
         }, 600);
       }
     } catch (err: any) {
-      setError(err?.message || 'Failed to verify authorization code');
+      setError(err?.message || 'Failed to verify code');
     } finally {
       setIsLoading(false);
     }
@@ -64,9 +66,8 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
 
   return (
     <AuthShell
-      title="Verify Authorization"
-      subtitle="Enter the 6-digit confirmation code dispatched to your inbox"
-      badge="Identity Challenge"
+      title="Verify Email"
+      subtitle="Enter the 6-digit code sent to your email"
       footerLink={{
         text: 'Need to use a different email?',
         actionText: 'Return to sign in',
@@ -74,47 +75,57 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
       }}
     >
       {error && (
-        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-xs flex items-center space-x-2.5 font-apple-text">
+          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {successMessage && (
-        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-300 text-xs flex items-center space-x-2.5 font-apple-text">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
           <span>{successMessage}</span>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-medium text-zinc-300 mb-1.5 font-apple-text">
+          <label className={`block text-xs font-semibold mb-1.5 font-apple-text ${
+            isDark ? 'text-zinc-300' : 'text-zinc-700'
+          }`}>
             Email Address
           </label>
           <div className="relative">
-            <Mail className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5 stroke-[1.75]" />
+            <Mail className={`w-4 h-4 absolute left-3.5 top-4 stroke-[1.75] ${
+              isDark ? 'text-zinc-400' : 'text-zinc-500'
+            }`} />
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@domain.com"
-              className="w-full pl-10 pr-4 h-11 rounded-xl bg-black/40 border border-white/[0.10] text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/25 transition-all font-apple-text shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]"
+              className={`w-full pl-10 pr-4 h-12 rounded-2xl text-base sm:text-sm font-apple-text transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
+                isDark
+                  ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-500 focus:border-[#0071e3]'
+                  : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
+              }`}
             />
           </div>
         </div>
 
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-medium text-zinc-300 font-apple-text">
+            <label className={`block text-xs font-semibold font-apple-text ${
+              isDark ? 'text-zinc-300' : 'text-zinc-700'
+            }`}>
               6-Digit Code
             </label>
             <button
               type="button"
               onClick={handleResend}
               disabled={resendCooldown > 0 || isLoading}
-              className="text-xs text-[#64d2ff] hover:text-[#0071e3] disabled:opacity-50 flex items-center space-x-1.5 font-apple-text focus:outline-none hover:underline"
+              className="text-xs text-[#0071e3] hover:text-[#005bb5] dark:text-[#64d2ff] dark:hover:text-[#0a84ff] disabled:opacity-50 flex items-center space-x-1.5 font-apple-text focus:outline-none hover:underline cursor-pointer"
             >
               <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
               <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}</span>
@@ -127,30 +138,29 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
             value={otpCode}
             onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
             placeholder="000000"
-            className="w-full text-center tracking-[0.45em] font-apple-mono font-semibold text-2xl h-13 rounded-xl bg-black/40 border border-white/[0.10] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/25 transition-all shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]"
+            className={`w-full text-center tracking-[0.45em] font-apple-mono font-semibold text-2xl h-13 rounded-2xl transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
+              isDark
+                ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-600 focus:border-[#0071e3]'
+                : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
+            }`}
           />
         </div>
 
         <button
           type="submit"
           disabled={isLoading || otpCode.length !== 6}
-          className="apple-btn-primary w-full h-11 rounded-xl text-sm font-semibold flex items-center justify-center space-x-2 transition-all active:scale-[0.985] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          className="w-full h-12 rounded-2xl bg-[#0071e3] hover:bg-[#0077ed] active:scale-[0.985] text-white font-semibold text-sm flex items-center justify-center space-x-2 transition-all shadow-lg shadow-[#0071e3]/25 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         >
           {isLoading ? (
             <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
           ) : (
             <>
-              <span>Verify & Activate Session</span>
+              <span>Verify Email</span>
               <ArrowRight className="w-4 h-4" />
             </>
           )}
         </button>
       </form>
-
-      <div className="pt-2 flex items-center justify-center space-x-1.5 text-[11px] text-zinc-400 font-apple-text">
-        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 stroke-[1.75]" />
-        <span>Time-Sensitive Single Use Token · Encrypted Delivery</span>
-      </div>
     </AuthShell>
   );
 };

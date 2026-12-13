@@ -1,194 +1,258 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  Sparkles,
-  BrainCircuit,
-  Check,
-  Cpu,
-  Clock,
-  Zap,
-  ShieldCheck,
-  Layers,
-  Lock,
-  Compass,
-  Activity,
-  CornerDownLeft,
-} from 'lucide-react';
-import { cx } from '@/utils/cx';
+  RiSparkling2Line,
+  RiNodeTree,
+  RiCheckboxCircleLine,
+  RiCpuLine,
+  RiTimeLine,
+  RiFlashlightLine,
+  RiShieldCheckLine,
+  RiStackLine,
+  RiLock2Line,
+  RiCompass3Line,
+  RiPulseLine,
+  RiCornerDownLeftLine,
+} from '@remixicon/react';
+import type { Selection } from 'react-aria-components';
+import { StatCards, type Stat } from '@/components/application/dashboard/stat-cards';
+import { AgentThinking } from '@/components/application/agent-thinking/agent-thinking';
 import { Chip } from '@/components/base/badges/chip';
+import { StatusDot } from '@/components/base/badges/status-dot';
+import { Button } from '@/components/base/buttons/button';
+import { Divider } from '@/components/base/divider/divider';
+import { Input } from '@/components/base/input/input';
+import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
+import { Switch } from '@/components/base/switch/switch';
+import { Tag, TagGroup } from '@/components/base/tag-group/tag-group';
 import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
-import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
-import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
+import { DirectionalReveal, type ScrollDirection } from './MotionReveal';
 
 interface PromptScenario {
   id: string;
   pillLabel: string;
-  icon: React.ElementType;
+  icon: React.ComponentType<{ className?: string }>;
   userPrompt: string;
   response: string;
   telemetry: { label: string; value: string; color: 'lime' | 'blue' | 'purple' | 'yellow' | 'rose' }[];
 }
 
-export const OrbitFeatureBanner: React.FC = () => {
-  const [activeScenarioIndex, setActiveScenarioIndex] = useState<number>(0);
+const PILLAR_JOIN_INFO: Record<string, string> = {
+  Tasks: 'Automatically aligns your to-dos with your calendar openings and energy levels.',
+  Finance: 'Tracks income, spending, and savings goals so every big decision feels clear.',
+  Notes: 'Turns reading highlights and meeting notes into quick review flashcards automatically.',
+  Habits: 'Keeps daily routines flexible around busy travel weeks and recovery days.',
+  Health: 'Connects your sleep and workouts so heavy tasks never land on low-energy mornings.',
+  Vault: 'Keeps private documents, IDs, and personal journals locked for your eyes only.',
+  Focus: 'Blocks noisy feeds during work sessions and tracks your real focus hours.',
+  Journal: 'Links daily reflections with your mood, sleep, and weekly wins.',
+};
+
+export const OrbitFeatureBanner: React.FC<{ scrollDirection?: ScrollDirection }> = ({
+  scrollDirection = 'down',
+}) => {
+  const [activeScenarioId, setActiveScenarioId] = useState<string>('runway');
+  const [scenarioPaused, setScenarioPaused] = useState(false);
   const [inputValue, setInputValue] = useState<string>('');
   const [customResponse, setCustomResponse] = useState<{
     prompt: string;
     text: string;
   } | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [selectedPillar, setSelectedPillar] = useState<Selection>(new Set(['Tasks']));
+  const [requireConsentGate, setRequireConsentGate] = useState(true);
 
   const scenarios: PromptScenario[] = [
     {
       id: 'runway',
-      pillLabel: 'Runway & Equilibrium',
-      icon: Compass,
-      userPrompt: 'Analyze my runway if I increase deep work hours and reduce consulting next quarter.',
+      pillLabel: 'Savings & Goals',
+      icon: RiCompass3Line,
+      userPrompt: 'Can I cut back on client hours next quarter and focus more on my own business?',
       response:
-        'With your current $42.8k cash reserve and $3,200/mo baseline burn, shifting 15 hrs/wk from client consulting to core product development extends self-funding runway by 4.2 months while holding your Equilibrium Score at 91/100.',
+        'With $42.8k in savings and $3,200/mo in expenses, shifting 15 hours a week toward your own product gives you 4.2 extra months of comfortable cushion while keeping your weekly balance at 91%.',
       telemetry: [
-        { label: 'Runway delta', value: '+4.2 months', color: 'lime' },
-        { label: 'Equilibrium', value: '91 / 100', color: 'blue' },
-        { label: 'Monthly burn', value: '-$820 / mo', color: 'purple' },
+        { label: 'Extra cushion', value: '+4.2 months', color: 'lime' },
+        { label: 'Life balance', value: '91 / 100', color: 'blue' },
+        { label: 'Monthly savings', value: '+$820 / mo', color: 'purple' },
       ],
     },
     {
       id: 'burnout',
-      pillLabel: 'Burnout Guardrail',
-      icon: Activity,
-      userPrompt: 'My sleep dropped to 5.4h for 3 consecutive nights. What should I reschedule?',
+      pillLabel: 'Energy & Sleep',
+      icon: RiPulseLine,
+      userPrompt: 'I only slept 5.4 hours for three nights straight. How should I adjust today?',
       response:
-        'Cognitive recovery is down to 48%. Automatically deferred 2 non-critical design reviews to Thursday morning and protected a 90-minute restorative recovery block today at 2:00 PM.',
+        'Your energy is running low today. I moved 2 non-urgent review calls to Thursday morning and protected a 90-minute recharge break today at 2:00 PM.',
       telemetry: [
-        { label: 'Recovery score', value: '48% deficit', color: 'yellow' },
-        { label: 'Auto-deferred', value: '2 reviews', color: 'rose' },
-        { label: 'Protected slot', value: '14:00 - 15:30', color: 'lime' },
+        { label: 'Energy level', value: 'Needs rest', color: 'yellow' },
+        { label: 'Moved gently', value: '2 meetings', color: 'rose' },
+        { label: 'Recharge break', value: '2:00 - 3:30 PM', color: 'lime' },
       ],
     },
     {
       id: 'deepwork',
-      pillLabel: 'Deep Work Reschedule',
-      icon: Clock,
-      userPrompt: 'Stakeholder demo ran 45 minutes over. Optimize my remaining evening blocks.',
+      pillLabel: 'Smart Reschedule',
+      icon: RiTimeLine,
+      userPrompt: 'My client call ran 45 minutes over. Reorganize the rest of my evening.',
       response:
-        "Shifted 'Q3 Systems Refactor' to tomorrow's 09:30 AM peak energy window. Compacted evening reading to 20 minutes and preserved your 6:30 PM zone-2 workout without disruption.",
+        "Moved 'Q3 Proposal Draft' to tomorrow at 9:30 AM when you focus best. Shortened evening reading to 20 minutes so you still make your 6:30 PM workout.",
       telemetry: [
-        { label: 'Rescheduled', value: 'Tomorrow 09:30', color: 'blue' },
-        { label: 'Habit buffer', value: '20m compacted', color: 'purple' },
-        { label: 'Workout', value: 'Preserved', color: 'lime' },
+        { label: 'Moved to', value: 'Tomorrow 9:30 AM', color: 'blue' },
+        { label: 'Evening reading', value: '20 mins', color: 'purple' },
+        { label: 'Workout', value: 'Protected', color: 'lime' },
       ],
     },
   ];
 
-  const activeScenario = scenarios[activeScenarioIndex];
+  useEffect(() => {
+    if (scenarioPaused || customResponse || isProcessing) return;
+    const order = ['runway', 'burnout', 'deepwork'];
+    const id = window.setInterval(() => {
+      setActiveScenarioId((prev) => order[(order.indexOf(prev) + 1) % order.length]);
+    }, 4800);
+    return () => window.clearInterval(id);
+  }, [scenarioPaused, customResponse, isProcessing]);
+
+  const activeScenario = scenarios.find((s) => s.id === activeScenarioId) ?? scenarios[0];
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputValue.trim()) return;
+    if (!inputValue.trim() || isProcessing) return;
 
+    setScenarioPaused(true);
     setIsProcessing(true);
     const userQuery = inputValue.trim();
 
     setTimeout(() => {
       setCustomResponse({
         prompt: userQuery,
-        text: `Synthesized context across all 8 pillars for "${userQuery}": financial runway parameters, active milestones, and biometric recovery schedules are aligned with zero scheduling conflicts.`,
+        text: `Got it — I reviewed your calendar, budget, and habits for "${userQuery}" and prepared a clean, conflict-free plan ready for your approval.`,
       });
       setIsProcessing(false);
       setInputValue('');
-    }, 320);
+    }, 620);
   };
 
-  const handleSelectScenario = (index: number) => {
-    setActiveScenarioIndex(index);
+  const handleSelectScenario = (id: string) => {
+    setScenarioPaused(true);
+    setActiveScenarioId(id);
     setCustomResponse(null);
   };
 
-  const pillarsList = ['Tasks', 'Finance', 'Brain', 'Habits', 'Health', 'Vault', 'Time', 'Journal'];
+  const pillarsList = Object.keys(PILLAR_JOIN_INFO);
+  const currentPillarName = (Array.from(selectedPillar)[0] as string) || 'Tasks';
+
+  const architectureStats: Stat[] = [
+    {
+      id: 'edge',
+      icon: RiCpuLine,
+      label: 'Instant Speed',
+      value: 'Instant',
+      delta: 'Every device',
+      deltaColor: 'lime',
+      tone: 'blue',
+      caption: 'Works offline too',
+      hint: 'Opens immediately on phone, tablet, and desktop — even on flights without Wi-Fi.',
+    },
+    {
+      id: 'enclave',
+      icon: RiLock2Line,
+      label: '100% Private',
+      value: 'Yours',
+      delta: 'Locked',
+      deltaColor: 'lime',
+      tone: 'emerald',
+      caption: 'Bank-grade privacy',
+      hint: 'Only you can view your personal notes, finances, and private vault files.',
+    },
+  ];
 
   return (
-    <section id="orbit-ai" className="py-20 sm:py-28 relative">
+    <section id="orbit-ai" className="py-12 sm:py-24 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* ── LEFT: INTERACTIVE ORBIT COPILOT WORKBENCH (lg:col-span-7) ── */}
-          <SpotlightCard
-            spotlightColor="rgba(0, 113, 227, 0.08)"
-            className="lg:col-span-7 rounded-[28px] ls-surface-card p-6 sm:p-8 lg:p-10 flex flex-col justify-between"
-          >
-            <div className="space-y-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary">
-                <Sparkles className="size-3.5 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
-                <span>Orbit Intelligence Engine</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+          {/* ── LEFT: INTERACTIVE ORBIT COPILOT WORKBENCH (FLAT 1-LAYER SURFACE) ── */}
+          <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-7 flex">
+            <SpotlightCard
+              spotlightColor="rgba(59, 130, 246, 0.08)"
+              className="w-full rounded-3xl ls-surface-card p-5 sm:p-8 flex flex-col justify-between gap-6"
+            >
+              <div className="space-y-4">
+                <Chip variant="subtle" color="blue" className="inline-flex items-center gap-1.5 rounded-full px-3">
+                  <RiSparkling2Line className="size-3.5" aria-hidden />
+                  <span>Personal AI Assistant</span>
+                </Chip>
+
+                <div className="space-y-2.5">
+                  <h2 className="text-title-1-semibold sm:text-display-3-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.12]">
+                    Meet Orbit AI. An assistant that truly knows your day.
+                  </h2>
+                  <p className="text-body-regular sm:text-headline-regular text-text-secondary leading-relaxed max-w-2xl">
+                    Ordinary chatbots forget who you are the second you close the tab. Orbit understands your schedule, budget, study goals, and sleep — so its advice actually fits your life.
+                  </p>
+                </div>
               </div>
 
-              <div className="space-y-3">
-                <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-semibold font-apple-display tracking-apple-tight text-text-primary leading-[1.1]">
-                  Meet Orbit AI. Intelligence across your entire life graph.
-                </h2>
-                <p className="text-base text-text-secondary leading-relaxed max-w-2xl">
-                  Conventional chatbots forget your context the moment you close a tab. Orbit queries your tasks, ledger balances, study backlog, and sleep metrics together before proposing an action.
-                </p>
-              </div>
-
-              {/* Interactive Copilot Simulation Container */}
-              <AstryxSurface variant="inset" className="p-4 sm:p-5 space-y-4">
-                {/* Scenario Pills */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-caption-1-medium text-text-tertiary mr-1 select-none">
-                    Simulate:
+              {/* Flat Copilot Console (hairline separated, zero nested card-in-card) */}
+              <div className="pt-5 border-t border-separator-border space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-caption-1-semibold text-text-tertiary">
+                    Try a real example
                   </span>
-                  {scenarios.map((scenario, idx) => {
-                    const IconComponent = scenario.icon;
-                    const isActive = activeScenarioIndex === idx && !customResponse;
-                    return (
-                      <button
-                        key={scenario.id}
-                        type="button"
-                        onClick={() => handleSelectScenario(idx)}
-                        className={cx(
-                          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-caption-1-medium transition-colors duration-150 cursor-pointer border',
-                          isActive
-                            ? 'bg-[#0071e3] text-text-white border-[#0071e3]'
-                            : 'bg-background-primary-default text-text-secondary hover:text-text-primary border-border-button-default',
-                        )}
-                      >
-                        <IconComponent className="size-3.5" strokeWidth={1.75} />
-                        <span>{scenario.pillLabel}</span>
-                      </button>
-                    );
-                  })}
+                  <div className="w-full sm:w-auto overflow-x-auto">
+                    <SegmentedControl
+                      aria-label="Orbit simulation scenarios"
+                      selectedKeys={customResponse ? [] : [activeScenarioId]}
+                      onSelectionChange={(keys) => {
+                        const next = Array.from(keys)[0] as string | undefined;
+                        if (next) handleSelectScenario(next);
+                      }}
+                    >
+                      {scenarios.map((scenario) => {
+                        const Icon = scenario.icon;
+                        return (
+                          <SegmentedControlItem key={scenario.id} id={scenario.id}>
+                            <Icon className="size-3.5" aria-hidden />
+                            <span>{scenario.pillLabel}</span>
+                          </SegmentedControlItem>
+                        );
+                      })}
+                    </SegmentedControl>
+                  </div>
                 </div>
 
-                {/* Copilot Response Card */}
-                <div className="rounded-xl border border-border-button-default bg-background-primary-default p-4 sm:p-5 space-y-3.5">
-                  <div className="flex items-center justify-between border-b border-separator-border pb-3">
+                {/* Soft Borderless Response Surface */}
+                <div className="rounded-2xl bg-background-secondary-default/80 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-separator-border">
                     <div className="flex items-center gap-2">
-                      <span className="size-5 rounded-md bg-[#0071e3] flex items-center justify-center">
-                        <Sparkles className="size-3 text-text-white" strokeWidth={2} />
+                      <span className="size-6 rounded-md bg-accent-500 flex items-center justify-center text-text-white">
+                        <RiSparkling2Line className="size-3.5" aria-hidden />
                       </span>
-                      <span className="text-body-2-semibold text-text-primary">Orbit Copilot</span>
+                      <span className="text-body-2-semibold text-text-primary">Orbit AI</span>
                       <Chip variant="caption" color="blue">
-                        v3.2 Edge
+                        Assistant
                       </Chip>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-text-secondary">
-                      <Zap className="size-3.5 text-amber-500" strokeWidth={1.75} />
-                      <span>18ms · Local Enclave</span>
+                    <div className="flex items-center gap-1.5 text-caption-2-medium text-text-secondary">
+                      <StatusDot color="green" />
+                      <span>Private & Ready</span>
                     </div>
                   </div>
 
-                  <div className="text-caption-1-regular text-text-secondary flex items-start gap-2">
+                  <div className="text-body-2-regular text-text-secondary flex items-start gap-2">
                     <span className="font-mono text-text-tertiary select-none">Q:</span>
                     <span>{customResponse ? customResponse.prompt : activeScenario.userPrompt}</span>
                   </div>
 
-                  <div className="text-body-regular text-text-primary leading-relaxed">
+                  <div className="text-body-2-regular sm:text-body-regular text-text-primary leading-relaxed">
                     {isProcessing ? (
-                      <div className="flex items-center gap-2 py-1 text-text-secondary">
-                        <span className="size-2 rounded-full bg-[#0071e3]" />
-                        <span className="font-mono text-caption-1-medium">
-                          Synthesizing relational telemetry across 8 pillars...
-                        </span>
+                      <div className="py-1">
+                        <AgentThinking
+                          variant="wave"
+                          tone="accent"
+                          label="Reviewing your schedule and goals"
+                          showTimer
+                        />
                       </div>
                     ) : customResponse ? (
                       <div className="td-popover-enter">{customResponse.text}</div>
@@ -200,9 +264,14 @@ export const OrbitFeatureBanner: React.FC = () => {
                   </div>
 
                   {!customResponse && !isProcessing && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-separator-border">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       {activeScenario.telemetry.map((item, tIdx) => (
-                        <Chip key={`${activeScenario.id}-${tIdx}`} variant="caption" color={item.color} className="td-badge-enter font-mono">
+                        <Chip
+                          key={`${activeScenario.id}-${tIdx}`}
+                          variant="caption"
+                          color={item.color}
+                          className="td-badge-enter font-mono"
+                        >
                           <span className="opacity-75 mr-1">{item.label}:</span>
                           <span className="font-semibold">{item.value}</span>
                         </Chip>
@@ -211,161 +280,137 @@ export const OrbitFeatureBanner: React.FC = () => {
                   )}
                 </div>
 
-                {/* Interactive Prompt Bar */}
-                <form onSubmit={handleCustomSubmit} className="relative flex items-center">
-                  <div className="absolute left-3.5 text-text-tertiary pointer-events-none">
-                    <Sparkles className="size-4 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
-                  </div>
-                  <input
-                    type="text"
+                {/* Interactive BoardUI Prompt Bar */}
+                <form onSubmit={handleCustomSubmit} className="flex items-center gap-2">
+                  <Input
+                    aria-label="Ask Orbit anything across your 8 pillars"
                     value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    placeholder="Ask Orbit anything across your 8 pillars"
-                    className="w-full pl-10 pr-24 py-2.5 rounded-xl bg-background-primary-default border border-border-button-default text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3] transition-colors"
+                    onChange={setInputValue}
+                    placeholder="Ask Orbit across your 8 pillars"
+                    leadingIcon={RiSparkling2Line}
+                    className="flex-1"
                   />
-                  <button
+                  <Button
                     type="submit"
+                    variant="primary"
+                    size="medium"
+                    trailingIcon={RiCornerDownLeftLine}
                     disabled={!inputValue.trim() || isProcessing}
-                    className="absolute right-1.5 px-3 py-1.5 rounded-lg bg-[#0071e3] hover:bg-[#0077ed] disabled:opacity-35 text-text-white text-caption-1-semibold flex items-center gap-1 transition-colors cursor-pointer"
                   >
-                    <span>Ask</span>
-                    <CornerDownLeft className="size-3" />
-                  </button>
+                    Ask
+                  </Button>
                 </form>
-              </AstryxSurface>
+              </div>
 
               {/* 2 Capability Summaries */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-separator-border">
-                <div className="space-y-1.5 pt-2">
-                  <div className="flex items-center gap-2 text-text-primary font-semibold text-body-medium">
-                    <BrainCircuit className="size-4 text-[#0071e3] dark:text-[#64d2ff] shrink-0" strokeWidth={1.75} />
-                    <span>Contextual relational graph</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-separator-border">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-text-primary text-body-2-semibold">
+                    <RiNodeTree className="size-4 text-accent-600 shrink-0" aria-hidden />
+                    <span>Sees the full picture</span>
                   </div>
                   <p className="text-caption-1-regular text-text-secondary leading-relaxed">
-                    Connects ledger transactions, task dependencies, and circadian patterns into one synchronized graph.
+                    Connects your spending, tasks, and energy patterns so your daily plan stays realistic.
                   </p>
                 </div>
 
-                <div className="space-y-1.5 pt-2">
-                  <div className="flex items-center gap-2 text-text-primary font-semibold text-body-medium">
-                    <Zap className="size-4 text-indigo-500 shrink-0" strokeWidth={1.75} />
-                    <span>Autonomous time-blocking</span>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-text-primary text-body-2-semibold">
+                    <RiFlashlightLine className="size-4 text-accent-600 shrink-0" aria-hidden />
+                    <span>Smart auto-scheduling</span>
                   </div>
                   <p className="text-caption-1-regular text-text-secondary leading-relaxed">
-                    Self-adjusting scheduling engine that rebalances blocks when meetings overrun or sleep recovery dips.
+                    Gently reorganizes your day whenever a meeting runs long or you need extra rest.
                   </p>
                 </div>
               </div>
-            </div>
-          </SpotlightCard>
+            </SpotlightCard>
+          </DirectionalReveal>
 
-          {/* ── RIGHT: ASYMMETRIC TELEMETRY BENTO STACK (lg:col-span-5) ── */}
-          <div className="lg:col-span-5 flex flex-col gap-5">
-            {/* Top Wide Architectural Summary Card */}
-            <SpotlightCard
-              spotlightColor="rgba(0, 113, 227, 0.08)"
-              className="rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-4"
-            >
+          {/* ── RIGHT: COMPACT CONNECTED OVERVIEW (lg:col-span-5) ── */}
+          <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.08} className="lg:col-span-5 flex flex-col justify-between gap-4">
+            {/* Top Interactive 8-Tool Card */}
+            <div className="rounded-3xl ls-surface-card p-5 sm:p-6 space-y-3.5">
               <div className="flex items-center justify-between">
-                <span className="text-caption-1-medium font-mono text-text-secondary">
-                  Unified architecture
+                <span className="text-caption-1-semibold text-text-secondary">
+                  Everything connected
                 </span>
-                <span className="size-8 rounded-xl bg-[#0071e3]/10 text-[#0071e3] dark:text-[#64d2ff] flex items-center justify-center">
-                  <Layers className="size-4" strokeWidth={1.75} />
+                <span className="size-8 rounded-xl bg-status-blue-background text-status-blue-text flex items-center justify-center">
+                  <RiStackLine className="size-4" aria-hidden />
                 </span>
               </div>
 
               <div className="flex items-baseline gap-2.5">
-                <span className="text-4xl font-semibold font-mono text-text-primary tracking-tight tabular-nums">
+                <span className="text-display-3-semibold text-text-primary tabular-nums">
                   8
                 </span>
                 <span className="text-title-3-semibold text-text-secondary">
-                  interconnected pillars
+                  everyday tools in one app
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <TagGroup
+                aria-label="Explore connected tools"
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={selectedPillar}
+                onSelectionChange={setSelectedPillar}
+                size="small"
+              >
                 {pillarsList.map((pillar) => (
-                  <span
-                    key={pillar}
-                    className="px-2.5 py-1 rounded-md text-[11px] font-mono font-medium bg-background-secondary-default text-text-primary border border-separator-border"
-                  >
+                  <Tag key={pillar} id={pillar}>
                     {pillar}
-                  </span>
+                  </Tag>
                 ))}
-              </div>
+              </TagGroup>
 
-              <p className="text-caption-1-regular text-text-secondary pt-3 border-t border-separator-border">
-                Zero siloed databases. Every table joins deterministically in local memory and edge SQLite.
-              </p>
-            </SpotlightCard>
-
-            {/* Middle Two Compact Metric Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 flex-1">
-              <SpotlightCard
-                spotlightColor="rgba(0, 113, 227, 0.08)"
-                className="rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-caption-1-medium font-mono text-text-secondary">Edge cloud</span>
-                  <Cpu className="size-4 text-[#0071e3] dark:text-[#64d2ff]" strokeWidth={1.75} />
+              <div className="rounded-xl bg-background-secondary-default/80 p-3 space-y-1">
+                <div className="flex items-center justify-between text-caption-1-semibold text-text-primary">
+                  <span>How {currentPillarName} helps</span>
+                  <StatusDot color="green" />
                 </div>
-                <div>
-                  <div className="text-3xl font-semibold font-mono text-[#0071e3] dark:text-[#64d2ff] tracking-tight tabular-nums">
-                    <FlipCounter value="< 20ms" />
-                  </div>
-                  <div className="text-body-2-semibold text-text-primary mt-1">
-                    Cloudflare D1 Edge
-                  </div>
-                </div>
-                <div className="inline-flex items-center gap-2 text-caption-1-medium font-mono text-emerald-700 dark:text-emerald-400">
-                  <span className="size-2 rounded-full bg-emerald-500" />
-                  <span>300+ global nodes</span>
-                </div>
-              </SpotlightCard>
-
-              <SpotlightCard
-                spotlightColor="rgba(16, 185, 129, 0.08)"
-                className="rounded-3xl ls-surface-card p-6 flex flex-col justify-between gap-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-caption-1-medium font-mono text-text-secondary">Enclave</span>
-                  <Lock className="size-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <div className="text-3xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tracking-tight tabular-nums">
-                    100%
-                  </div>
-                  <div className="text-body-2-semibold text-text-primary mt-1">
-                    Local-first vault
-                  </div>
-                </div>
-                <div className="text-caption-1-regular font-mono text-text-secondary">
-                  Client AES-256-GCM
-                </div>
-              </SpotlightCard>
-            </div>
-
-            {/* Bottom Guardrail Strip */}
-            <SpotlightCard
-              spotlightColor="rgba(99, 102, 241, 0.08)"
-              className="rounded-3xl ls-surface-card p-6 flex items-center justify-between gap-4"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-body-medium font-semibold text-text-primary">
-                  <ShieldCheck className="size-4 text-indigo-500" strokeWidth={1.75} />
-                  <span>Zero telemetry & consent gates</span>
-                </div>
-                <p className="text-caption-1-regular text-text-secondary">
-                  No public model training. All cross-module mutations preview before commit.
+                <p className="text-caption-1-regular text-text-secondary leading-relaxed">
+                  {PILLAR_JOIN_INFO[currentPillarName]}
                 </p>
               </div>
-              <Chip variant="caption" color="purple" className="shrink-0 font-mono">
-                <Check className="size-3 mr-1" />
-                Verified
-              </Chip>
-            </SpotlightCard>
-          </div>
+            </div>
+
+            {/* Middle BoardUI Footer StatCards */}
+            <StatCards variant="footer" columns={2} stats={architectureStats} className="grid-cols-2" />
+
+            {/* Bottom Approval Control Card */}
+            <div className="rounded-3xl ls-surface-card p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-body-medium font-semibold text-text-primary">
+                    <RiShieldCheckLine className="size-4 text-accent-600 shrink-0" aria-hidden />
+                    <span>You’re always in control</span>
+                  </div>
+                  <p className="text-caption-1-regular text-text-secondary leading-relaxed">
+                    Your data is never used to train public AI. Orbit always previews changes before making them.
+                  </p>
+                </div>
+                <Chip variant="caption" color="purple" className="shrink-0 inline-flex items-center gap-1">
+                  <RiCheckboxCircleLine className="size-3.5" aria-hidden />
+                  <span>Private</span>
+                </Chip>
+              </div>
+
+              <Divider variant="single" />
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-caption-1-medium text-text-secondary">
+                  Ask before updating my schedule
+                </span>
+                <Switch
+                  size="sm"
+                  aria-label="Ask before updating my schedule"
+                  isSelected={requireConsentGate}
+                  onChange={setRequireConsentGate}
+                />
+              </div>
+            </div>
+          </DirectionalReveal>
         </div>
       </div>
     </section>

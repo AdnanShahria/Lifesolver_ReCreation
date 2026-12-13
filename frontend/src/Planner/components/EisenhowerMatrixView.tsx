@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Calendar,
@@ -9,14 +10,16 @@ import {
   CheckSquare,
   Tag,
   ArrowRight,
-  Play
+  Play,
+  SlidersHorizontal
 } from 'lucide-react';
 import type { Task, PriorityLevel } from '../types';
 import {
   useToggleTaskComplete,
   useCreateTask,
   useUpdateTask,
-  formatDueDateLabel
+  formatDueDateLabel,
+  getIsoDate
 } from '../hooks/usePlanner';
 import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { BenchoTaskCheckbox } from '@/components/libraries/bencho/BenchoTaskCheckbox';
@@ -116,6 +119,8 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverQuadrant, setDragOverQuadrant] = useState<string | null>(null);
 
+  const todayStr = getIsoDate(0);
+
   const handleCreateInQuadrant = async (priority: PriorityLevel) => {
     if (!quickTitle.trim()) {
       setActiveAddQuadrant(null);
@@ -155,10 +160,12 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
             !t.completed &&
             !t.wontDo &&
             t.status !== 'wont_do' &&
+            t.status !== 'trashed' &&
             (quad.priority === 'low'
               ? t.priority === 'low' || t.priority === 'none'
               : t.priority === quad.priority)
         );
+        const overdueInQuad = quadTasks.filter((t) => t.dueDate && t.dueDate < todayStr).length;
         const Icon = quad.icon;
         const isAdding = activeAddQuadrant === quad.id;
         const isDragOver = dragOverQuadrant === quad.id;
@@ -174,9 +181,9 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
             onDragLeave={() => setDragOverQuadrant(null)}
             onDrop={(e) => handleDropToQuadrant(e, quad)}
             className={cx(
-              'flex flex-col rounded-3xl p-4 border transition-all min-h-75 backdrop-blur-xl shadow-card sm:p-5 md:min-h-105',
+              'flex flex-col rounded-3xl p-4 border transition-all min-h-75 shadow-card sm:p-5 md:min-h-105',
               'bg-background-secondary-default/80',
-              isDragOver ? 'border-2 border-dashed border-accent-500 shadow-lg scale-101' : quad.borderColor
+              isDragOver ? 'border-2 border-dashed border-accent-500 shadow-lg scale-[1.01]' : quad.borderColor
             )}
           >
             {/* Quadrant Header */}
@@ -187,7 +194,7 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                     <Icon className="size-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-text-primary flex items-center space-x-2">
+                    <h3 className="text-sm font-bold text-text-primary flex items-center flex-wrap gap-1.5">
                       <span>{quad.title}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${quad.badgeColor}`}>
                         {quad.actionLabel}
@@ -198,22 +205,47 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                 <p className="text-[11px] text-text-secondary pl-10 font-medium">{quad.subtitle}</p>
               </div>
 
-              <div className="flex items-center space-x-1.5">
-                <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-background-primary-default text-text-primary border border-border-button-default shadow-xs">
+              <div className="flex items-center space-x-1.5 shrink-0">
+                {overdueInQuad > 0 && (
+                  <span
+                    title={`${overdueInQuad} overdue in ${quad.actionLabel}`}
+                    className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-semibold bg-status-rose-background text-status-rose-text"
+                  >
+                    {overdueInQuad} late
+                  </span>
+                )}
+                <span className="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums font-semibold bg-background-primary-default text-text-primary border border-border-button-default shadow-xs">
                   {quadTasks.length}
                 </span>
+
+                {onOpenCreateTask && (
+                  <button
+                    type="button"
+                    title={`Open full modal for ${quad.actionLabel}`}
+                    onClick={() => onOpenCreateTask(quad.priority)}
+                    className="p-1.5 rounded-xl bg-background-primary-default text-text-tertiary border border-border-button-default shadow-xs transition-colors hover:text-text-primary hover:bg-background-primary-hover"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  title={`Add to ${quad.actionLabel}`}
-                  onClick={() => {
-                    if (onOpenCreateTask) {
+                  title={`Quick add to ${quad.actionLabel} (Shift+Click for full sheet)`}
+                  onClick={(e) => {
+                    if (e.shiftKey && onOpenCreateTask) {
                       onOpenCreateTask(quad.priority);
                     } else {
-                      setActiveAddQuadrant(quad.id);
+                      setActiveAddQuadrant(isAdding ? null : quad.id);
                       setQuickTitle('');
                     }
                   }}
-                  className="p-1.5 rounded-xl bg-background-primary-default text-text-primary border border-border-button-default shadow-xs transition-colors hover:bg-background-primary-hover"
+                  className={cx(
+                    'td-pressable p-1.5 rounded-xl border shadow-xs transition-colors',
+                    isAdding
+                      ? 'bg-accent-600 text-text-white border-accent-600'
+                      : 'bg-background-primary-default text-text-primary border-border-button-default hover:bg-background-primary-hover'
+                  )}
                 >
                   <Plus className="size-3.5" />
                 </button>
@@ -221,55 +253,55 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
             </div>
 
             {isAdding && (
-              <div className="td-popover-enter mt-3 p-3 rounded-2xl bg-background-primary-default border border-accent-400 shadow-md space-y-2">
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder={`Add a task to ${quad.actionLabel}...`}
-                  value={quickTitle}
-                  onChange={(e) => setQuickTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleCreateInQuadrant(quad.priority);
-                    }
-                  }}
-                  className="w-full bg-background-secondary-default border border-border-button-default rounded-xl px-3 py-2 text-xs text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
-                />
-                <div className="flex items-center justify-end space-x-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveAddQuadrant(null)}
-                    className="px-2.5 py-1 text-xs text-text-secondary hover:text-text-primary"
-                  >
-                    Cancel
-                  </button>
+              <div className="td-popover-enter mt-3 p-2.5 rounded-2xl bg-background-primary-default border border-accent-500 shadow-card space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder={`Add task to ${quad.actionLabel} and press Enter...`}
+                    value={quickTitle}
+                    onChange={(e) => setQuickTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCreateInQuadrant(quad.priority);
+                      } else if (e.key === 'Escape') {
+                        setActiveAddQuadrant(null);
+                      }
+                    }}
+                    className="flex-1 bg-background-secondary-default border border-border-button-default rounded-xl px-3 py-1.5 text-xs text-text-primary placeholder:text-text-placeholder focus:outline-none focus:border-accent-500"
+                  />
                   <button
                     type="button"
                     onClick={() => handleCreateInQuadrant(quad.priority)}
-                    className="px-3 py-1 text-xs font-semibold bg-accent-600 text-text-white rounded-lg shadow-sm flex items-center space-x-1 hover:bg-accent-700"
+                    disabled={!quickTitle.trim()}
+                    className="td-pressable p-1.5 rounded-xl bg-accent-600 text-text-white hover:bg-accent-700 disabled:opacity-40"
+                    title="Add Task"
                   >
-                    <span>Add</span>
-                    <ArrowRight className="size-3" />
+                    <ArrowRight className="size-3.5" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Tasks list (Draggable across quadrants!) */}
+            {/* Tasks list */}
             <div className="flex-1 space-y-2 mt-3.5 overflow-y-auto">
-              {quadTasks.map((task) => {
+              {quadTasks.map((task, idx) => {
                 const isSelected = selectedTaskId === task.id;
                 const dateMeta = formatDueDateLabel(task.dueDate);
                 const completedSubtasks = (task.subtasks || []).filter((s) => s.completed).length;
                 const totalSubtasks = (task.subtasks || []).length;
 
                 return (
-                  <div
+                  <motion.div
                     key={task.id}
+                    layout
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16, delay: Math.min(idx * 0.015, 0.12) }}
                     draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('text/plain', task.id);
+                    onDragStart={(e: any) => {
+                      e.dataTransfer?.setData('text/plain', task.id);
                       setDraggedTaskId(task.id);
                     }}
                     onClick={() => onSelectTask(task.id)}
@@ -278,7 +310,7 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                       draggedTaskId === task.id && 'opacity-50',
                       isSelected
                         ? 'bg-accent-500/10 border-2 border-accent-500 shadow-sm ring-2 ring-accent-500/20'
-                        : 'bg-background-primary-default border border-border-button-default shadow-card hover:shadow-md hover:border-border-button-hover'
+                        : 'bg-background-primary-default border border-border-button-default shadow-card hover:border-border-button-hover'
                     )}
                   >
                     <div className="flex items-center space-x-2.5 min-w-0 flex-1">
@@ -295,7 +327,7 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                       />
 
                       <div className="min-w-0 flex-1">
-                        <span className="text-xs font-semibold text-text-primary truncate block transition-colors group-hover:text-accent-600 dark:group-hover:text-accent-400">
+                        <span className="text-xs font-semibold text-text-primary truncate block transition-colors group-hover:text-accent-500">
                           {task.title}
                         </span>
 
@@ -315,7 +347,7 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                           )}
 
                           {totalSubtasks > 0 && (
-                            <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-background-secondary-default text-text-secondary">
+                            <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-background-secondary-default text-text-secondary font-mono tabular-nums">
                               <CheckSquare className="text-accent-500 size-2.5" />
                               <span>
                                 {completedSubtasks}/{totalSubtasks}
@@ -349,12 +381,12 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                         <Play className="size-3.5" />
                       </button>
                     )}
-                  </div>
+                  </motion.div>
                 );
               })}
 
               {quadTasks.length === 0 && (
-                <div className="py-14 text-center text-xs text-text-tertiary border border-dashed border-border-button-default rounded-2xl bg-background-primary-default/35">
+                <div className="py-12 text-center text-xs text-text-tertiary border border-dashed border-separator-border rounded-2xl bg-background-primary-default/35">
                   Drag any task here to mark as {quad.actionLabel}
                 </div>
               )}
