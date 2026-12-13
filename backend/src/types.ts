@@ -19,6 +19,8 @@ export interface Env extends CloudflareEnv {
   TURSO_AUTH_TOKEN?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_IOS_CLIENT_ID?: string;
+  GOOGLE_ANDROID_CLIENT_ID?: string;
   ADMIN_EMAILS?: string;
   ORBITMAIL_API_URL?: string;
   ORBITMAIL_API_KEY?: string;

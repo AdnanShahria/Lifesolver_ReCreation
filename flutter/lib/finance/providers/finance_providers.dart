@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../models/financial_account.dart';
 import '../models/transaction.dart';
 import '../models/account_transfer.dart';
@@ -21,6 +22,10 @@ final accountsProvider = AsyncNotifierProvider<AccountsNotifier, List<FinancialA
 class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
   @override
   Future<List<FinancialAccount>> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) return const [];
     final api = ref.watch(financeApiServiceProvider);
     return api.getAccounts();
   }
@@ -83,6 +88,10 @@ final transactionsProvider = AsyncNotifierProvider<TransactionsNotifier, List<Tr
 class TransactionsNotifier extends AsyncNotifier<List<TransactionItem>> {
   @override
   Future<List<TransactionItem>> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) return const [];
     final api = ref.watch(financeApiServiceProvider);
     final selectedAcc = ref.watch(selectedAccountFilterProvider);
     return api.getTransactions(accountId: selectedAcc);
@@ -117,18 +126,43 @@ class TransactionsNotifier extends AsyncNotifier<List<TransactionItem>> {
 
 // ── Transfers Provider ──
 final transfersProvider = FutureProvider<List<AccountTransfer>>((ref) async {
+  final userId = ref.watch(
+    authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+  );
+  if (userId == null) return const [];
   final api = ref.watch(financeApiServiceProvider);
   return api.getTransfers();
 });
 
 // ── Budgets Overview Provider ──
 final budgetsOverviewProvider = FutureProvider<BudgetsOverview>((ref) async {
+  final userId = ref.watch(
+    authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+  );
+  if (userId == null) {
+    return const BudgetsOverview(
+      totalTarget: 0,
+      totalSpent: 0,
+      totalRemaining: 0,
+      overallPercent: 0,
+    );
+  }
   final api = ref.watch(financeApiServiceProvider);
   return api.getBudgetsOverview();
 });
 
 // ── Analytics Provider ──
 final financeAnalyticsProvider = FutureProvider<FinanceAnalyticsModel>((ref) async {
+  final userId = ref.watch(
+    authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+  );
+  if (userId == null) {
+    return const FinanceAnalyticsModel(
+      totalExpense: 0,
+      totalIncome: 0,
+      topCategories: [],
+    );
+  }
   final api = ref.watch(financeApiServiceProvider);
   return api.getAnalytics();
 });

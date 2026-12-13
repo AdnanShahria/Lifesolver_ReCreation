@@ -1,0 +1,244 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../_core/api_client.dart';
+import '../../_core/client_config.dart';
+import '../../_core/token_storage.dart';
+import '../models/auth_state.dart';
+import '../services/auth_api_service.dart';
+
+final tokenStorageProvider = Provider<TokenStorage>((ref) {
+  return TokenStorage();
+});
+
+final authApiServiceProvider = Provider<AuthApiService>((ref) {
+  return AuthApiService();
+});
+
+final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);
+
+/// Manages session bootstrap, credential login/registration, OTP verification,
+/// Google Sign-In, onboarding persistence, and 401 auto-logout.
+class AuthNotifier extends AsyncNotifier<AuthState> {
+  @override
+  Future<AuthState> build() async {
+    ApiClient.onUnauthorized = () {
+      forceLogout();
+    };
+
+    final storage = ref.read(tokenStorageProvider);
+    final api = ref.read(authApiServiceProvider);
+
+    bool onboardingSeen = false;
+    String? token;
+    try {
+      onboardingSeen = await storage.isOnboardingSeen();
+      token = await storage.readToken();
+    } catch (_) {
+      try {
+        await storage.deleteToken();
+      } catch (_) {}
+      return const AuthState(
+        status: AuthStatus.unauthenticated,
+        onboardingSeen: false,
+      );
+    }
+
+    if (token == null) {
+      return AuthState(
+        status: AuthStatus.unauthenticated,
+        onboardingSeen: onboardingSeen,
+      );
+    }
+
+    try {
+      final me = await api.getMe();
+      return AuthState(
+        status: AuthStatus.authenticated,
+        user: me.user,
+        onboardingSeen: onboardingSeen,
+      );
+    } catch (_) {
+      await storage.deleteToken();
+      return AuthState(
+        status: AuthStatus.unauthenticated,
+        onboardingSeen: onboardingSeen,
+      );
+    }
+  }
+
+  Future<bool> _currentOnboardingSeen() async {
+    final existing = state.valueOrNull;
+    if (existing != null) return existing.onboardingSeen;
+    return ref.read(tokenStorageProvider).isOnboardingSeen();
+  }
+
+  Future<void> completeOnboarding() async {
+    final storage = ref.read(tokenStorageProvider);
+    await storage.setOnboardingSeen(true);
+    final current = state.valueOrNull ??
+        const AuthState(status: AuthStatus.unauthenticated);
+    state = AsyncValue.data(
+      current.copyWith(onboardingSeen: true, clearError: true),
+    );
+  }
+
+  Future<AuthResult> login(String email, String password) async {
+    final api = ref.read(authApiServiceProvider);
+    final storage = ref.read(tokenStorageProvider);
+    final onboardingSeen = await _currentOnboardingSeen();
+
+    try {
+      final result = await api.login(email: email, password: password);
+      await storage.writeToken(result.token);
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.authenticated,
+          user: result.user,
+          onboardingSeen: onboardingSeen,
+        ),
+      );
+      return result;
+    } on ApiException catch (e) {
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.unauthenticated,
+          onboardingSeen: onboardingSeen,
+          errorMessage: e.message,
+        ),
+      );
+      rethrow;
+    }
+  }
+
+  Future<AuthResult> register(
+    String name,
+    String email,
+    String password,
+  ) async {
+    final api = ref.read(authApiServiceProvider);
+    final storage = ref.read(tokenStorageProvider);
+    final onboardingSeen = await _currentOnboardingSeen();
+
+    try {
+      final result = await api.register(
+        name: name,
+        email: email,
+        password: password,
+      );
+      await storage.writeToken(result.token);
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.authenticated,
+          user: result.user,
+          onboardingSeen: onboardingSeen,
+        ),
+      );
+      return result;
+    } on ApiException catch (e) {
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.unauthenticated,
+          onboardingSeen: onboardingSeen,
+          errorMessage: e.message,
+        ),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> verifyOtp(String email, String otpCode, String purpose) async {
+    final api = ref.read(authApiServiceProvider);
+    await api.verifyOtp(email: email, otpCode: otpCode, purpose: purpose);
+
+    if (purpose == 'verification') {
+      final current = state.valueOrNull;
+      final currentUser = current?.user;
+      if (current != null && currentUser != null) {
+        state = AsyncValue.data(
+          current.copyWith(
+            user: currentUser.copyWith(isVerified: true),
+            clearError: true,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> resendOtp(String email, String purpose) {
+    return ref.read(authApiServiceProvider).resendOtp(
+          email: email,
+          purpose: purpose,
+        );
+  }
+
+  Future<void> forgotPassword(String email) {
+    return ref.read(authApiServiceProvider).forgotPassword(email: email);
+  }
+
+  Future<void> resetPassword(
+    String email,
+    String otpCode,
+    String newPassword,
+  ) {
+    return ref.read(authApiServiceProvider).resetPassword(
+          email: email,
+          otpCode: otpCode,
+          newPassword: newPassword,
+        );
+  }
+
+  Future<AuthResult?> signInWithGoogle() async {
+    final api = ref.read(authApiServiceProvider);
+    final storage = ref.read(tokenStorageProvider);
+    final onboardingSeen = await _currentOnboardingSeen();
+
+    try {
+      final clientConfig = ref.read(clientConfigProvider).valueOrNull;
+      final result = await api.signInWithGoogle(clientConfig: clientConfig);
+      if (result == null) {
+        return null;
+      }
+      await storage.writeToken(result.token);
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.authenticated,
+          user: result.user,
+          onboardingSeen: onboardingSeen,
+        ),
+      );
+      return result;
+    } on ApiException catch (e) {
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.unauthenticated,
+          onboardingSeen: onboardingSeen,
+          errorMessage: e.message,
+        ),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> logout() async {
+    await ref.read(authApiServiceProvider).signOutGoogle();
+    await forceLogout();
+  }
+
+  Future<void> forceLogout() async {
+    final currentStatus = state.valueOrNull?.status;
+    final storage = ref.read(tokenStorageProvider);
+    try {
+      await storage.deleteToken();
+    } catch (_) {}
+    final onboardingSeen = await _currentOnboardingSeen();
+    if (currentStatus != AuthStatus.unauthenticated || state.valueOrNull?.user != null) {
+      state = AsyncValue.data(
+        AuthState(
+          status: AuthStatus.unauthenticated,
+          onboardingSeen: onboardingSeen,
+        ),
+      );
+    }
+  }
+}

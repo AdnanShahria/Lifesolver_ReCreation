@@ -8,7 +8,7 @@ import '../models/budget.dart';
 import '../models/finance_analytics.dart';
 
 class FinanceApiService {
-  final Dio _dio = ApiClient.client;
+  Dio get _dio => ApiClient.client;
 
   // ── Default Mock / Seed Accounts for offline resilience ──
   static final List<FinancialAccount> defaultSeedAccounts = [

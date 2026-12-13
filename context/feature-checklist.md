@@ -2,13 +2,14 @@
 
 | # | Vertical / Module | Database (D1) | Backend (Hono) | Frontend (React) | Extension (MV3) | Flutter (Mobile) |
 |---|---|---|---|---|---|---|
-| 1 | **Planner** (Tasks, Kanban, Calendar) | Ready | Scaffolding | Ready | N/A | Ready |
-| 2 | **Mind** (Notes, Flashcards, Journal) | Ready | Scaffolding | Ready | N/A | Ready |
-| 3 | **Finance** (Ledgers, Budgets, Loans) | Ready | Scaffolding | Ready | Module Stub | Ready |
-| 4 | **Health** (Habits, Gym, Vitals) | Ready | Scaffolding | Ready | N/A | Ready |
-| 5 | **Focus** (Pomodoro, Telemetry, Shield) | Ready | Scaffolding | Ready | Ready | Ready |
-| 6 | **Assets** (Inventory, Warranties, Vault) | Ready | Scaffolding | Ready | N/A | Ready |
-| 7 | **Network** (CRM, Commitments, Outreach) | Ready | Scaffolding | Ready | N/A | Ready |
-| 8 | **Copilot** (Orbit AI, Omnibar, Previews) | Ready | Scaffolding | Ready | N/A | Ready |
-| 9 | **Billing & Subscriptions** | Ready | Scaffolding | Ready | N/A | Ready |
-| 10 | **Admin Matrix & SSR Telemetry** | Ready | Scaffolding | Ready | N/A | Ready |
+| 0 | **Landing & Auth** (Onboarding, Login, OTP, Reset, Google) | Ready | Ready | Ready | N/A | Ready (unverified build) |
+| 1 | **Planner** (Tasks, Lists, Subtasks, Kanban, Matrix) | Ready | Ready | Ready | N/A | Ready (unverified build) |
+| 2 | **Mind** (Notes, Flashcards, Journal) | Ready | Scaffolding | Placeholder | N/A | Coming soon (name only) |
+| 3 | **Finance** (Ledgers, Budgets, Loans) | Ready | Ready | Ready | Module Stub | Ready |
+| 4 | **Health** (Habits, Gym, Vitals) | Ready | Scaffolding | Placeholder | N/A | Coming soon (name only) |
+| 5 | **Focus** (Pomodoro, Telemetry, Shield) | Ready | Scaffolding | Placeholder | Ready | Coming soon (name only) |
+| 6 | **Assets** (Inventory, Warranties, Vault) | Ready | Scaffolding | Placeholder | N/A | Coming soon (name only) |
+| 7 | **Network** (CRM, Commitments, Outreach) | Ready | Scaffolding | Placeholder | N/A | Coming soon (name only) |
+| 8 | **Copilot** (Orbit AI, Omnibar, Previews) | Ready | Scaffolding | Placeholder | N/A | Coming soon (name only) |
+| 9 | **Billing & Subscriptions** | Ready | Scaffolding | Ready | N/A | N/A (v1 backend error handled) |
+| 10 | **Admin Matrix & SSR Telemetry** | Ready | Ready | Ready | N/A | N/A |

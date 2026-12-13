@@ -23,10 +23,10 @@ class DailyGroupedLedgerWidget extends ConsumerWidget {
           child: CircularProgressIndicator(strokeWidth: 2),
         ),
       ),
-      error: (err, _) => Center(
+      error: (_, __) => const Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('Failed to load transactions: $err'),
+          padding: EdgeInsets.all(24),
+          child: Text('Unable to load transactions right now. Please try again.'),
         ),
       ),
       data: (transactions) {

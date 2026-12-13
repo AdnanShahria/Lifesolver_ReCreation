@@ -4,7 +4,8 @@ class CyberNoirTheme {
   static const Color bgRoot = Color(0xFF09090B);
   static const Color surfaceCard = Color(0xFF141418);
   static const Color surfaceCardElevated = Color(0xFF1E1E24);
-  
+  static const Color surfaceSubtle = Color(0xFF1A1A20);
+
   static const Color primaryViolet = Color(0xFF8B5CF6);
   static const Color deepViolet = Color(0xFF7C3AED);
   static const Color indigoAccent = Color(0xFF6366F1);
@@ -14,12 +15,29 @@ class CyberNoirTheme {
   static const Color amberOrange = Color(0xFFF59E0B);
   static const Color skyBlue = Color(0xFF0284C7);
   static const Color bkashPink = Color(0xFFE11D48);
+  static const Color goldAccent = Color(0xFFFBBF24);
 
   static const Color borderSubtle = Color(0x1FFFFFFF);
+  static const Color dividerSubtle = Color(0x14FFFFFF);
   static const Color borderAccent = Color(0x338B5CF6);
   static const Color textPrimary = Color(0xFFF4F4F5);
   static const Color textSecondary = Color(0xFFA1A1AA);
   static const Color textMuted = Color(0xFF71717A);
+
+  // Semantic Surface & Status Tokens
+  static const Color violetSurface = Color(0x1F8B5CF6);
+  static const Color errorSurface = Color(0x1FF43F5E);
+  static const Color errorBorder = Color(0x52F43F5E);
+  static const Color successSurface = Color(0x1F10B981);
+  static const Color infoSurface = Color(0x1F06B6D4);
+  static const Color warningSurface = Color(0x1FF59E0B);
+
+  // Task Priority Semantic Colors
+  static const Color priorityUrgent = roseRed;
+  static const Color priorityHigh = amberOrange;
+  static const Color priorityMedium = skyBlue;
+  static const Color priorityLow = emeraldGreen;
+  static const Color priorityNone = textMuted;
 
   // Category Pastel Backgrounds
   static const Color pastelFood = Color(0xFFFEE2E2);
@@ -31,16 +49,84 @@ class CyberNoirTheme {
   static const Color pastelHome = Color(0xFFE0E7FF);
   static const Color pastelSnacks = Color(0xFFFFEDD5);
 
+  static Color priorityColor(String priority) {
+    switch (priority.toLowerCase()) {
+      case 'urgent':
+        return priorityUrgent;
+      case 'high':
+        return priorityHigh;
+      case 'medium':
+        return priorityMedium;
+      case 'low':
+        return priorityLow;
+      default:
+        return priorityNone;
+    }
+  }
+
   static ThemeData get darkTheme {
+    const borderRadius14 = BorderRadius.all(Radius.circular(14));
+
     return ThemeData(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: bgRoot,
       colorScheme: const ColorScheme.dark(
         primary: primaryViolet,
+        onPrimary: Colors.white,
         secondary: cyanAccent,
+        onSecondary: bgRoot,
         surface: surfaceCard,
+        onSurface: textPrimary,
+        error: roseRed,
+        onError: Colors.white,
+        outline: borderSubtle,
       ),
-      cardTheme: const CardTheme(
+      textTheme: const TextTheme(
+        headlineMedium: TextStyle(
+          fontSize: 26,
+          fontWeight: FontWeight.w700,
+          color: textPrimary,
+          letterSpacing: -0.4,
+          height: 1.2,
+        ),
+        headlineSmall: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: textPrimary,
+          letterSpacing: -0.3,
+          height: 1.25,
+        ),
+        titleLarge: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: textPrimary,
+          height: 1.3,
+        ),
+        titleMedium: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          color: textPrimary,
+          height: 1.35,
+        ),
+        bodyLarge: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w400,
+          color: textPrimary,
+          height: 1.45,
+        ),
+        bodyMedium: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+          color: textSecondary,
+          height: 1.45,
+        ),
+        labelLarge: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: textPrimary,
+        ),
+      ),
+      cardTheme: const CardThemeData(
         color: surfaceCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
@@ -50,9 +136,86 @@ class CyberNoirTheme {
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: bgRoot,
+        foregroundColor: textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: textPrimary,
+        ),
+      ),
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: true,
+        fillColor: surfaceCardElevated,
+        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        hintStyle: TextStyle(color: textMuted, fontSize: 14),
+        labelStyle: TextStyle(color: textSecondary, fontSize: 14),
+        errorStyle: TextStyle(color: roseRed, fontSize: 13),
+        border: OutlineInputBorder(
+          borderRadius: borderRadius14,
+          borderSide: BorderSide(color: borderSubtle),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: borderRadius14,
+          borderSide: BorderSide(color: borderSubtle),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: borderRadius14,
+          borderSide: BorderSide(color: primaryViolet, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: borderRadius14,
+          borderSide: BorderSide(color: roseRed),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: borderRadius14,
+          borderSide: BorderSide(color: roseRed, width: 1.5),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primaryViolet,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: surfaceCardElevated,
+          disabledForegroundColor: textMuted,
+          minimumSize: const Size(44, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: const RoundedRectangleBorder(borderRadius: borderRadius14),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: primaryViolet,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: surfaceCardElevated,
+          disabledForegroundColor: textMuted,
+          elevation: 0,
+          minimumSize: const Size(44, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: const RoundedRectangleBorder(borderRadius: borderRadius14),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: textPrimary,
+          minimumSize: const Size(44, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          side: const BorderSide(color: borderSubtle),
+          shape: const RoundedRectangleBorder(borderRadius: borderRadius14),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: primaryViolet,
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: surfaceCard,
@@ -60,6 +223,20 @@ class CyberNoirTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: surfaceCardElevated,
+        contentTextStyle: TextStyle(color: textPrimary, fontSize: 14),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          side: BorderSide(color: borderSubtle),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: dividerSubtle,
+        thickness: 1,
+        space: 1,
       ),
       useMaterial3: true,
     );

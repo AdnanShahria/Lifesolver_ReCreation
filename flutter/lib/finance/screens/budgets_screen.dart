@@ -25,7 +25,9 @@ class BudgetsScreen extends ConsumerWidget {
       ),
       body: budgetsOverviewAsync.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        error: (err, _) => Center(child: Text('Error loading budgets: $err')),
+        error: (_, __) => const Center(
+          child: Text('Unable to load budgets right now. Please try again.'),
+        ),
         data: (overview) {
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),

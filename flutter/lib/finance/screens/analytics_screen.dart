@@ -36,7 +36,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       ),
       body: analyticsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        error: (err, _) => Center(child: Text('Error loading analytics: $err')),
+        error: (_, __) => const Center(
+          child: Text('Unable to load analytics right now. Please try again.'),
+        ),
         data: (analytics) {
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),

@@ -91,6 +91,37 @@ app.get('/api/system/probe', (c) => {
   });
 });
 
+// ── Public Client Runtime Config (No Secrets) ─────
+app.get('/api/system/client-config', (c) => {
+  c.header('Cache-Control', 'no-store');
+  return jsonOk(c, {
+    version: '3.2.0',
+    environment: c.env.ENVIRONMENT || 'production',
+    apiBaseUrl: c.env.FRONTEND_URL || new URL(c.req.url).origin,
+    auth: {
+      emailPassword: true,
+      google: {
+        enabled: Boolean(c.env.GOOGLE_CLIENT_ID && c.env.JWT_SECRET),
+        webClientId: c.env.GOOGLE_CLIENT_ID || null,
+        iosClientId: c.env.GOOGLE_IOS_CLIENT_ID || null,
+        androidClientId: c.env.GOOGLE_ANDROID_CLIENT_ID || null,
+        browserOAuthEnabled: Boolean(
+          c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET && c.env.JWT_SECRET
+        ),
+        browserOAuthPath: '/api/auth/google',
+        mobileCallbackScheme: 'lifesolver'
+      }
+    },
+    features: {
+      planner: true,
+      finance: true,
+      orbitmail: Boolean(
+        c.env.ORBITMAIL_API_URL || c.env.GMAIL_APP_PASSWORD || c.env.RESEND_API_KEY
+      )
+    }
+  });
+});
+
 // ── Auth Module ───────────────────────────────────
 app.route('/api/auth', authRouter);
 

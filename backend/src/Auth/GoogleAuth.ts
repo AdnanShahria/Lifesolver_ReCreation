@@ -12,6 +12,7 @@ import type { Env, AppVariables } from '../types';
 export const googleAuthRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 const OAUTH_STATE_COOKIE = 'ls_google_oauth_state';
+const MOBILE_OAUTH_CALLBACK_URI = 'lifesolver://auth/callback';
 const consumedExchangeJtis = new Set<string>();
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -119,6 +120,7 @@ function resolveAllowedFrontendOrigin(requestedOrigin: string | undefined, env: 
     'http://127.0.0.1:5173',
     'http://localhost:8788',
     'http://127.0.0.1:8788',
+    'http://10.0.2.2:8788',
   ].filter(Boolean);
 
   try {
@@ -235,12 +237,18 @@ googleAuthRoute.get('/google/status', (c) => {
  */
 googleAuthRoute.get('/google', async (c) => {
   const mode = c.req.query('mode') === 'register' ? 'register' : 'login';
-  const origin = resolveAllowedFrontendOrigin(
-    c.req.query('origin') || c.req.header('origin') || c.req.header('referer'),
-    c.env,
-  );
+  const isMobile = c.req.query('client') === 'mobile';
+  const origin = isMobile
+    ? resolveAllowedFrontendOrigin(new URL(c.req.url).origin, c.env)
+    : resolveAllowedFrontendOrigin(
+        c.req.query('origin') || c.req.header('origin') || c.req.header('referer'),
+        c.env,
+      );
 
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET || !c.env.JWT_SECRET) {
+    if (isMobile) {
+      return c.redirect(`${MOBILE_OAUTH_CALLBACK_URI}?oauth_error=google_not_configured`);
+    }
     return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=google_not_configured`);
   }
 
@@ -253,6 +261,7 @@ googleAuthRoute.get('/google', async (c) => {
       nonce,
       mode,
       origin,
+      client: isMobile ? 'mobile' : 'web',
       purpose: 'google_oauth_state',
       iat: now,
       exp: now + 600,
@@ -306,6 +315,15 @@ googleAuthRoute.get('/google/callback', async (c) => {
 
   let origin = fallbackOrigin;
   let mode: 'login' | 'register' = 'login';
+  let isMobile = false;
+
+  const buildCallbackRedirect = (params: Record<string, string>) => {
+    const qs = new URLSearchParams(params).toString();
+    if (isMobile) {
+      return `${MOBILE_OAUTH_CALLBACK_URI}?${qs}`;
+    }
+    return `${origin}/auth?mode=${mode}&${qs}`;
+  };
 
   try {
     const isValidState = await jwt.verify(stateToken, c.env.JWT_SECRET);
@@ -315,7 +333,7 @@ googleAuthRoute.get('/google/callback', async (c) => {
 
     const decoded = jwt.decode(stateToken);
     const payload = decoded?.payload as
-      | { nonce?: string; mode?: string; origin?: string; purpose?: string }
+      | { nonce?: string; mode?: string; origin?: string; client?: string; purpose?: string }
       | undefined;
 
     if (!payload || payload.purpose !== 'google_oauth_state') {
@@ -324,20 +342,21 @@ googleAuthRoute.get('/google/callback', async (c) => {
 
     origin = resolveAllowedFrontendOrigin(payload.origin, c.env);
     mode = payload.mode === 'register' ? 'register' : 'login';
+    isMobile = payload.client === 'mobile';
 
     if (!parsedStateCookie || !parsedStateCookie.verifier || payload.nonce !== parsedStateCookie.nonce) {
-      return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=csrf_mismatch`);
+      return c.redirect(buildCallbackRedirect({ oauth_error: 'csrf_mismatch' }));
     }
   } catch {
     return c.redirect(`${fallbackOrigin}/auth?mode=login&oauth_error=invalid_state`);
   }
 
   if (oauthError) {
-    return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=${encodeURIComponent(oauthError)}`);
+    return c.redirect(buildCallbackRedirect({ oauth_error: oauthError }));
   }
 
   if (!code || !c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) {
-    return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=missing_code`);
+    return c.redirect(buildCallbackRedirect({ oauth_error: 'missing_code' }));
   }
 
   try {
@@ -356,12 +375,12 @@ googleAuthRoute.get('/google/callback', async (c) => {
     });
 
     if (!tokenRes.ok) {
-      return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=token_exchange_failed`);
+      return c.redirect(buildCallbackRedirect({ oauth_error: 'token_exchange_failed' }));
     }
 
     const tokenJson = (await tokenRes.json()) as { access_token?: string };
     if (!tokenJson.access_token) {
-      return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=missing_access_token`);
+      return c.redirect(buildCallbackRedirect({ oauth_error: 'missing_access_token' }));
     }
 
     const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -369,7 +388,7 @@ googleAuthRoute.get('/google/callback', async (c) => {
     });
 
     if (!profileRes.ok) {
-      return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=userinfo_failed`);
+      return c.redirect(buildCallbackRedirect({ oauth_error: 'userinfo_failed' }));
     }
 
     const profile = (await profileRes.json()) as {
@@ -380,7 +399,7 @@ googleAuthRoute.get('/google/callback', async (c) => {
     };
 
     if (!profile.email || profile.email_verified === false) {
-      return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=unverified_google_email`);
+      return c.redirect(buildCallbackRedirect({ oauth_error: 'unverified_google_email' }));
     }
 
     const session = await upsertGoogleUserAndBuildSession(c.env, {
@@ -402,10 +421,10 @@ googleAuthRoute.get('/google/callback', async (c) => {
       c.env.JWT_SECRET,
     );
 
-    return c.redirect(`${origin}/auth?mode=${mode}&oauth_code=${encodeURIComponent(exchangeToken)}`);
+    return c.redirect(buildCallbackRedirect({ oauth_code: exchangeToken }));
   } catch (err) {
     console.error('Google OAuth callback error:', err);
-    return c.redirect(`${origin}/auth?mode=${mode}&oauth_error=oauth_callback_failed`);
+    return c.redirect(buildCallbackRedirect({ oauth_error: 'oauth_callback_failed' }));
   }
 });
 
@@ -485,7 +504,13 @@ const idTokenSchema = z.object({
 
 googleAuthRoute.post('/google/token', async (c) => {
   try {
-    if (!c.env.GOOGLE_CLIENT_ID) {
+    const allowedClientIds = [
+      c.env.GOOGLE_CLIENT_ID,
+      c.env.GOOGLE_IOS_CLIENT_ID,
+      c.env.GOOGLE_ANDROID_CLIENT_ID,
+    ].filter((id): id is string => Boolean(id && id.trim()));
+
+    if (allowedClientIds.length === 0) {
       return jsonError(c, 'Google OAuth is not configured on this server', 'GOOGLE_NOT_CONFIGURED', 500);
     }
 
@@ -510,7 +535,7 @@ googleAuthRoute.post('/google/token', async (c) => {
       picture?: string;
     };
 
-    if (info.aud !== c.env.GOOGLE_CLIENT_ID) {
+    if (!info.aud || !allowedClientIds.includes(info.aud)) {
       return jsonError(c, 'Google token audience mismatch', 'INVALID_GOOGLE_TOKEN', 401);
     }
 

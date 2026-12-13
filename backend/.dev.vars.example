@@ -53,3 +53,6 @@ FRONTEND_URL=http://localhost:5173
 # Google OAuth 2.0 Credentials
 GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your_google_oauth_client_secret
+# Optional mobile native client IDs (if not using Cloudflare browser PKCE fallback)
+GOOGLE_IOS_CLIENT_ID=
+GOOGLE_ANDROID_CLIENT_ID=
