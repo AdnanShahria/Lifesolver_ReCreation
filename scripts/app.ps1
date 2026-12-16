@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false, Position = 0)]
-    [ValidateSet('emulator-local', 'emulator-prod', 'phone', 'apk-fast', 'apk-release', 'web', 'doctor')]
+    [ValidateSet('emulator-local', 'emulator-prod', 'phone', 'apk-fast', 'apk-release', 'web', 'doctor', 'ota-release')]
     [string]$Mode,
 
     [Parameter(Mandatory = $false)]
@@ -634,6 +634,42 @@ function Run-DoctorAndRepair {
     Write-Success 'Flutter SDK, Android platforms, and dependencies are healthy.'
 }
 
+function Invoke-OtaRelease {
+    Write-Step 'Building Release APK for Cloudflare R2 OTA...'
+    Invoke-ApkBuild -Release
+
+    $apkPath = Join-Path $FlutterDir 'build\app\outputs\flutter-apk\app-release.apk'
+    if (-not (Test-Path $apkPath)) {
+        throw "Release APK not found at $apkPath"
+    }
+
+    $pubspecPath = Join-Path $FlutterDir 'pubspec.yaml'
+    $verLine = (Get-Content $pubspecPath | Where-Object { $_ -match '^version:\s*(.+)$' } | Select-Object -First 1)
+    $rawVer = if ($verLine -match '^version:\s*([^\s+]+)\+?(\d*)') { $Matches[1] } else { '3.2.0' }
+    $buildNum = if ($verLine -match '^version:\s*[^\s+]+\+(\d+)') { [int]$Matches[1] } else { 1 }
+
+    $metaPath = Join-Path $env:TEMP 'lifesolver-version.json'
+    @{
+        version      = $rawVer
+        build        = $buildNum
+        downloadUrl  = 'https://lifesolver.orbitsaas.cloud/api/system/download-apk'
+        releaseNotes = "LifeSolver v$rawVer (build $buildNum)"
+        updatedAt    = (Get-Date).ToUniversalTime().ToString('o')
+    } | ConvertTo-Json | Set-Content -Path $metaPath -Encoding UTF8
+
+    Write-Step 'Uploading APK and version.json to Cloudflare R2 (lifesolver-r2)...'
+    Push-Location (Join-Path $RepoRoot 'backend')
+    try {
+        npx wrangler r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file="$apkPath" --remote
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to upload APK to R2.' }
+        npx wrangler r2 object put lifesolver-r2/releases/version.json --file="$metaPath" --remote
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to upload version.json to R2.' }
+    } finally {
+        Pop-Location
+    }
+    Write-Success "OTA Release v$rawVer+$buildNum published to Cloudflare R2!"
+}
+
 function Invoke-SelectedMode {
     param([Parameter(Mandatory = $true)][string]$TargetMode)
 
@@ -643,6 +679,7 @@ function Invoke-SelectedMode {
         'phone'          { Run-PhoneMode }
         'apk-fast'       { Invoke-ApkBuild }
         'apk-release'    { Invoke-ApkBuild -Release }
+        'ota-release'    { Invoke-OtaRelease }
         'web'            { Run-WebMode }
         'doctor'         { Run-DoctorAndRepair }
         default          { throw "Unsupported mode: $TargetMode" }
@@ -667,6 +704,7 @@ function Show-Banner {
     Write-Host '  [5] Release APK (Production API, Split ARM64)' -ForegroundColor Green
     Write-Host '  [6] Run Flutter App on Localhost (Chrome Web :8090)' -ForegroundColor White
     Write-Host '  [7] Setup / Repair Flutter SDK, Android Platforms & Doctor' -ForegroundColor Yellow
+    Write-Host '  [8] OTA Release (Build APK + Upload to Cloudflare R2)' -ForegroundColor Magenta
     Write-Host '  [Q] Quit' -ForegroundColor DarkGray
     Write-Host ''
 }
@@ -759,7 +797,7 @@ try {
             Write-Warn $_.Exception.Message
         }
 
-        $choice = Read-Host 'Select an option [1-7, Q]'
+        $choice = Read-Host 'Select an option [1-8, Q]'
         if ($null -eq $choice) {
             exit 0
         }
@@ -773,6 +811,7 @@ try {
             '5' = 'apk-release'
             '6' = 'web'
             '7' = 'doctor'
+            '8' = 'ota-release'
         }
 
         if ($trimmed -in @('Q', 'QUIT', 'EXIT', '0')) {
@@ -781,7 +820,7 @@ try {
         }
 
         if (-not $modeMap.ContainsKey($trimmed)) {
-            Write-Warn "Invalid selection '$choice'. Enter 1-7 or Q."
+            Write-Warn "Invalid selection '$choice'. Enter 1-8 or Q."
             continue
         }
 

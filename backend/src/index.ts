@@ -122,6 +122,48 @@ app.get('/api/system/client-config', (c) => {
   });
 });
 
+// ── Mobile OTA Version & APK Download (R2) ────────
+app.get('/api/system/app-version', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const origin = new URL(c.req.url).origin;
+  const fallback = {
+    version: '3.2.0',
+    build: 1,
+    downloadUrl: `${origin}/api/system/download-apk`,
+    releaseNotes: 'Latest LifeSolver Android APK',
+    updatedAt: null,
+  };
+  try {
+    if (!c.env.R2_BUCKET) return jsonOk(c, fallback);
+    const obj = await c.env.R2_BUCKET.get('releases/version.json');
+    if (!obj) return jsonOk(c, fallback);
+    const data = await obj.json<Record<string, unknown>>();
+    return jsonOk(c, {
+      ...fallback,
+      ...data,
+      downloadUrl: (data.downloadUrl as string) || fallback.downloadUrl,
+    });
+  } catch {
+    return jsonOk(c, fallback);
+  }
+});
+
+app.get('/api/system/download-apk', async (c) => {
+  if (!c.env.R2_BUCKET) {
+    return c.json({ success: false, error: 'R2 storage not configured' }, 503);
+  }
+  const obj = await c.env.R2_BUCKET.get('releases/lifesolver-latest.apk');
+  if (!obj) {
+    return c.json({ success: false, error: 'APK not uploaded yet' }, 404);
+  }
+  const headers = new Headers();
+  headers.set('Content-Type', 'application/vnd.android.package-archive');
+  headers.set('Content-Disposition', 'attachment; filename="LifeSolver-latest.apk"');
+  headers.set('Cache-Control', 'no-store');
+  if (obj.size) headers.set('Content-Length', String(obj.size));
+  return new Response(obj.body, { headers });
+});
+
 // ── Auth Module ───────────────────────────────────
 app.route('/api/auth', authRouter);
 

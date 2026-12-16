@@ -702,6 +702,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                     <span aria-hidden="true">→</span>
                   </Link>
                 </li>
+                <li>
+                  <a
+                    href="/api/system/download-apk"
+                    download="LifeSolver-latest.apk"
+                    className="text-text-secondary hover:text-text-primary hover:underline underline-offset-3 text-caption-1-medium inline-flex items-center gap-1.5"
+                  >
+                    <span>Download Android APK</span>
+                    <span className="px-1.5 py-0.5 rounded bg-accent-600/15 text-accent-600 text-[10px] font-semibold">
+                      Latest v3.2.0
+                    </span>
+                  </a>
+                </li>
               </ul>
             </div>
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../_core/ota_updater.dart';
 import '../_core/theme.dart';
 import '../auth/providers/auth_provider.dart';
 import 'life_solver_modules.dart';
@@ -163,6 +164,9 @@ class HomeHubScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      OtaUpdater.checkForUpdate(context);
+    });
     final authState = ref.watch(authProvider).valueOrNull;
     final user = authState?.user;
     final greeting = _greetingForHour(DateTime.now().hour);

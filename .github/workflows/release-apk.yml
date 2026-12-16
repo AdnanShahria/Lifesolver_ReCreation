@@ -1,0 +1,66 @@
+name: Build & Publish Android APK (R2 OTA)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'flutter/**'
+  workflow_dispatch:
+
+jobs:
+  build-and-publish-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: flutter
+        run: flutter pub get
+
+      - name: Build Release APK
+        working-directory: flutter
+        run: flutter build apk --release --dart-define=USE_PROD_API=true
+
+      - name: Generate version.json
+        id: meta
+        run: |
+          VERSION=$(grep '^version:' flutter/pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          BUILD=$(grep '^version:' flutter/pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
+          cat <<EOF > version.json
+          {
+            "version": "$VERSION",
+            "build": $BUILD,
+            "downloadUrl": "https://lifesolver.orbitsaas.cloud/api/system/download-apk",
+            "releaseNotes": "LifeSolver v$VERSION (build $BUILD) via GitHub Actions",
+            "updatedAt": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+
+      - name: Setup Node.js for Wrangler
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Upload APK & version.json to Cloudflare R2
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file=../flutter/build/app/outputs/flutter-apk/app-release.apk --remote
+          npx wrangler r2 object put lifesolver-r2/releases/version.json --file=../version.json --remote
