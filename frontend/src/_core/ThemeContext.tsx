@@ -20,6 +20,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const applyThemeToDOM = useCallback((currentTheme: Theme) => {
     const root = document.documentElement;
+    const themeColor = currentTheme === 'dark' ? '#121212' : '#ffffff';
     if (currentTheme === 'dark') {
       root.classList.remove('light');
       root.classList.add('dark');
@@ -29,6 +30,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.classList.add('light');
       root.style.colorScheme = 'light';
     }
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', themeColor);
   }, []);
 
   const setTheme = useCallback((newTheme: Theme) => {

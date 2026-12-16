@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, desc, sql, lt } from 'drizzle-orm';
+import { eq, and, desc, sql, lt, gte, lte, or, like } from 'drizzle-orm';
 import { getDb } from '../_core/db';
 import { financeTable, budgetsTable, accountsTable, billsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
@@ -12,6 +12,8 @@ export const ledgerRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>(
 ledgerRoute.use('*', authMiddleware);
 
 // ── Validation Schemas ──────────────────────────────────────────────
+const tagsSchema = z.union([z.array(z.string().trim()), z.string()]).optional().nullable();
+
 const createTransactionSchema = z.object({
   type: z.enum(['income', 'expense']),
   amount: z.number().positive('Amount must be greater than zero'),
@@ -22,16 +24,44 @@ const createTransactionSchema = z.object({
   budgetId: z.string().optional().nullable(),
   accountId: z.string().optional().nullable(),
   payee: z.string().trim().optional().nullable(),
-  receiptUrl: z.string().trim().optional().nullable()
+  receiptUrl: z.string().trim().optional().nullable(),
+  tags: tagsSchema
 });
 
 const updateTransactionSchema = createTransactionSchema.partial();
+
+function serializeTags(tags: string[] | string | null | undefined): string | null {
+  if (!tags) return null;
+  if (typeof tags === 'string') {
+    const trimmed = tags.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('[')) return trimmed;
+    const arr = trimmed.split(',').map((t) => t.trim()).filter(Boolean);
+    return arr.length > 0 ? JSON.stringify(arr) : null;
+  }
+  const clean = tags.map((t) => t.trim()).filter(Boolean);
+  return clean.length > 0 ? JSON.stringify(clean) : null;
+}
+
+function parseTags(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+}
 
 export interface FetchLedgerOptions {
   isSpecial?: string;
   type?: string;
   category?: string;
   accountId?: string;
+  month?: string; // YYYY-MM
+  fromDate?: string; // YYYY-MM-DD
+  toDate?: string; // YYYY-MM-DD
+  search?: string;
   limit?: number;
   cursor?: string;
 }
@@ -41,7 +71,7 @@ export async function fetchLedgerData(
   userId: string,
   opts: FetchLedgerOptions = {}
 ) {
-  const limit = Math.min(opts.limit ?? 50, 100);
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
   const currentMonthPrefix = new Date().toISOString().slice(0, 7); // YYYY-MM
 
   const balanceFilters = [eq(financeTable.userId, userId)];
@@ -62,12 +92,31 @@ export async function fetchLedgerData(
   if (opts.accountId) {
     filters.push(eq(financeTable.accountId, opts.accountId));
   }
+  if (opts.month && /^\d{4}-\d{2}$/.test(opts.month)) {
+    filters.push(like(financeTable.date, `${opts.month}%`));
+  }
+  if (opts.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(opts.fromDate)) {
+    filters.push(gte(financeTable.date, opts.fromDate));
+  }
+  if (opts.toDate && /^\d{4}-\d{2}-\d{2}$/.test(opts.toDate)) {
+    filters.push(lte(financeTable.date, opts.toDate));
+  }
+  if (opts.search && opts.search.trim()) {
+    const q = `%${opts.search.trim()}%`;
+    filters.push(
+      or(
+        like(financeTable.category, q),
+        like(financeTable.payee, q),
+        like(financeTable.description, q)
+      )!
+    );
+  }
   if (opts.cursor) {
     filters.push(lt(financeTable.createdAt, opts.cursor));
   }
 
   // Run combined balance+monthly aggregation and paginated rows in parallel
-  const [summaryRows, rows] = await Promise.all([
+  const [summaryRows, rawRows] = await Promise.all([
     db
       .select({
         type: financeTable.type,
@@ -97,6 +146,7 @@ export async function fetchLedgerData(
         budgetId: financeTable.budgetId,
         taskId: financeTable.taskId,
         receiptUrl: financeTable.receiptUrl,
+        tags: financeTable.tags,
         createdAt: financeTable.createdAt
       })
       .from(financeTable)
@@ -131,9 +181,13 @@ export async function fetchLedgerData(
   const specialBalance = specialIncome - specialExpense;
   const totalBalance = regularBalance + specialBalance;
 
-  const hasMore = rows.length > limit;
-  const transactions = hasMore ? rows.slice(0, limit) : rows;
-  const nextCursor = hasMore ? transactions[transactions.length - 1].createdAt : null;
+  const hasMore = rawRows.length > limit;
+  const sliced = hasMore ? rawRows.slice(0, limit) : rawRows;
+  const transactions = sliced.map((r) => ({
+    ...r,
+    tags: parseTags(r.tags)
+  }));
+  const nextCursor = hasMore ? sliced[sliced.length - 1].createdAt : null;
 
   return {
     transactions,
@@ -164,6 +218,10 @@ ledgerRoute.get('/ledger', async (c) => {
       type: c.req.query('type'),
       category: c.req.query('category'),
       accountId: c.req.query('accountId'),
+      month: c.req.query('month'),
+      fromDate: c.req.query('fromDate'),
+      toDate: c.req.query('toDate'),
+      search: c.req.query('search'),
       limit: parseInt(c.req.query('limit') || '50', 10),
       cursor: c.req.query('cursor')
     });
@@ -188,7 +246,6 @@ const handleCreateTransaction = async (c: any) => {
     const db = getDb(c.env);
     let linkedAccount: typeof accountsTable.$inferSelect | undefined;
 
-    // 1. If accountId is provided, verify account existence and ownership
     if (parsed.data.accountId) {
       linkedAccount = await db
         .select()
@@ -203,6 +260,7 @@ const handleCreateTransaction = async (c: any) => {
 
     const id = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const todayStr = new Date().toISOString().slice(0, 10);
+    const serializedTags = serializeTags(parsed.data.tags);
 
     const newEntry = {
       id,
@@ -214,19 +272,26 @@ const handleCreateTransaction = async (c: any) => {
       description: parsed.data.description || null,
       payee: parsed.data.payee || null,
       receiptUrl: parsed.data.receiptUrl || null,
+      tags: serializedTags,
       date: parsed.data.date || todayStr,
       isSpecial: parsed.data.isSpecial ?? 0,
       budgetId: parsed.data.budgetId || null
     };
 
-    // 2. Prepare atomic batch operations
     const batchOperations: [any, ...any[]] = [
       db.insert(financeTable).values(newEntry)
     ];
 
-    // Increment / Decrement account.currentBalance atomically
     if (parsed.data.accountId && linkedAccount) {
-      const balanceDelta = parsed.data.type === 'income' ? parsed.data.amount : -parsed.data.amount;
+      const balanceDelta =
+        linkedAccount.type === 'credit_card'
+          ? parsed.data.type === 'expense'
+            ? parsed.data.amount
+            : -parsed.data.amount
+          : parsed.data.type === 'income'
+            ? parsed.data.amount
+            : -parsed.data.amount;
+
       batchOperations.push(
         db
           .update(accountsTable)
@@ -237,7 +302,6 @@ const handleCreateTransaction = async (c: any) => {
       );
     }
 
-    // If attached to budget and is an expense, update budget current amount
     if (parsed.data.budgetId && parsed.data.type === 'expense') {
       batchOperations.push(
         db
@@ -249,10 +313,11 @@ const handleCreateTransaction = async (c: any) => {
       );
     }
 
-    await (db.batch as any)(batchOperations);
+    await db.batch(batchOperations);
 
     const transactionWithAccount = {
       ...newEntry,
+      tags: parseTags(serializedTags),
       accountName: linkedAccount?.name || null,
       accountColor: linkedAccount?.color || null,
       accountIcon: linkedAccount?.icon || null
@@ -265,7 +330,6 @@ const handleCreateTransaction = async (c: any) => {
   }
 };
 
-// Registered on both /transactions and /ledger
 ledgerRoute.post('/transactions', handleCreateTransaction);
 ledgerRoute.post('/ledger', handleCreateTransaction);
 
@@ -293,9 +357,22 @@ const handleUpdateTransaction = async (c: any) => {
 
     const batchOperations: any[] = [];
 
-    // Revert previous account balance impact if old transaction was attached to an account
     if (existing.accountId) {
-      const oldRevertDelta = existing.type === 'income' ? -existing.amount : existing.amount;
+      const oldAcc = await db
+        .select({ type: accountsTable.type })
+        .from(accountsTable)
+        .where(eq(accountsTable.id, existing.accountId))
+        .get();
+
+      const oldRevertDelta =
+        oldAcc?.type === 'credit_card'
+          ? existing.type === 'expense'
+            ? -existing.amount
+            : existing.amount
+          : existing.type === 'income'
+            ? -existing.amount
+            : existing.amount;
+
       batchOperations.push(
         db
           .update(accountsTable)
@@ -310,7 +387,6 @@ const handleUpdateTransaction = async (c: any) => {
     const finalType = parsed.data.type !== undefined ? parsed.data.type : existing.type;
     const finalAmount = parsed.data.amount !== undefined ? parsed.data.amount : existing.amount;
 
-    // Apply new account balance impact
     if (finalAccountId) {
       const newAcc = await db
         .select()
@@ -322,7 +398,15 @@ const handleUpdateTransaction = async (c: any) => {
         return jsonError(c, 'Target account not found', 'NOT_FOUND', 404);
       }
 
-      const newDelta = finalType === 'income' ? finalAmount : -finalAmount;
+      const newDelta =
+        newAcc.type === 'credit_card'
+          ? finalType === 'expense'
+            ? finalAmount
+            : -finalAmount
+          : finalType === 'income'
+            ? finalAmount
+            : -finalAmount;
+
       batchOperations.push(
         db
           .update(accountsTable)
@@ -340,18 +424,22 @@ const handleUpdateTransaction = async (c: any) => {
     if (parsed.data.description !== undefined) updates.description = parsed.data.description;
     if (parsed.data.payee !== undefined) updates.payee = parsed.data.payee;
     if (parsed.data.receiptUrl !== undefined) updates.receiptUrl = parsed.data.receiptUrl;
+    if (parsed.data.tags !== undefined) updates.tags = serializeTags(parsed.data.tags);
     if (parsed.data.accountId !== undefined) updates.accountId = parsed.data.accountId;
     if (parsed.data.date) updates.date = parsed.data.date;
     if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
     if (parsed.data.budgetId !== undefined) updates.budgetId = parsed.data.budgetId;
 
-    batchOperations.push(
-      db.update(financeTable).set(updates).where(eq(financeTable.id, id))
-    );
+    if (Object.keys(updates).length > 0) {
+      batchOperations.push(
+        db.update(financeTable).set(updates).where(eq(financeTable.id, id))
+      );
+    }
 
-    await (db.batch as any)(batchOperations);
+    if (batchOperations.length > 0) {
+      await (db.batch as any)(batchOperations);
+    }
 
-    // Fetch updated transaction with joined account info
     const updated = await db
       .select({
         id: financeTable.id,
@@ -371,6 +459,7 @@ const handleUpdateTransaction = async (c: any) => {
         budgetId: financeTable.budgetId,
         taskId: financeTable.taskId,
         receiptUrl: financeTable.receiptUrl,
+        tags: financeTable.tags,
         createdAt: financeTable.createdAt
       })
       .from(financeTable)
@@ -378,7 +467,10 @@ const handleUpdateTransaction = async (c: any) => {
       .where(eq(financeTable.id, id))
       .get();
 
-    return jsonOk(c, { transaction: updated, message: 'Transaction updated' });
+    return jsonOk(c, {
+      transaction: updated ? { ...updated, tags: parseTags(updated.tags) } : null,
+      message: 'Transaction updated'
+    });
   } catch (error: any) {
     console.error('Update transaction error:', error);
     return jsonError(c, error?.message || 'Failed to update transaction', 'UPDATE_ERROR', 500);
@@ -409,9 +501,22 @@ const handleDeleteTransaction = async (c: any) => {
       db.delete(financeTable).where(eq(financeTable.id, id))
     ];
 
-    // Revert account balance effect if linked to an account
     if (existing.accountId) {
-      const revertDelta = existing.type === 'income' ? -existing.amount : existing.amount;
+      const acc = await db
+        .select({ type: accountsTable.type })
+        .from(accountsTable)
+        .where(eq(accountsTable.id, existing.accountId))
+        .get();
+
+      const revertDelta =
+        acc?.type === 'credit_card'
+          ? existing.type === 'expense'
+            ? -existing.amount
+            : existing.amount
+          : existing.type === 'income'
+            ? -existing.amount
+            : existing.amount;
+
       batchOperations.push(
         db
           .update(accountsTable)
@@ -422,7 +527,7 @@ const handleDeleteTransaction = async (c: any) => {
       );
     }
 
-    await (db.batch as any)(batchOperations);
+    await db.batch(batchOperations);
 
     return jsonOk(c, { message: 'Transaction deleted successfully' });
   } catch (error: any) {
@@ -455,7 +560,7 @@ ledgerRoute.post('/categories/rename', async (c) => {
     }
 
     const db = getDb(c.env);
-    await (db.batch as any)([
+    await db.batch([
       db
         .update(financeTable)
         .set({ category: newName })

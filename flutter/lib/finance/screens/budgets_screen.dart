@@ -2,15 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import '../../_core/theme.dart';
+import '../models/budget.dart';
+import '../models/financial_account.dart';
 import '../providers/finance_providers.dart';
 import '../widgets/budget_balance_ring_widget.dart';
 
 class BudgetsScreen extends ConsumerWidget {
   const BudgetsScreen({super.key});
 
+  static Color _accentForStatus(String status) {
+    switch (status) {
+      case 'exceeded':
+        return CyberNoirTheme.roseRed;
+      case 'warning':
+        return CyberNoirTheme.amberOrange;
+      default:
+        return CyberNoirTheme.emeraldGreen;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final budgetsOverviewAsync = ref.watch(budgetsOverviewProvider);
+    final budgetsAsync = ref.watch(budgetsProvider);
+    final accounts = ref.watch(accountsProvider).value ?? [];
+    final symbol = accounts.isNotEmpty ? accounts.first.currencySymbol : '৳';
 
     return Scaffold(
       backgroundColor: CyberNoirTheme.bgRoot,
@@ -18,49 +33,79 @@ class BudgetsScreen extends ConsumerWidget {
         title: const Text('Spending Budgets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         actions: [
           IconButton(
-            icon: const Icon(LucideIcons.sliders, size: 18),
-            onPressed: () {},
+            tooltip: 'Refresh budgets',
+            icon: const Icon(LucideIcons.refreshCw, size: 18),
+            onPressed: () => ref.read(budgetsProvider.notifier).refresh(),
           ),
         ],
       ),
-      body: budgetsOverviewAsync.when(
+      body: budgetsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
         error: (_, __) => const Center(
           child: Text('Unable to load budgets right now. Please try again.'),
         ),
-        data: (overview) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            physics: const BouncingScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Money Manager Monthly Budget Balance Ring ──
-                BudgetBalanceRingWidget(
-                  overview: overview,
-                  onSettingTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Budget limits updated.')),
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
+        data: (budgetsResponse) {
+          final overview = budgetsResponse.overview;
+          final budgets = budgetsResponse.budgets;
 
-                // ── Category Budget Limits ──
-                const Text(
-                  'Category Guardrails',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
-                ),
-                const SizedBox(height: 12),
+          return RefreshIndicator(
+            onRefresh: () => ref.read(budgetsProvider.notifier).refresh(),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  BudgetBalanceRingWidget(
+                    overview: overview,
+                    onSettingTap: () {
+                      ref.read(budgetsProvider.notifier).refresh();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Budgets synced with database.')),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 20),
 
-                _buildCategoryBudgetCard('Shopping', 236.00, 500.00, CyberNoirTheme.amberOrange),
-                const SizedBox(height: 10),
-                _buildCategoryBudgetCard('Food & Groceries', 180.00, 450.00, CyberNoirTheme.roseRed),
-                const SizedBox(height: 10),
-                _buildCategoryBudgetCard('Entertainment', 71.00, 200.00, CyberNoirTheme.primaryViolet),
-                const SizedBox(height: 10),
-                _buildCategoryBudgetCard('Housing & Utilities', 63.00, 800.00, CyberNoirTheme.indigoAccent),
-              ],
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Category Guardrails',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
+                      ),
+                      Text(
+                        '${budgets.length} active',
+                        style: const TextStyle(fontSize: 12, color: CyberNoirTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  if (budgets.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: CyberNoirTheme.surfaceCardElevated,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                      ),
+                      child: const Text(
+                        'No category budgets configured yet.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: CyberNoirTheme.textSecondary, fontSize: 13),
+                      ),
+                    )
+                  else
+                    ...budgets.map(
+                      (b) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _buildCategoryBudgetCard(b, symbol),
+                      ),
+                    ),
+                ],
+              ),
             ),
           );
         },
@@ -68,16 +113,19 @@ class BudgetsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildCategoryBudgetCard(String name, double spent, double target, Color accent) {
+  Widget _buildCategoryBudgetCard(BudgetModel budget, String symbol) {
+    final target = budget.targetAmount > 0 ? budget.targetAmount : 1.0;
+    final spent = budget.currentAmount;
     final ratio = (spent / target).clamp(0.0, 1.0);
-    final remaining = target - spent;
+    final remaining = (budget.targetAmount - spent).clamp(0.0, double.infinity);
+    final accent = _accentForStatus(budget.status);
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: CyberNoirTheme.surfaceCardElevated,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.06)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,9 +133,27 @@ class BudgetsScreen extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      budget.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
+                    if (budget.category != null && budget.category!.isNotEmpty)
+                      Text(
+                        budget.category!,
+                        style: const TextStyle(fontSize: 11, color: CyberNoirTheme.textSecondary),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
               Text(
-                '\$${spent.toStringAsFixed(2)} / \$${target.toStringAsFixed(2)}',
+                '${FinancialAccount.formatAmount(spent, symbol)} / ${FinancialAccount.formatAmount(budget.targetAmount, symbol)}',
                 style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: CyberNoirTheme.textSecondary),
               ),
             ],
@@ -98,7 +164,7 @@ class BudgetsScreen extends ConsumerWidget {
             child: LinearProgressIndicator(
               value: ratio,
               minHeight: 6,
-              backgroundColor: Colors.white.withOpacity(0.06),
+              backgroundColor: Colors.white.withValues(alpha: 0.06),
               valueColor: AlwaysStoppedAnimation<Color>(accent),
             ),
           ),
@@ -107,12 +173,12 @@ class BudgetsScreen extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '${(ratio * 100).toStringAsFixed(1)}% spent',
-                style: const TextStyle(fontSize: 10, color: CyberNoirTheme.textSecondary),
+                '${budget.percentSpent.toStringAsFixed(0)}% spent',
+                style: TextStyle(fontSize: 11, color: accent, fontWeight: FontWeight.w600),
               ),
               Text(
-                '\$${remaining.toStringAsFixed(2)} left',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: CyberNoirTheme.emeraldGreen),
+                '${FinancialAccount.formatAmount(remaining, symbol)} left',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: CyberNoirTheme.emeraldGreen),
               ),
             ],
           ),

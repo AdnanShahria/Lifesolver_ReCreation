@@ -3,8 +3,8 @@
     "short_name": "LifeSolver",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#09090b",
-    "theme_color": "#00D4AA",
+    "background_color": "#121212",
+    "theme_color": "#ffffff",
     "description": "AI-powered personal productivity and life management system. Manage tasks, finances, notes, habits, and more.",
     "icons": [
         {

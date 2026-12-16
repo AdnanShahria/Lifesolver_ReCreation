@@ -1,26 +1,210 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../models/financial_account.dart';
-import '../models/transaction.dart';
 import '../models/account_transfer.dart';
+import '../models/bill.dart';
 import '../models/budget.dart';
 import '../models/finance_analytics.dart';
+import '../models/finance_bootstrap.dart';
+import '../models/financial_account.dart';
+import '../models/loan.dart';
+import '../models/savings_pot.dart';
+import '../models/transaction.dart';
 import '../services/finance_api_service.dart';
+import '../utils/finance_categories.dart';
+import '../utils/finance_custom_meta.dart';
+
+enum FinanceTab {
+  overview,
+  ledger,
+  budgets,
+  savings,
+  bills,
+  analytics,
+  categories,
+  wallets,
+  loans,
+}
 
 final financeApiServiceProvider = Provider<FinanceApiService>((ref) {
   return FinanceApiService();
 });
 
-// Currently selected account for filtering ledger and cards (null = All Accounts)
+// Active tab in the 9-tab Finance navigation rail
+final financeTabProvider = StateProvider<FinanceTab>((ref) => FinanceTab.overview);
+
+// Regular (0) vs Capital (1) ledger sub-mode
+final financeLedgerSubModeProvider = StateProvider<int>((ref) => 0);
+
+// Whether ledger has active filters (shows dot badge in FinanceActionDock)
+final financeLedgerHasFiltersProvider = StateProvider<bool>((ref) => false);
+
+// Selected account filter (null = all accounts)
 final selectedAccountFilterProvider = StateProvider<String?>((ref) => null);
 
-// Privacy toggle for masking balances across Home, Accounts, and Savings
+// Privacy hide balance toggle
 final hideBalanceProvider = StateProvider<bool>((ref) => false);
 
-// Selected month for Home overview summary
+// Legacy selected month provider kept for compatibility
 final selectedMonthProvider = StateProvider<DateTime>((ref) => DateTime.now());
 
-// ── Financial Accounts Provider ──
+// Incremented whenever custom local metadata / categories update
+final financeMetaVersionProvider = StateProvider<int>((ref) => 0);
+
+// ── Theme Mode (Light default matching Web ThemeContext.tsx, persisted) ──
+class FinanceThemeModeNotifier extends Notifier<ThemeMode> {
+  static const _key = 'lifesolver_theme';
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  ThemeMode build() {
+    _hydrate();
+    return ThemeMode.light;
+  }
+
+  Future<void> _hydrate() async {
+    try {
+      final saved = await _storage.read(key: _key);
+      if (saved == 'dark') {
+        state = ThemeMode.dark;
+      } else if (saved == 'light') {
+        state = ThemeMode.light;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> toggle() async {
+    final next = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    state = next;
+    try {
+      await _storage.write(key: _key, value: next == ThemeMode.dark ? 'dark' : 'light');
+    } catch (_) {}
+  }
+
+  Future<void> setMode(ThemeMode mode) async {
+    state = mode;
+    try {
+      await _storage.write(key: _key, value: mode == ThemeMode.dark ? 'dark' : 'light');
+    } catch (_) {}
+  }
+}
+
+final financeThemeModeProvider = NotifierProvider<FinanceThemeModeNotifier, ThemeMode>(() {
+  return FinanceThemeModeNotifier();
+});
+
+// ── Preferred Currency ('BDT' default matching Web useFinance.ts, persisted) ──
+class FinanceCurrencyNotifier extends Notifier<String> {
+  static const _key = 'lifesolver_finance_currency';
+  static const _storage = FlutterSecureStorage();
+  static const validCurrencies = ['BDT', 'USD', 'EUR', 'INR', 'GBP'];
+
+  @override
+  String build() {
+    _hydrate();
+    return 'BDT';
+  }
+
+  Future<void> _hydrate() async {
+    try {
+      final saved = await _storage.read(key: _key);
+      if (saved != null && validCurrencies.contains(saved)) {
+        state = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setCurrency(String code) async {
+    if (!validCurrencies.contains(code)) return;
+    state = code;
+    try {
+      await _storage.write(key: _key, value: code);
+    } catch (_) {}
+  }
+}
+
+final financeCurrencyProvider = NotifierProvider<FinanceCurrencyNotifier, String>(() {
+  return FinanceCurrencyNotifier();
+});
+
+// ── Budget Guardrail Settings (persisted matching Web BudgetsPanel.tsx) ──
+class BudgetGuardrailSettings {
+  final int warnThreshold;
+  final bool alertsEnabled;
+
+  const BudgetGuardrailSettings({
+    this.warnThreshold = 80,
+    this.alertsEnabled = true,
+  });
+}
+
+class BudgetSettingsNotifier extends Notifier<BudgetGuardrailSettings> {
+  static const _warnKey = 'lifesolver_budget_warn_threshold';
+  static const _alertsKey = 'lifesolver_budget_alerts_enabled';
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  BudgetGuardrailSettings build() {
+    _hydrate();
+    return const BudgetGuardrailSettings();
+  }
+
+  Future<void> _hydrate() async {
+    try {
+      final w = await _storage.read(key: _warnKey);
+      final a = await _storage.read(key: _alertsKey);
+      state = BudgetGuardrailSettings(
+        warnThreshold: int.tryParse(w ?? '') ?? 80,
+        alertsEnabled: a != 'false',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setWarnThreshold(int value) async {
+    state = BudgetGuardrailSettings(
+      warnThreshold: value,
+      alertsEnabled: state.alertsEnabled,
+    );
+    try {
+      await _storage.write(key: _warnKey, value: '$value');
+    } catch (_) {}
+  }
+
+  Future<void> setAlertsEnabled(bool enabled) async {
+    state = BudgetGuardrailSettings(
+      warnThreshold: state.warnThreshold,
+      alertsEnabled: enabled,
+    );
+    try {
+      await _storage.write(key: _alertsKey, value: '$enabled');
+    } catch (_) {}
+  }
+}
+
+final budgetSettingsProvider = NotifierProvider<BudgetSettingsNotifier, BudgetGuardrailSettings>(() {
+  return BudgetSettingsNotifier();
+});
+
+// ── Bootstrap Counts (overdueBillsCount, activeLoansCount) ──
+final financeBootstrapProvider = FutureProvider<FinanceBootstrapData?>((ref) async {
+  final userId = ref.watch(
+    authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+  );
+  if (userId == null) return null;
+  await Future.wait([
+    FinanceCategoryUtils.loadOverrides(),
+    FinanceCustomMetaStore.ensureLoaded(),
+  ]);
+  final api = ref.watch(financeApiServiceProvider);
+  try {
+    return await api.getBootstrap();
+  } catch (_) {
+    return null;
+  }
+});
+
+// ── Accounts Notifier ──
 final accountsProvider = AsyncNotifierProvider<AccountsNotifier, List<FinancialAccount>>(() {
   return AccountsNotifier();
 });
@@ -32,66 +216,99 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
       authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
     );
     if (userId == null) return const [];
+    await FinanceCustomMetaStore.ensureLoaded();
     final api = ref.watch(financeApiServiceProvider);
-    return api.getAccounts();
+    final res = await api.getAccounts();
+    return res.accounts;
   }
 
   Future<void> refresh() async {
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => ref.read(financeApiServiceProvider).getAccounts());
+    state = await AsyncValue.guard(() async {
+      final res = await ref.read(financeApiServiceProvider).getAccounts();
+      return res.accounts;
+    });
   }
 
-  Future<bool> addAccount(Map<String, dynamic> data) async {
+  Future<FinancialAccount> addAccount(Map<String, dynamic> payload) async {
     final api = ref.read(financeApiServiceProvider);
-    final created = await api.createAccount(data);
-    if (created != null) {
-      final current = state.value ?? [];
-      state = AsyncValue.data([...current, created]);
-      return true;
-    }
-    // Optimistic local add
-    final fallback = FinancialAccount.fromJson(data);
+    final created = await api.createAccount(payload);
     final current = state.value ?? [];
-    state = AsyncValue.data([...current, fallback]);
-    return true;
+    state = AsyncValue.data([...current, created]);
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(financeAnalyticsProvider);
+    return created;
   }
 
-  Future<bool> adjustBalance(String accountId, double newBalance) async {
+  Future<FinancialAccount> updateAccountData(String id, Map<String, dynamic> payload) async {
     final api = ref.read(financeApiServiceProvider);
-    await api.adjustBalance(accountId, newBalance);
-
+    final updated = await api.updateAccount(id, payload);
     final current = state.value ?? [];
     state = AsyncValue.data(
-      current.map((a) {
-        if (a.id == accountId) {
-          return a.copyWith(currentBalance: newBalance);
-        }
-        return a;
-      }).toList(),
+      current.map((a) => a.id == id ? updated : a).toList(),
     );
-    return true;
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(financeAnalyticsProvider);
+    return updated;
   }
 
   Future<bool> updateAccount(FinancialAccount updated) async {
-    final api = ref.read(financeApiServiceProvider);
-    await api.adjustBalance(updated.id, updated.currentBalance);
+    await updateAccountData(updated.id, {
+      'name': updated.name,
+      'type': updated.type,
+      if (updated.subtype != null) 'subtype': updated.subtype,
+      'currency': updated.currency,
+      'currentBalance': updated.currentBalance,
+      if (updated.creditLimit != null) 'creditLimit': updated.creditLimit,
+      if (updated.statementBalance != null) 'statementBalance': updated.statementBalance,
+      if (updated.minimumDue != null) 'minimumDue': updated.minimumDue,
+      if (updated.unbilledAmount != null) 'unbilledAmount': updated.unbilledAmount,
+      if (updated.dueDate != null) 'dueDate': updated.dueDate!.toIso8601String().split('T').first,
+      if (updated.interestRate != null) 'interestRate': updated.interestRate,
+      if (updated.maturityAmount != null) 'maturityAmount': updated.maturityAmount,
+      if (updated.maturityDate != null) 'maturityDate': updated.maturityDate!.toIso8601String().split('T').first,
+      if (updated.monthlyInstallment != null) 'monthlyInstallment': updated.monthlyInstallment,
+      if (updated.paidInstallments != null) 'paidInstallments': updated.paidInstallments,
+      if (updated.totalInstallments != null) 'totalInstallments': updated.totalInstallments,
+      'color': updated.colorHex,
+      'icon': updated.iconKey,
+      'excludeFromNetWorth': updated.excludeFromNetWorth ? 1 : 0,
+    });
+    return true;
+  }
 
+  Future<bool> adjustBalance(
+    String accountId,
+    double newBalance, {
+    String? reason,
+    bool logTransaction = true,
+  }) async {
+    final api = ref.read(financeApiServiceProvider);
+    final updated = await api.adjustBalance(
+      accountId,
+      newBalance,
+      reason: reason,
+      logTransaction: logTransaction,
+    );
     final current = state.value ?? [];
     state = AsyncValue.data(
-      current.map((a) => a.id == updated.id ? updated : a).toList(),
+      current.map((a) => a.id == accountId ? updated : a).toList(),
     );
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(financeAnalyticsProvider);
     return true;
   }
 
   Future<bool> deleteAccount(String accountId) async {
     final api = ref.read(financeApiServiceProvider);
     await api.deleteAccount(accountId);
-
     final current = state.value ?? [];
     state = AsyncValue.data(current.where((a) => a.id != accountId).toList());
     if (ref.read(selectedAccountFilterProvider) == accountId) {
       ref.read(selectedAccountFilterProvider.notifier).state = null;
     }
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(financeAnalyticsProvider);
     return true;
   }
 
@@ -101,32 +318,6 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
     required double amount,
   }) async {
     if (amount <= 0) return false;
-    final current = state.value ?? [];
-    final fromAcc = current.where((a) => a.id == fromAccountId).firstOrNull;
-    final cardAcc = current.where((a) => a.id == cardAccountId).firstOrNull;
-    if (fromAcc == null || cardAcc == null) return false;
-
-    final updatedFromBal = fromAcc.currentBalance - amount;
-    final updatedCardBal = (cardAcc.currentBalance - amount).clamp(0.0, double.infinity);
-    final updatedStatement = cardAcc.statementBalance != null
-        ? (cardAcc.statementBalance! - amount).clamp(0.0, double.infinity)
-        : null;
-
-    state = AsyncValue.data(
-      current.map((a) {
-        if (a.id == fromAccountId) {
-          return a.copyWith(currentBalance: updatedFromBal);
-        }
-        if (a.id == cardAccountId) {
-          return a.copyWith(
-            currentBalance: updatedCardBal,
-            statementBalance: updatedStatement,
-          );
-        }
-        return a;
-      }).toList(),
-    );
-
     final api = ref.read(financeApiServiceProvider);
     await api.createTransfer({
       'fromAccountId': fromAccountId,
@@ -135,18 +326,12 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
       'destinationAmount': amount,
       'feeAmount': 0.0,
       'date': DateTime.now().toIso8601String().split('T').first,
+      'notes': 'Credit card bill payment',
     });
-
-    await ref.read(transactionsProvider.notifier).addTransaction({
-      'type': 'expense',
-      'amount': amount,
-      'category': 'Card Payment',
-      'payee': cardAcc.name,
-      'date': DateTime.now().toIso8601String().split('T').first,
-      'accountId': cardAcc.id,
-      'accountName': cardAcc.name,
-      'accountColor': cardAcc.colorHex,
-    }, updateAccountBalance: false);
+    await refresh();
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(transfersProvider);
+    ref.invalidate(financeAnalyticsProvider);
     return true;
   }
 
@@ -156,35 +341,9 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
     double? amount,
   }) async {
     final current = state.value ?? [];
-    final fromAcc = current.where((a) => a.id == fromAccountId).firstOrNull;
     final dpsAcc = current.where((a) => a.id == dpsAccountId).firstOrNull;
-    if (fromAcc == null || dpsAcc == null) return false;
-
-    final payAmount = amount ?? dpsAcc.monthlyInstallment ?? 0.0;
+    final payAmount = amount ?? dpsAcc?.monthlyInstallment ?? 0.0;
     if (payAmount <= 0) return false;
-
-    final updatedFromBal = fromAcc.currentBalance - payAmount;
-    final updatedDpsBal = dpsAcc.currentBalance + payAmount;
-    final nextPaid = ((dpsAcc.paidInstallments ?? 0) + 1)
-        .clamp(0, dpsAcc.totalInstallments ?? 999);
-    final nextDue = (dpsAcc.dueDate ?? DateTime.now()).add(const Duration(days: 30));
-
-    state = AsyncValue.data(
-      current.map((a) {
-        if (a.id == fromAccountId) {
-          return a.copyWith(currentBalance: updatedFromBal);
-        }
-        if (a.id == dpsAccountId) {
-          return a.copyWith(
-            currentBalance: updatedDpsBal,
-            paidInstallments: nextPaid,
-            dueDate: nextDue,
-          );
-        }
-        return a;
-      }).toList(),
-    );
-
     final api = ref.read(financeApiServiceProvider);
     await api.createTransfer({
       'fromAccountId': fromAccountId,
@@ -193,23 +352,97 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
       'destinationAmount': payAmount,
       'feeAmount': 0.0,
       'date': DateTime.now().toIso8601String().split('T').first,
+      'notes': 'DPS installment payment',
     });
-
-    await ref.read(transactionsProvider.notifier).addTransaction({
-      'type': 'expense',
-      'amount': payAmount,
-      'category': 'Investments',
-      'payee': '${dpsAcc.name} Installment',
-      'date': DateTime.now().toIso8601String().split('T').first,
-      'accountId': fromAcc.id,
-      'accountName': fromAcc.name,
-      'accountColor': fromAcc.colorHex,
-    }, updateAccountBalance: false);
+    await refresh();
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(transfersProvider);
+    ref.invalidate(financeAnalyticsProvider);
     return true;
   }
 }
 
-// ── Transactions Provider ──
+// ── Ledger Provider (Transactions + Summary) ──
+final ledgerProvider = AsyncNotifierProvider<LedgerNotifier, LedgerResponse>(() {
+  return LedgerNotifier();
+});
+
+class LedgerNotifier extends AsyncNotifier<LedgerResponse> {
+  @override
+  Future<LedgerResponse> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) {
+      return const LedgerResponse(transactions: [], summary: LedgerSummary());
+    }
+    await FinanceCategoryUtils.loadOverrides();
+    final isSpecial = ref.watch(financeLedgerSubModeProvider);
+    final selectedAcc = ref.watch(selectedAccountFilterProvider);
+    final api = ref.watch(financeApiServiceProvider);
+    try {
+      return await api.getLedger(isSpecial: isSpecial, accountId: selectedAcc);
+    } catch (_) {
+      return const LedgerResponse(transactions: [], summary: LedgerSummary());
+    }
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      final isSpecial = ref.read(financeLedgerSubModeProvider);
+      final selectedAcc = ref.read(selectedAccountFilterProvider);
+      return ref.read(financeApiServiceProvider).getLedger(
+            isSpecial: isSpecial,
+            accountId: selectedAcc,
+          );
+    });
+  }
+
+  Future<TransactionItem> createTransaction(Map<String, dynamic> payload) async {
+    final api = ref.read(financeApiServiceProvider);
+    final created = await api.createTransaction(payload);
+    await refresh();
+    ref.invalidate(accountsProvider);
+    ref.invalidate(budgetsProvider);
+    ref.invalidate(financeAnalyticsProvider);
+    ref.invalidate(allLedgerTransactionsProvider);
+    return created;
+  }
+
+  Future<TransactionItem> updateTransaction(String id, Map<String, dynamic> payload) async {
+    final api = ref.read(financeApiServiceProvider);
+    final updated = await api.updateTransaction(id, payload);
+    await refresh();
+    ref.invalidate(accountsProvider);
+    ref.invalidate(budgetsProvider);
+    ref.invalidate(financeAnalyticsProvider);
+    ref.invalidate(allLedgerTransactionsProvider);
+    return updated;
+  }
+
+  Future<void> deleteTransaction(String id) async {
+    final api = ref.read(financeApiServiceProvider);
+    await api.deleteTransaction(id);
+    final cur = state.value;
+    if (cur != null) {
+      state = AsyncValue.data(
+        LedgerResponse(
+          transactions: cur.transactions.where((t) => t.id != id).toList(),
+          nextCursor: cur.nextCursor,
+          summary: cur.summary,
+        ),
+      );
+    }
+    await refresh();
+    ref.invalidate(accountsProvider);
+    ref.invalidate(budgetsProvider);
+    ref.invalidate(financeAnalyticsProvider);
+    ref.invalidate(allLedgerTransactionsProvider);
+  }
+}
+
+/// Backward-compatible provider exposing transactions list (used by tests & legacy widgets).
 final transactionsProvider = AsyncNotifierProvider<TransactionsNotifier, List<TransactionItem>>(() {
   return TransactionsNotifier();
 });
@@ -217,45 +450,29 @@ final transactionsProvider = AsyncNotifierProvider<TransactionsNotifier, List<Tr
 class TransactionsNotifier extends AsyncNotifier<List<TransactionItem>> {
   @override
   Future<List<TransactionItem>> build() async {
-    final userId = ref.watch(
-      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
-    );
-    if (userId == null) return const [];
-    final api = ref.watch(financeApiServiceProvider);
-    final selectedAcc = ref.watch(selectedAccountFilterProvider);
-    return api.getTransactions(accountId: selectedAcc);
+    final ledger = await ref.watch(ledgerProvider.future);
+    return ledger.transactions;
   }
 
-  Future<void> addTransaction(
-    Map<String, dynamic> data, {
-    bool updateAccountBalance = true,
-  }) async {
-    final api = ref.read(financeApiServiceProvider);
-    await api.createTransaction(data);
-    
-    // Optimistic prepend
-    final current = state.value ?? [];
-    final newTx = TransactionItem.fromJson({
-      'id': 'tx_${DateTime.now().millisecondsSinceEpoch}',
-      ...data,
-    });
-    state = AsyncValue.data([newTx, ...current]);
-
-    // Also update account balance in accountsProvider if accountId is present
-    if (!updateAccountBalance) return;
-    final accId = data['accountId'] as String?;
-    final amount = (data['amount'] as num?)?.toDouble() ?? 0.0;
-    final isIncome = data['type'] == 'income';
-    if (accId != null && amount > 0) {
-      final accs = ref.read(accountsProvider).value ?? [];
-      final target = accs.where((a) => a.id == accId).firstOrNull;
-      if (target != null) {
-        final updatedBal = isIncome ? target.currentBalance + amount : target.currentBalance - amount;
-        ref.read(accountsProvider.notifier).adjustBalance(accId, updatedBal);
-      }
-    }
+  Future<void> addTransaction(Map<String, dynamic> data, {bool updateAccountBalance = true}) async {
+    await ref.read(ledgerProvider.notifier).createTransaction(data);
   }
 }
+
+// All transactions (isSpecial='all') for Categories tab & Universal Search
+final allLedgerTransactionsProvider = FutureProvider<List<TransactionItem>>((ref) async {
+  final userId = ref.watch(
+    authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+  );
+  if (userId == null) return const [];
+  final api = ref.watch(financeApiServiceProvider);
+  try {
+    final res = await api.getLedger(isSpecial: 'all', limit: 100);
+    return res.transactions;
+  } catch (_) {
+    return const [];
+  }
+});
 
 // ── Transfers Provider ──
 final transfersProvider = FutureProvider<List<AccountTransfer>>((ref) async {
@@ -264,25 +481,274 @@ final transfersProvider = FutureProvider<List<AccountTransfer>>((ref) async {
   );
   if (userId == null) return const [];
   final api = ref.watch(financeApiServiceProvider);
-  return api.getTransfers();
+  try {
+    return await api.getTransfers();
+  } catch (_) {
+    return const [];
+  }
 });
 
-// ── Budgets Overview Provider ──
-final budgetsOverviewProvider = FutureProvider<BudgetsOverview>((ref) async {
-  final userId = ref.watch(
-    authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
-  );
-  if (userId == null) {
-    return const BudgetsOverview(
-      totalTarget: 0,
-      totalSpent: 0,
-      totalRemaining: 0,
-      overallPercent: 0,
-    );
-  }
-  final api = ref.watch(financeApiServiceProvider);
-  return api.getBudgetsOverview();
+// ── Budgets Provider ──
+final budgetsProvider = AsyncNotifierProvider<BudgetsNotifier, BudgetsResponse>(() {
+  return BudgetsNotifier();
 });
+
+class BudgetsNotifier extends AsyncNotifier<BudgetsResponse> {
+  @override
+  Future<BudgetsResponse> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) {
+      return const BudgetsResponse(
+        budgets: [],
+        overview: BudgetsOverview(totalTarget: 0, totalSpent: 0, totalRemaining: 0, overallPercent: 0),
+      );
+    }
+    await FinanceCustomMetaStore.ensureLoaded();
+    try {
+      return await ref.watch(financeApiServiceProvider).getBudgets();
+    } catch (_) {
+      return const BudgetsResponse(
+        budgets: [],
+        overview: BudgetsOverview(totalTarget: 0, totalSpent: 0, totalRemaining: 0, overallPercent: 0),
+      );
+    }
+  }
+
+  Future<void> refresh() async {
+    state = await AsyncValue.guard(() => ref.read(financeApiServiceProvider).getBudgets());
+  }
+
+  Future<BudgetModel> createBudget(Map<String, dynamic> payload) async {
+    final created = await ref.read(financeApiServiceProvider).createBudget(payload);
+    await refresh();
+    return created;
+  }
+
+  Future<BudgetModel> updateBudget(String id, Map<String, dynamic> payload) async {
+    final updated = await ref.read(financeApiServiceProvider).updateBudget(id, payload);
+    await refresh();
+    return updated;
+  }
+
+  Future<void> deleteBudget(String id) async {
+    await ref.read(financeApiServiceProvider).deleteBudget(id);
+    await refresh();
+  }
+}
+
+final budgetsOverviewProvider = FutureProvider<BudgetsOverview>((ref) async {
+  final res = await ref.watch(budgetsProvider.future);
+  return res.overview;
+});
+
+// ── Savings Pots Provider ──
+final savingsProvider = AsyncNotifierProvider<SavingsNotifier, SavingsResponse>(() {
+  return SavingsNotifier();
+});
+
+class SavingsNotifier extends AsyncNotifier<SavingsResponse> {
+  @override
+  Future<SavingsResponse> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) {
+      return const SavingsResponse(savings: [], summary: SavingsSummary());
+    }
+    try {
+      return await ref.watch(financeApiServiceProvider).getSavings();
+    } catch (_) {
+      return const SavingsResponse(savings: [], summary: SavingsSummary());
+    }
+  }
+
+  Future<void> refresh() async {
+    state = await AsyncValue.guard(() => ref.read(financeApiServiceProvider).getSavings());
+  }
+
+  Future<SavingsPot> createPot(Map<String, dynamic> payload) async {
+    final created = await ref.read(financeApiServiceProvider).createSavingsPot(payload);
+    await refresh();
+    return created;
+  }
+
+  Future<SavingsPot> updatePot(String id, Map<String, dynamic> payload) async {
+    final updated = await ref.read(financeApiServiceProvider).updateSavingsPot(id, payload);
+    await refresh();
+    return updated;
+  }
+
+  Future<void> deletePot(String id) async {
+    await ref.read(financeApiServiceProvider).deleteSavingsPot(id);
+    await refresh();
+  }
+
+  Future<SavingsPot> deposit(
+    String id, {
+    required double amount,
+    String? description,
+    bool logToLedger = true,
+  }) async {
+    final pot = await ref.read(financeApiServiceProvider).depositSavings(
+          id,
+          amount: amount,
+          description: description,
+          logToLedger: logToLedger,
+        );
+    await refresh();
+    if (logToLedger) {
+      ref.invalidate(ledgerProvider);
+      ref.invalidate(financeAnalyticsProvider);
+    }
+    return pot;
+  }
+
+  Future<SavingsPot> withdraw(
+    String id, {
+    required double amount,
+    String? description,
+    bool logToLedger = true,
+  }) async {
+    final pot = await ref.read(financeApiServiceProvider).withdrawSavings(
+          id,
+          amount: amount,
+          description: description,
+          logToLedger: logToLedger,
+        );
+    await refresh();
+    if (logToLedger) {
+      ref.invalidate(ledgerProvider);
+      ref.invalidate(financeAnalyticsProvider);
+    }
+    return pot;
+  }
+}
+
+// ── Bills Provider ──
+final billsProvider = AsyncNotifierProvider<BillsNotifier, BillsResponse>(() {
+  return BillsNotifier();
+});
+
+class BillsNotifier extends AsyncNotifier<BillsResponse> {
+  @override
+  Future<BillsResponse> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) {
+      return const BillsResponse(bills: [], summary: BillsSummary());
+    }
+    await FinanceCustomMetaStore.ensureLoaded();
+    try {
+      return await ref.watch(financeApiServiceProvider).getBills();
+    } catch (_) {
+      return const BillsResponse(bills: [], summary: BillsSummary());
+    }
+  }
+
+  Future<void> refresh() async {
+    state = await AsyncValue.guard(() => ref.read(financeApiServiceProvider).getBills());
+  }
+
+  Future<BillModel> createBill(Map<String, dynamic> payload) async {
+    final created = await ref.read(financeApiServiceProvider).createBill(payload);
+    await refresh();
+    return created;
+  }
+
+  Future<BillModel> updateBill(String id, Map<String, dynamic> payload) async {
+    final updated = await ref.read(financeApiServiceProvider).updateBill(id, payload);
+    await refresh();
+    return updated;
+  }
+
+  Future<void> deleteBill(String id) async {
+    await ref.read(financeApiServiceProvider).deleteBill(id);
+    await refresh();
+  }
+
+  Future<BillModel> payBill(
+    String id, {
+    double? amount,
+    String? date,
+    String? note,
+  }) async {
+    final updated = await ref.read(financeApiServiceProvider).payBill(
+          id,
+          amount: amount,
+          date: date,
+          note: note,
+        );
+    await refresh();
+    ref.invalidate(ledgerProvider);
+    ref.invalidate(financeAnalyticsProvider);
+    return updated;
+  }
+}
+
+// ── Loans Provider ──
+final loansProvider = AsyncNotifierProvider<LoansNotifier, LoansResponse>(() {
+  return LoansNotifier();
+});
+
+class LoansNotifier extends AsyncNotifier<LoansResponse> {
+  @override
+  Future<LoansResponse> build() async {
+    final userId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    if (userId == null) {
+      return const LoansResponse(loans: [], summary: LoansSummary());
+    }
+    await FinanceCustomMetaStore.ensureLoaded();
+    try {
+      return await ref.watch(financeApiServiceProvider).getLoans();
+    } catch (_) {
+      return const LoansResponse(loans: [], summary: LoansSummary());
+    }
+  }
+
+  Future<void> refresh() async {
+    state = await AsyncValue.guard(() => ref.read(financeApiServiceProvider).getLoans());
+  }
+
+  Future<LoanModel> createLoan(Map<String, dynamic> payload) async {
+    final created = await ref.read(financeApiServiceProvider).createLoan(payload);
+    await refresh();
+    return created;
+  }
+
+  Future<LoanModel> updateLoan(String id, Map<String, dynamic> payload) async {
+    final updated = await ref.read(financeApiServiceProvider).updateLoan(id, payload);
+    await refresh();
+    return updated;
+  }
+
+  Future<void> deleteLoan(String id) async {
+    await ref.read(financeApiServiceProvider).deleteLoan(id);
+    await refresh();
+  }
+
+  Future<LoanModel> repayLoan(
+    String id, {
+    required double repaymentAmount,
+    bool logToLedger = true,
+  }) async {
+    final updated = await ref.read(financeApiServiceProvider).repayLoan(
+          id,
+          repaymentAmount: repaymentAmount,
+          logToLedger: logToLedger,
+        );
+    await refresh();
+    if (logToLedger) {
+      ref.invalidate(ledgerProvider);
+      ref.invalidate(financeAnalyticsProvider);
+    }
+    return updated;
+  }
+}
 
 // ── Analytics Provider ──
 final financeAnalyticsProvider = FutureProvider<FinanceAnalyticsModel>((ref) async {
@@ -290,12 +756,12 @@ final financeAnalyticsProvider = FutureProvider<FinanceAnalyticsModel>((ref) asy
     authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
   );
   if (userId == null) {
-    return const FinanceAnalyticsModel(
-      totalExpense: 0,
-      totalIncome: 0,
-      topCategories: [],
-    );
+    return const FinanceAnalyticsModel(totalExpense: 0, totalIncome: 0, topCategories: []);
   }
   final api = ref.watch(financeApiServiceProvider);
-  return api.getAnalytics();
+  try {
+    return await api.getAnalytics();
+  } catch (_) {
+    return const FinanceAnalyticsModel(totalExpense: 0, totalIncome: 0, topCategories: []);
+  }
 });

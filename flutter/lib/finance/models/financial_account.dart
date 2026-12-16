@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class FinancialAccount {
   final String id;
   final String name;
   final String type; // 'bank' | 'mobile_wallet' | 'online_wallet' | 'cash' | 'credit_card' | 'crypto' | 'investment' | 'custom'
-  final String? subtype; // 'bkash' | 'nagad' | 'paypal' | 'wise' | 'stripe' | 'crypto'
-  final String currency; // 'BDT' | 'USD' | 'EUR' | 'GBP' | 'BTC' | 'ETH'
+  final String? subtype; // 'bkash' | 'nagad' | 'paypal' | 'wise' | 'stripe' | 'crypto' | 'revolut' | 'bank' | 'cash' | 'custom'
+  final String currency; // 'BDT' | 'USD' | 'EUR' | 'GBP' | 'INR' | 'BTC' | 'ETH' | custom
   final double currentBalance;
   final double initialBalance;
   final double? creditLimit;
@@ -25,13 +25,14 @@ class FinancialAccount {
   final String iconKey;
   final bool isActive;
   final bool excludeFromNetWorth;
+  final String? createdAt;
 
   const FinancialAccount({
     required this.id,
     required this.name,
     required this.type,
     this.subtype,
-    this.currency = 'USD',
+    this.currency = 'BDT',
     this.currentBalance = 0.0,
     this.initialBalance = 0.0,
     this.creditLimit,
@@ -49,6 +50,7 @@ class FinancialAccount {
     this.iconKey = 'Wallet',
     this.isActive = true,
     this.excludeFromNetWorth = false,
+    this.createdAt,
   });
 
   FinancialAccount copyWith({
@@ -74,6 +76,7 @@ class FinancialAccount {
     String? iconKey,
     bool? isActive,
     bool? excludeFromNetWorth,
+    String? createdAt,
   }) {
     return FinancialAccount(
       id: id ?? this.id,
@@ -98,16 +101,17 @@ class FinancialAccount {
       iconKey: iconKey ?? this.iconKey,
       isActive: isActive ?? this.isActive,
       excludeFromNetWorth: excludeFromNetWorth ?? this.excludeFromNetWorth,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
   factory FinancialAccount.fromJson(Map<String, dynamic> json) {
     return FinancialAccount(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? 'Account',
-      type: json['type'] as String? ?? 'custom',
-      subtype: json['subtype'] as String?,
-      currency: json['currency'] as String? ?? 'USD',
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Account',
+      type: json['type']?.toString() ?? 'custom',
+      subtype: json['subtype']?.toString(),
+      currency: json['currency']?.toString() ?? 'BDT',
       currentBalance: (json['currentBalance'] as num?)?.toDouble() ?? 0.0,
       initialBalance: (json['initialBalance'] as num?)?.toDouble() ?? 0.0,
       creditLimit: (json['creditLimit'] as num?)?.toDouble(),
@@ -121,10 +125,15 @@ class FinancialAccount {
       monthlyInstallment: (json['monthlyInstallment'] as num?)?.toDouble(),
       paidInstallments: (json['paidInstallments'] as num?)?.toInt(),
       totalInstallments: (json['totalInstallments'] as num?)?.toInt(),
-      colorHex: json['color'] as String? ?? json['colorHex'] as String? ?? '#8B5CF6',
-      iconKey: json['icon'] as String? ?? json['iconKey'] as String? ?? 'Wallet',
-      isActive: (json['isActive'] is int ? json['isActive'] == 1 : json['isActive'] as bool? ?? true),
-      excludeFromNetWorth: (json['excludeFromNetWorth'] is int ? json['excludeFromNetWorth'] == 1 : json['excludeFromNetWorth'] as bool? ?? false),
+      colorHex: json['color']?.toString() ?? json['colorHex']?.toString() ?? '#8B5CF6',
+      iconKey: json['icon']?.toString() ?? json['iconKey']?.toString() ?? 'Wallet',
+      isActive: json['isActive'] is int
+          ? json['isActive'] == 1
+          : (json['isActive'] as bool? ?? true),
+      excludeFromNetWorth: json['excludeFromNetWorth'] is int
+          ? json['excludeFromNetWorth'] == 1
+          : (json['excludeFromNetWorth'] as bool? ?? false),
+      createdAt: json['createdAt']?.toString(),
     );
   }
 
@@ -138,20 +147,11 @@ class FinancialAccount {
       'currentBalance': currentBalance,
       'initialBalance': initialBalance,
       'creditLimit': creditLimit,
-      if (statementBalance != null) 'statementBalance': statementBalance,
-      if (minimumDue != null) 'minimumDue': minimumDue,
-      if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
-      if (unbilledAmount != null) 'unbilledAmount': unbilledAmount,
-      if (interestRate != null) 'interestRate': interestRate,
-      if (maturityAmount != null) 'maturityAmount': maturityAmount,
-      if (maturityDate != null) 'maturityDate': maturityDate!.toIso8601String(),
-      if (monthlyInstallment != null) 'monthlyInstallment': monthlyInstallment,
-      if (paidInstallments != null) 'paidInstallments': paidInstallments,
-      if (totalInstallments != null) 'totalInstallments': totalInstallments,
       'color': colorHex,
       'icon': iconKey,
       'isActive': isActive ? 1 : 0,
       'excludeFromNetWorth': excludeFromNetWorth ? 1 : 0,
+      if (createdAt != null) 'createdAt': createdAt,
     };
   }
 
@@ -160,26 +160,69 @@ class FinancialAccount {
       final hex = colorHex.replaceAll('#', '');
       return Color(int.parse('FF$hex', radix: 16));
     } catch (_) {
-      return const Color(0xFF8B5CF6);
+      return const Color(0xFF6D28D9);
     }
   }
 
-  IconData get iconData {
-    final sub = (subtype ?? '').toLowerCase();
-    if (isDps) return LucideIcons.piggyBank;
-    if (isFdr) return LucideIcons.lock;
-    if (isSavings) return LucideIcons.trendingUp;
-    if (sub == 'bkash' || sub == 'nagad' || type == 'mobile_wallet') {
-      return LucideIcons.smartphone;
+  /// Dark rich card gradient matching Web `getCardGradient` in AccountsCarousel / WalletsPanel.
+  LinearGradient get cardGradient {
+    final c = color;
+    final brightness = 0.299 * (c.r * 255) + 0.587 * (c.g * 255) + 0.114 * (c.b * 255);
+    final scale = brightness > 135 ? 135 / brightness : 1.0;
+    final br = ((c.r * 255) * scale).round().clamp(0, 255);
+    final bg = ((c.g * 255) * scale).round().clamp(0, 255);
+    final bb = ((c.b * 255) * scale).round().clamp(0, 255);
+
+    final start = Color.fromARGB(255, br, bg, bb);
+    final end = Color.fromARGB(
+      255,
+      (br * 0.58).round().clamp(0, 255),
+      (bg * 0.58).round().clamp(0, 255),
+      (bb * 0.58).round().clamp(0, 255),
+    );
+    return LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [start, end],
+    );
+  }
+
+  IconData get iconData => iconFromKey(iconKey, type: type, subtype: subtype);
+
+  static IconData iconFromKey(String key, {String? type, String? subtype}) {
+    switch (key) {
+      case 'Building2':
+        return LucideIcons.building2;
+      case 'Smartphone':
+        return LucideIcons.smartphone;
+      case 'Globe':
+        return LucideIcons.globe;
+      case 'Landmark':
+        return LucideIcons.landmark;
+      case 'Coins':
+        return LucideIcons.coins;
+      case 'CreditCard':
+        return LucideIcons.creditCard;
+      case 'Banknote':
+        return LucideIcons.banknote;
+      case 'ShieldCheck':
+        return LucideIcons.shieldCheck;
+      case 'Wallet':
+        return LucideIcons.wallet;
+      default:
+        final sub = (subtype ?? '').toLowerCase();
+        if (sub == 'bkash' || sub == 'nagad' || type == 'mobile_wallet') {
+          return LucideIcons.smartphone;
+        }
+        if (sub == 'paypal' || sub == 'wise' || sub == 'stripe' || type == 'online_wallet') {
+          return LucideIcons.globe;
+        }
+        if (type == 'bank') return LucideIcons.landmark;
+        if (type == 'cash') return LucideIcons.banknote;
+        if (type == 'credit_card') return LucideIcons.creditCard;
+        if (type == 'crypto') return LucideIcons.coins;
+        return LucideIcons.wallet;
     }
-    if (sub == 'paypal' || sub == 'wise' || sub == 'stripe' || type == 'online_wallet') {
-      return LucideIcons.globe;
-    }
-    if (type == 'bank') return LucideIcons.landmark;
-    if (type == 'cash') return LucideIcons.banknote;
-    if (type == 'credit_card') return LucideIcons.creditCard;
-    if (type == 'crypto') return LucideIcons.coins;
-    return LucideIcons.wallet;
   }
 
   String get currencySymbol {
@@ -197,6 +240,7 @@ class FinancialAccount {
       case 'ETH':
         return 'Ξ';
       case 'USD':
+        return '\$';
       default:
         return '\$';
     }
@@ -213,24 +257,23 @@ class FinancialAccount {
   String get formattedBalance => formatAmount(currentBalance, currencySymbol);
 
   String get typeLabel {
-    if (isDps) return 'DPS';
-    if (isFdr) return 'Fixed Deposit';
-    if (isSavings) return 'Savings';
     switch (type) {
-      case 'mobile_wallet':
-        return 'Mobile Wallet';
       case 'bank':
         return 'Bank';
+      case 'mobile_wallet':
+        return 'Mobile Wallet';
+      case 'online_wallet':
+        return 'Online Wallet';
       case 'cash':
         return 'Cash';
       case 'credit_card':
         return 'Credit Card';
-      case 'online_wallet':
-        return 'Online Wallet';
       case 'crypto':
         return 'Crypto';
+      case 'investment':
+        return 'Investment';
       default:
-        return 'Account';
+        return 'Custom';
     }
   }
 
@@ -255,11 +298,43 @@ class FinancialAccount {
   bool get isDps => (subtype ?? '').toLowerCase() == 'dps' || type == 'dps';
   bool get isSavings => type == 'investment' || type == 'savings' || isFdr || isDps;
 
-  double get creditUsed => currentBalance.abs();
+  double get creditUsed => (isCreditCard && currentBalance < 0)
+      ? currentBalance.abs()
+      : (isCreditCard ? currentBalance.abs() : 0.0);
   double get creditAvailable => ((creditLimit ?? 0) - creditUsed).clamp(0.0, double.infinity);
-  double get creditUtilization => (creditLimit ?? 0) > 0 ? (creditUsed / creditLimit!).clamp(0.0, 1.0) : 0.0;
+  double get creditUtilization =>
+      (creditLimit ?? 0) > 0 ? (creditUsed / creditLimit!).clamp(0.0, 1.0) : 0.0;
   double get remainingStatement => (statementBalance ?? creditUsed).clamp(0.0, double.infinity);
-  int get daysUntilMaturity => maturityDate != null ? maturityDate!.difference(DateTime.now()).inDays.clamp(0, 99999) : 0;
-  double get dpsProgress => (totalInstallments ?? 0) > 0 ? ((paidInstallments ?? 0) / totalInstallments!).clamp(0.0, 1.0) : 0.0;
+  int get daysUntilMaturity =>
+      maturityDate != null ? maturityDate!.difference(DateTime.now()).inDays.clamp(0, 99999) : 0;
+  double get dpsProgress =>
+      (totalInstallments ?? 0) > 0 ? ((paidInstallments ?? 0) / totalInstallments!).clamp(0.0, 1.0) : 0.0;
   double get fdrProgress => (1.0 - (daysUntilMaturity / 365.0)).clamp(0.05, 1.0);
+}
+
+class AccountsSummary {
+  final double totalBalance;
+  final double netWorth;
+  final int accountsCount;
+
+  const AccountsSummary({
+    this.totalBalance = 0.0,
+    this.netWorth = 0.0,
+    this.accountsCount = 0,
+  });
+
+  factory AccountsSummary.fromJson(Map<String, dynamic> json) {
+    return AccountsSummary(
+      totalBalance: (json['totalBalance'] as num?)?.toDouble() ?? 0.0,
+      netWorth: (json['netWorth'] as num?)?.toDouble() ?? 0.0,
+      accountsCount: (json['accountsCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class AccountsResponse {
+  final List<FinancialAccount> accounts;
+  final AccountsSummary? summary;
+
+  const AccountsResponse({required this.accounts, this.summary});
 }

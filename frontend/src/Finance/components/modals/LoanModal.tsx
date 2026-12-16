@@ -145,6 +145,9 @@ export const LoanModal: React.FC<LoanModalProps> = ({
           contactInfo: contactInfo.trim() || null,
           principalAmount: numAmount,
           interestRate: parseFloat(interestRate) || 0,
+          accountId: selectedAccount?.id || null,
+          installmentSchedule,
+          priority,
           dueDate: dueDate || null,
           notes: notes.trim() || null,
         });
@@ -160,6 +163,9 @@ export const LoanModal: React.FC<LoanModalProps> = ({
           contactInfo: contactInfo.trim() || null,
           principalAmount: numAmount,
           interestRate: parseFloat(interestRate) || 0,
+          accountId: selectedAccount?.id || null,
+          installmentSchedule,
+          priority,
           dueDate: dueDate || null,
           notes: notes.trim() || null,
         });

@@ -168,7 +168,7 @@ export const FinanceSearchModal: React.FC<FinanceSearchModalProps> = ({
             placeholder="Search Netflix, Food, bKash, Sarah..."
             value={query}
             onChange={setQuery}
-            autoFocus
+            autoFocus={typeof window === 'undefined' || !window.matchMedia('(pointer: coarse)').matches}
             shape="rounded"
           />
 

@@ -232,10 +232,18 @@ export const BillModal: React.FC<BillModalProps> = ({
           id: billToEdit.id,
           name: name.trim(),
           amount: netCycleAmount,
+          baseAmount: parsedBase,
+          discountAmount: parsedDiscount,
+          accountId: selectedAccount?.id || null,
           category: category.trim() || 'Subscriptions & Software',
           recurrencePeriod,
           dueDate,
+          startedAt: meta.startedAt,
+          durationMonths: parsedMonths,
+          reminderDays: meta.reminderDays,
           autoPay,
+          notes: meta.notes || null,
+          priceHistory: nextHistory,
         });
         saveBillExtendedMeta(billToEdit.id, meta);
         saveBillExtendedMeta(name.trim(), meta);
@@ -246,10 +254,18 @@ export const BillModal: React.FC<BillModalProps> = ({
         const res = await createMutation.mutateAsync({
           name: name.trim(),
           amount: netCycleAmount,
+          baseAmount: parsedBase,
+          discountAmount: parsedDiscount,
+          accountId: selectedAccount?.id || null,
           category: category.trim() || 'Subscriptions & Software',
           recurrencePeriod,
           dueDate,
+          startedAt: meta.startedAt,
+          durationMonths: parsedMonths,
+          reminderDays: meta.reminderDays,
           autoPay,
+          notes: meta.notes || null,
+          priceHistory: nextHistory,
         });
         if (res?.bill?.id) saveBillExtendedMeta(res.bill.id, meta);
         saveBillExtendedMeta(name.trim(), meta);

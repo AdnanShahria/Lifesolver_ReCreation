@@ -404,7 +404,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
             <input
               type="number"
               step="any"
-              autoFocus
+              autoFocus={typeof window === 'undefined' || !window.matchMedia('(pointer: coarse)').matches}
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}

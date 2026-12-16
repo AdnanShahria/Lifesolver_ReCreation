@@ -1,7 +1,5 @@
 import { Hono } from 'hono';
-import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { billsTable, loansTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import { fetchAccountsData } from './Accounts';
@@ -9,6 +7,11 @@ import { fetchLedgerData } from './Ledger';
 import { fetchBudgetsData } from './Budgets';
 import { fetchSavingsData } from './Savings';
 import { fetchAnalyticsData } from './Analytics';
+import { fetchBillsData } from './Bills';
+import { fetchLoansData } from './Loans';
+import { fetchCategoriesData } from './Categories';
+import { fetchTemplatesData } from './Templates';
+import { fetchTransfersData } from './Transfers';
 import type { Env, AppVariables } from '../types';
 
 export const bootstrapRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -18,7 +21,7 @@ bootstrapRoute.use('*', authMiddleware);
 /**
  * GET /bootstrap
  * Consolidated single-roundtrip payload for Finance OS initial render.
- * Replaces 7 separate client HTTP requests with 1 parallelized Worker call.
+ * Replaces 10+ separate client HTTP requests with 1 parallelized Worker call.
  */
 bootstrapRoute.get('/bootstrap', async (c) => {
   try {
@@ -27,26 +30,29 @@ bootstrapRoute.get('/bootstrap', async (c) => {
 
     const isSpecial = c.req.query('isSpecial') ?? '0';
     const accountId = c.req.query('accountId') || undefined;
-    const todayIso = new Date().toISOString().slice(0, 10);
 
-    const [accounts, ledger, budgets, savings, analytics, overdueBillRow, loanCountRow] = await Promise.all([
+    const [
+      accounts,
+      ledger,
+      budgets,
+      savings,
+      analytics,
+      bills,
+      loans,
+      categories,
+      templates,
+      transfers
+    ] = await Promise.all([
       fetchAccountsData(db, userId),
       fetchLedgerData(db, userId, { isSpecial, accountId }),
       fetchBudgetsData(db, userId),
       fetchSavingsData(db, userId),
       fetchAnalyticsData(db, userId),
-      db
-        .select({
-          overdueCount: sql<number>`COALESCE(SUM(CASE WHEN ${billsTable.status} != 'paid' AND ${billsTable.dueDate} < ${todayIso} THEN 1 ELSE 0 END), 0)`
-        })
-        .from(billsTable)
-        .where(eq(billsTable.userId, userId))
-        .get(),
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(loansTable)
-        .where(eq(loansTable.userId, userId))
-        .get()
+      fetchBillsData(db, userId),
+      fetchLoansData(db, userId),
+      fetchCategoriesData(db, userId),
+      fetchTemplatesData(db, userId),
+      fetchTransfersData(db, userId, { limit: 50, accountId })
     ]);
 
     return jsonOk(c, {
@@ -55,9 +61,14 @@ bootstrapRoute.get('/bootstrap', async (c) => {
       budgets,
       savings,
       analytics,
+      bills,
+      loans,
+      categories,
+      templates,
+      transfers,
       counts: {
-        overdueBillsCount: Number(overdueBillRow?.overdueCount || 0),
-        activeLoansCount: Number(loanCountRow?.count || 0)
+        overdueBillsCount: bills.summary.overdueCount,
+        activeLoansCount: loans.loans.filter((l) => l.status !== 'settled').length
       }
     });
   } catch (error: any) {

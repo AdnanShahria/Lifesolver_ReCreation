@@ -154,6 +154,9 @@ export interface FinanceBootstrapResponse {
   budgets: BudgetsResponse;
   savings: SavingsResponse;
   analytics: FinanceAnalyticsResponse;
+  bills?: BillsResponse;
+  loans?: LoansResponse;
+  transfers?: TransfersResponse;
   counts: {
     overdueBillsCount: number;
     activeLoansCount: number;
@@ -204,6 +207,15 @@ export function useFinanceBootstrap(initialLedgerFilters?: LedgerFilters) {
       }
       if (data?.analytics) {
         queryClient.setQueryData(['finance', 'analytics'], data.analytics);
+      }
+      if (data?.bills) {
+        queryClient.setQueryData(['finance', 'bills'], data.bills);
+      }
+      if (data?.loans) {
+        queryClient.setQueryData(['finance', 'loans'], data.loans);
+      }
+      if (data?.transfers) {
+        queryClient.setQueryData(['finance', 'transfers', undefined], data.transfers);
       }
 
       return data;
@@ -504,6 +516,12 @@ export function useCreateBudget() {
       targetAmount: number;
       category: string;
       period?: 'weekly' | 'monthly' | 'yearly';
+      startDate?: string;
+      endDate?: string | null;
+      durationDays?: number;
+      warningThreshold?: number;
+      rollover?: boolean | number;
+      notes?: string | null;
       isSpecial?: number;
     }) => api.post<{ budget: Budget; message: string }>('/api/finance/budgets', data),
     onSuccess: () => {
@@ -524,6 +542,12 @@ export function useUpdateBudget() {
       targetAmount?: number;
       category?: string;
       period?: 'weekly' | 'monthly' | 'yearly';
+      startDate?: string;
+      endDate?: string | null;
+      durationDays?: number;
+      warningThreshold?: number;
+      rollover?: boolean | number;
+      notes?: string | null;
       isSpecial?: number;
     }) => api.put<{ budget: Budget; message: string }>(`/api/finance/budgets/${id}`, data),
     onSuccess: () => {
@@ -672,10 +696,18 @@ export function useCreateBill() {
     mutationFn: (data: {
       name: string;
       amount: number;
+      baseAmount?: number | null;
+      discountAmount?: number;
+      accountId?: string | null;
       category?: string;
       recurrencePeriod?: 'monthly' | 'yearly' | 'weekly';
       dueDate: string;
+      startedAt?: string | null;
+      durationMonths?: number;
+      reminderDays?: number;
       autoPay?: boolean | number;
+      notes?: string | null;
+      priceHistory?: Array<{ date: string; amount: number; note?: string }>;
     }) => api.post<{ bill: Bill; message: string }>('/api/finance/bills', data),
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
@@ -686,7 +718,7 @@ export function useCreateBill() {
 export function usePayBill() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: string | { id: string; amount?: number; date?: string; note?: string }) => {
+    mutationFn: (input: string | { id: string; amount?: number; date?: string; note?: string; accountId?: string | null; monthKey?: string; monthLabel?: string; discountApplied?: number }) => {
       if (typeof input === 'string') {
         return api.post<{ bill: Bill; transaction: Transaction; message: string }>(`/api/finance/bills/${input}/pay`);
       }
@@ -696,6 +728,7 @@ export function usePayBill() {
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'bills'],
+        ['finance', 'accounts'],
         ['finance', 'ledger'],
         ['finance', 'analytics']
       ]);
@@ -713,10 +746,18 @@ export function useUpdateBill() {
       id: string;
       name?: string;
       amount?: number;
+      baseAmount?: number | null;
+      discountAmount?: number;
+      accountId?: string | null;
       category?: string;
       recurrencePeriod?: 'monthly' | 'yearly' | 'weekly';
       dueDate?: string;
+      startedAt?: string | null;
+      durationMonths?: number;
+      reminderDays?: number;
       autoPay?: boolean | number;
+      notes?: string | null;
+      priceHistory?: Array<{ date: string; amount: number; note?: string }>;
       status?: 'paid' | 'unpaid' | 'overdue';
     }) => api.put<{ bill: Bill; message: string }>(`/api/finance/bills/${id}`, data),
     onSuccess: () => {
@@ -755,6 +796,9 @@ export function useCreateLoan() {
       contactInfo?: string | null;
       principalAmount: number;
       interestRate?: number;
+      accountId?: string | null;
+      installmentSchedule?: 'one_time' | 'weekly' | 'monthly';
+      priority?: 'normal' | 'urgent';
       dueDate?: string | null;
       notes?: string | null;
     }) => api.post<{ loan: Loan; message: string }>('/api/finance/loans', data),
@@ -777,6 +821,9 @@ export function useUpdateLoan() {
       contactInfo?: string | null;
       principalAmount?: number;
       interestRate?: number;
+      accountId?: string | null;
+      installmentSchedule?: 'one_time' | 'weekly' | 'monthly';
+      priority?: 'normal' | 'urgent';
       dueDate?: string | null;
       notes?: string | null;
       status?: 'active' | 'settled' | 'overdue';
@@ -793,18 +840,25 @@ export function useRepayLoan() {
     mutationFn: ({
       id,
       repaymentAmount,
+      accountId,
+      note,
       logToLedger
     }: {
       id: string;
       repaymentAmount: number;
+      accountId?: string | null;
+      note?: string | null;
       logToLedger?: boolean;
     }) => api.post<{ loan: Loan; transaction?: Transaction | null; message: string }>(`/api/finance/loans/${id}/repay`, {
       repaymentAmount,
+      accountId,
+      note,
       logToLedger
     }),
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'loans'],
+        ['finance', 'accounts'],
         ['finance', 'ledger'],
         ['finance', 'analytics']
       ]);

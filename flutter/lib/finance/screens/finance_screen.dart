@@ -26,8 +26,8 @@ class FinanceScreen extends ConsumerWidget {
     final accounts = accountsAsync.value ?? [];
 
     final primarySymbol = accounts.isNotEmpty ? accounts.first.currencySymbol : '৳';
-    final totalExpense = analyticsAsync.value?.totalExpense ?? 622.0;
-    final totalIncome = analyticsAsync.value?.totalIncome ?? 5500.0;
+    final totalExpense = analyticsAsync.value?.totalExpense ?? 0.0;
+    final totalIncome = analyticsAsync.value?.totalIncome ?? 0.0;
 
     return Scaffold(
       backgroundColor: CyberNoirTheme.bgRoot,
@@ -124,11 +124,24 @@ class FinanceScreen extends ConsumerWidget {
 
               // 3. Stacked "My Accounts" Deck (Bencho tactile spring physics)
               AccountsCarouselWidget(
-                onAddAccount: () => ManageAccountSheet.show(context),
-                onTransfer: (source) => TransferFundsSheet.show(context, sourceAccount: source),
-                onAdjust: (acc) => ManageAccountSheet.show(context, account: acc),
-                onSeeAll: () => _openAccountsList(context),
-                onOpenAccount: (acc) => _openAccountDetail(context, acc),
+                accounts: accounts,
+                selectedAccountId: null,
+                onSelectAccount: (accId) {
+                  final found = accId == null
+                      ? null
+                      : accounts.where((a) => a.id == accId).firstOrNull;
+                  if (found != null) _openAccountDetail(context, found);
+                },
+                onAddNewAccount: () => ManageAccountSheet.show(context),
+                onEditAccount: (acc, section) => ManageAccountSheet.show(
+                  context,
+                  accountToEdit: acc,
+                  initialSection: section,
+                ),
+                onTransfer: (source) => TransferFundsSheet.show(
+                  context,
+                  sourceAccount: source,
+                ),
               ),
               const SizedBox(height: 12),
 

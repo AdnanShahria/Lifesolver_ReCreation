@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { budgetsTable, savingsTransactionsTable, financeTable } from '@lifesolver/database';
+import { budgetsTable, savingsTransactionsTable, financeTable, accountsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import type { Env, AppVariables } from '../types';
@@ -22,6 +22,7 @@ const createSavingsSchema = z.object({
 const depositWithdrawSchema = z.object({
   amount: z.number().positive('Amount must be greater than zero'),
   description: z.string().trim().optional(),
+  accountId: z.string().trim().optional().nullable(),
   logToLedger: z.boolean().optional().default(false)
 });
 
@@ -154,13 +155,15 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
       return jsonError(c, 'Savings pot not found', 'NOT_FOUND', 404);
     }
 
-    // Atomically update pot, insert savings tx, and optionally insert ledger tx
+    // Atomically update pot, insert savings tx, and optionally insert ledger tx / adjust account
     const txId = `stx_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const today = new Date().toISOString().slice(0, 10);
+    const accId = parsed.data.accountId || null;
     const txRecord = {
       id: txId,
       savingsId: id,
       userId,
+      accountId: accId,
       type: 'deposit',
       amount: parsed.data.amount,
       description: parsed.data.description || 'Deposit to savings',
@@ -183,15 +186,26 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
       ledgerTx = {
         id: ledgerId,
         userId,
+        accountId: accId,
         type: 'expense' as const,
         amount: parsed.data.amount,
         category: pot.category || 'Savings',
+        payee: pot.name,
         description: `Savings Deposit: ${pot.name}${parsed.data.description ? ` - ${parsed.data.description}` : ''}`,
         date: today,
         isSpecial: pot.isSpecial ?? 0,
         budgetId: pot.id
       };
       batchOperations.push(db.insert(financeTable).values(ledgerTx));
+    }
+
+    if (accId) {
+      batchOperations.push(
+        db
+          .update(accountsTable)
+          .set({ currentBalance: sql`${accountsTable.currentBalance} - ${parsed.data.amount}` })
+          .where(and(eq(accountsTable.id, accId), eq(accountsTable.userId, userId)))
+      );
     }
 
     await db.batch(batchOperations);
@@ -239,13 +253,15 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
       return jsonError(c, 'Withdrawal amount exceeds available savings pot balance', 'INSUFFICIENT_FUNDS', 400);
     }
 
-    // Atomically decrement pot, insert savings tx, and optionally insert ledger tx
+    // Atomically decrement pot, insert savings tx, and optionally insert ledger tx / credit account
     const txId = `stx_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const today = new Date().toISOString().slice(0, 10);
+    const accId = parsed.data.accountId || null;
     const txRecord = {
       id: txId,
       savingsId: id,
       userId,
+      accountId: accId,
       type: 'withdraw',
       amount: parsed.data.amount,
       description: parsed.data.description || 'Withdrawal from savings',
@@ -268,15 +284,26 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
       ledgerTx = {
         id: ledgerId,
         userId,
+        accountId: accId,
         type: 'income' as const,
         amount: parsed.data.amount,
         category: pot.category || 'Savings',
+        payee: pot.name,
         description: `Savings Withdrawal: ${pot.name}${parsed.data.description ? ` - ${parsed.data.description}` : ''}`,
         date: today,
         isSpecial: pot.isSpecial ?? 0,
         budgetId: pot.id
       };
       batchOperations.push(db.insert(financeTable).values(ledgerTx));
+    }
+
+    if (accId) {
+      batchOperations.push(
+        db
+          .update(accountsTable)
+          .set({ currentBalance: sql`${accountsTable.currentBalance} + ${parsed.data.amount}` })
+          .where(and(eq(accountsTable.id, accId), eq(accountsTable.userId, userId)))
+      );
     }
 
     await db.batch(batchOperations);

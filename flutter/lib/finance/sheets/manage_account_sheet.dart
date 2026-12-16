@@ -1,40 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import 'package:lucide_icons/lucide_icons.dart';
-import '../../_core/theme.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/financial_account.dart';
 import '../providers/finance_providers.dart';
+import '../theme/finance_theme.dart';
+import '../utils/finance_categories.dart';
+import '../widgets/finance_ui_primitives.dart';
 
 class ManageAccountSheet extends ConsumerStatefulWidget {
   final FinancialAccount? accountToEdit;
   final String? initialType;
   final String? initialSubtype;
+  final String initialSection;
+  final VoidCallback? onSuccess;
 
   const ManageAccountSheet({
     super.key,
     this.accountToEdit,
     this.initialType,
     this.initialSubtype,
+    this.initialSection = 'details',
+    this.onSuccess,
   });
 
   static Future<void> show(
     BuildContext context, {
     FinancialAccount? account,
+    FinancialAccount? accountToEdit,
     String? initialType,
     String? initialSubtype,
+    String initialSection = 'details',
+    VoidCallback? onSuccess,
   }) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: CyberNoirTheme.surfaceCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
+    return FinanceModalSheet.show(
+      context,
       builder: (_) => ManageAccountSheet(
-        accountToEdit: account,
+        accountToEdit: accountToEdit ?? account,
         initialType: initialType,
         initialSubtype: initialSubtype,
+        initialSection: initialSection,
+        onSuccess: onSuccess,
       ),
     );
   }
@@ -44,577 +49,829 @@ class ManageAccountSheet extends ConsumerStatefulWidget {
 }
 
 class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
-  final _nameController = TextEditingController();
-  final _balanceController = TextEditingController();
-
-  // Credit Card fields
-  final _creditLimitController = TextEditingController();
-  final _statementBalanceController = TextEditingController();
-  final _minimumDueController = TextEditingController();
-  final _unbilledController = TextEditingController();
-
-  // FDR / DPS fields
-  final _interestRateController = TextEditingController();
-  final _maturityAmountController = TextEditingController();
-  final _monthlyInstallmentController = TextEditingController();
-  final _paidInstallmentsController = TextEditingController();
-  final _totalInstallmentsController = TextEditingController();
-
-  String _type = 'bank';
-  String? _subtype;
-  String _currency = 'BDT';
-  String _colorHex = '#10B981';
-  DateTime? _dueDate;
-  DateTime? _maturityDate;
-
-  static const List<Map<String, dynamic>> _typeOptions = [
-    {'type': 'bank', 'label': 'Bank Account', 'icon': LucideIcons.landmark, 'color': '#1D4ED8', 'curr': 'BDT'},
-    {'type': 'mobile_wallet', 'subtype': 'bkash', 'label': 'bKash Wallet', 'icon': LucideIcons.smartphone, 'color': '#BE123C', 'curr': 'BDT'},
-    {'type': 'mobile_wallet', 'subtype': 'nagad', 'label': 'Nagad Wallet', 'icon': LucideIcons.smartphone, 'color': '#EA580C', 'curr': 'BDT'},
-    {'type': 'cash', 'label': 'Cash', 'icon': LucideIcons.banknote, 'color': '#059669', 'curr': 'BDT'},
-    {'type': 'credit_card', 'label': 'Credit Card', 'icon': LucideIcons.creditCard, 'color': '#1E293B', 'curr': 'BDT'},
-    {'type': 'savings', 'subtype': 'fdr', 'label': 'Fixed Deposit (FDR)', 'icon': LucideIcons.lock, 'color': '#0F766E', 'curr': 'BDT'},
-    {'type': 'savings', 'subtype': 'dps', 'label': 'DPS Savings', 'icon': LucideIcons.piggyBank, 'color': '#7C3AED', 'curr': 'BDT'},
-    {'type': 'online_wallet', 'subtype': 'paypal', 'label': 'PayPal USD', 'icon': LucideIcons.globe, 'color': '#0284C7', 'curr': 'USD'},
-    {'type': 'crypto', 'label': 'Crypto / Web3', 'icon': LucideIcons.coins, 'color': '#F59E0B', 'curr': 'USDT'},
+  static const List<({String name, String hex, String desc})> _applePalette = [
+    (name: 'Emerald', hex: '#10b981', desc: 'Cash / Growth'),
+    (name: 'Violet', hex: '#8b5cf6', desc: 'Primary'),
+    (name: 'Blue', hex: '#0a84ff', desc: 'Checking / PayPal'),
+    (name: 'Rose', hex: '#ec4899', desc: 'bKash / Lifestyle'),
+    (name: 'Amber', hex: '#f97316', desc: 'Nagad / Crypto'),
+    (name: 'Cyan', hex: '#06b6d4', desc: 'Digital'),
+    (name: 'Indigo', hex: '#6366f1', desc: 'Vault'),
+    (name: 'Slate', hex: '#64748b', desc: 'Neutral'),
   ];
 
-  static const List<String> _colors = [
-    '#0F766E',
-    '#10B981',
-    '#1D4ED8',
-    '#7C3AED',
-    '#BE123C',
-    '#1E293B',
-    '#F59E0B',
-    '#06B6D4',
+  static const List<({String code, String symbol, String name})> _currencyOptions = [
+    (code: 'BDT', symbol: '৳', name: 'BDT (৳)'),
+    (code: 'USD', symbol: '\$', name: 'USD (\$)'),
+    (code: 'EUR', symbol: '€', name: 'EUR (€)'),
+    (code: 'GBP', symbol: '£', name: 'GBP (£)'),
+    (code: 'INR', symbol: '₹', name: 'INR (₹)'),
+    (code: 'BTC', symbol: '₿', name: 'BTC (₿)'),
+    (code: 'ETH', symbol: 'Ξ', name: 'ETH (Ξ)'),
   ];
+
+  static const List<({String id, String label})> _accountTypes = [
+    (id: 'bank', label: 'Bank Account'),
+    (id: 'mobile_wallet', label: 'Mobile Wallet (bKash/Nagad)'),
+    (id: 'online_wallet', label: 'Online Wallet (PayPal/Wise)'),
+    (id: 'cash', label: 'Cash'),
+    (id: 'credit_card', label: 'Credit Card'),
+    (id: 'crypto', label: 'Crypto'),
+    (id: 'investment', label: 'Investment'),
+    (id: 'savings', label: 'Savings (FDR/DPS)'),
+    (id: 'custom', label: 'Custom'),
+  ];
+
+  static const List<({String? id, String label, String defaultColor, String defaultIcon})> _subtypeOptions = [
+    (id: null, label: 'None', defaultColor: '#0a84ff', defaultIcon: 'Wallet'),
+    (id: 'bkash', label: 'bKash', defaultColor: '#ec4899', defaultIcon: 'Smartphone'),
+    (id: 'nagad', label: 'Nagad', defaultColor: '#f97316', defaultIcon: 'Smartphone'),
+    (id: 'paypal', label: 'PayPal', defaultColor: '#0a84ff', defaultIcon: 'Globe'),
+    (id: 'wise', label: 'Wise', defaultColor: '#06b6d4', defaultIcon: 'Globe'),
+    (id: 'stripe', label: 'Stripe', defaultColor: '#6366f1', defaultIcon: 'CreditCard'),
+    (id: 'crypto', label: 'Crypto', defaultColor: '#f97316', defaultIcon: 'Coins'),
+    (id: 'revolut', label: 'Revolut', defaultColor: '#8b5cf6', defaultIcon: 'CreditCard'),
+  ];
+
+  static const List<String> _availableIcons = [
+    'Wallet',
+    'Building2',
+    'Smartphone',
+    'Globe',
+    'Landmark',
+    'Coins',
+    'CreditCard',
+    'Banknote',
+    'ShieldCheck',
+  ];
+
+  final _nameCtrl = TextEditingController();
+  final _balanceCtrl = TextEditingController(text: '0');
+  final _creditLimitCtrl = TextEditingController();
+  final _customCurrencyCtrl = TextEditingController(text: 'XYZ');
+
+  late String _activeSection;
+  String _type = 'mobile_wallet';
+  String? _subtype = 'bkash';
+  String _currencyMode = 'BDT';
+  String _colorHex = '#ec4899';
+  String _iconKey = 'Smartphone';
+  bool _excludeFromNetWorth = false;
+  bool _confirmDelete = false;
+  bool _isSaving = false;
+  bool _isDeleting = false;
+  String? _formError;
+
+  bool get _isEditing => widget.accountToEdit != null;
+
+  String get _effectiveCurrency {
+    if (_currencyMode == 'CUSTOM') {
+      final code = _customCurrencyCtrl.text.trim().toUpperCase();
+      return code.isEmpty ? 'XYZ' : code;
+    }
+    return _currencyMode;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.accountToEdit != null) {
-      final a = widget.accountToEdit!;
-      _nameController.text = a.name;
-      _balanceController.text = a.currentBalance.toStringAsFixed(0);
-      _type = a.type;
-      _subtype = a.subtype;
-      _currency = a.currency;
-      _colorHex = a.colorHex;
-      _dueDate = a.dueDate;
-      _maturityDate = a.maturityDate;
-      if (a.creditLimit != null) _creditLimitController.text = a.creditLimit!.toStringAsFixed(0);
-      if (a.statementBalance != null) _statementBalanceController.text = a.statementBalance!.toStringAsFixed(0);
-      if (a.minimumDue != null) _minimumDueController.text = a.minimumDue!.toStringAsFixed(0);
-      if (a.unbilledAmount != null) _unbilledController.text = a.unbilledAmount!.toStringAsFixed(0);
-      if (a.interestRate != null) _interestRateController.text = a.interestRate!.toStringAsFixed(1);
-      if (a.maturityAmount != null) _maturityAmountController.text = a.maturityAmount!.toStringAsFixed(0);
-      if (a.monthlyInstallment != null) _monthlyInstallmentController.text = a.monthlyInstallment!.toStringAsFixed(0);
-      if (a.paidInstallments != null) _paidInstallmentsController.text = a.paidInstallments.toString();
-      if (a.totalInstallments != null) _totalInstallmentsController.text = a.totalInstallments.toString();
+    _activeSection = widget.initialSection == 'style' ? 'style' : 'details';
+    final acc = widget.accountToEdit;
+    if (acc != null) {
+      _nameCtrl.text = acc.name;
+      _type = acc.type;
+      _subtype = acc.subtype;
+      final known = _currencyOptions.any((c) => c.code == acc.currency.toUpperCase());
+      if (known) {
+        _currencyMode = acc.currency.toUpperCase();
+      } else {
+        _currencyMode = 'CUSTOM';
+        _customCurrencyCtrl.text = acc.currency.toUpperCase();
+      }
+      _balanceCtrl.text = _formatInputNum(acc.currentBalance);
+      if (acc.creditLimit != null && acc.creditLimit! > 0) {
+        _creditLimitCtrl.text = _formatInputNum(acc.creditLimit!);
+      }
+      _colorHex = acc.colorHex;
+      _iconKey = acc.iconKey;
+      _excludeFromNetWorth = acc.excludeFromNetWorth;
     } else if (widget.initialType != null) {
       _type = widget.initialType!;
       _subtype = widget.initialSubtype;
-      final match = _typeOptions.where((o) => o['type'] == _type && o['subtype'] == _subtype).firstOrNull;
-      if (match != null) {
-        _colorHex = match['color'] as String;
-        if (match['curr'] != null) _currency = match['curr'] as String;
+      if (_subtype == 'bkash') {
+        _colorHex = '#ec4899';
+        _iconKey = 'Smartphone';
+        _currencyMode = 'BDT';
+      } else if (_subtype == 'nagad') {
+        _colorHex = '#f97316';
+        _iconKey = 'Smartphone';
+        _currencyMode = 'BDT';
+      } else if (_subtype == 'fdr') {
+        _colorHex = '#0f766e';
+        _iconKey = 'ShieldCheck';
+        _currencyMode = 'BDT';
+      } else if (_subtype == 'dps') {
+        _colorHex = '#7c3aed';
+        _iconKey = 'Coins';
+        _currencyMode = 'BDT';
       }
     }
   }
 
+  String _formatInputNum(double v) {
+    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+    return v.toStringAsFixed(2);
+  }
+
   @override
   void dispose() {
-    _nameController.dispose();
-    _balanceController.dispose();
-    _creditLimitController.dispose();
-    _statementBalanceController.dispose();
-    _minimumDueController.dispose();
-    _unbilledController.dispose();
-    _interestRateController.dispose();
-    _maturityAmountController.dispose();
-    _monthlyInstallmentController.dispose();
-    _paidInstallmentsController.dispose();
-    _totalInstallmentsController.dispose();
+    _nameCtrl.dispose();
+    _balanceCtrl.dispose();
+    _creditLimitCtrl.dispose();
+    _customCurrencyCtrl.dispose();
     super.dispose();
   }
 
-  bool get _isCard => _type == 'credit_card';
-  bool get _isFdr => (_subtype ?? '').toLowerCase() == 'fdr';
-  bool get _isDps => (_subtype ?? '').toLowerCase() == 'dps';
+  void _selectSubtype(String? sub) {
+    final preset = _subtypeOptions.firstWhere((s) => s.id == sub);
+    setState(() {
+      _subtype = sub;
+      _colorHex = preset.defaultColor;
+      _iconKey = preset.defaultIcon;
+      if (sub == 'bkash' || sub == 'nagad') {
+        _type = 'mobile_wallet';
+        _currencyMode = 'BDT';
+      } else if (sub == 'paypal' || sub == 'wise' || sub == 'stripe') {
+        _type = 'online_wallet';
+      } else if (sub == 'crypto') {
+        _type = 'crypto';
+      }
+    });
+  }
+
+  Future<void> _handleSubmit() async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() {
+        _formError = 'Please enter an account name.';
+        _activeSection = 'details';
+      });
+      return;
+    }
+
+    final numBalance = double.tryParse(_balanceCtrl.text.trim());
+    if (numBalance == null) {
+      setState(() {
+        _formError = 'Please enter a valid balance.';
+        _activeSection = 'details';
+      });
+      return;
+    }
+
+    final creditText = _creditLimitCtrl.text.trim();
+    final numCreditLimit = creditText.isEmpty ? null : double.tryParse(creditText);
+
+    setState(() {
+      _formError = null;
+      _isSaving = true;
+    });
+
+    try {
+      final notifier = ref.read(accountsProvider.notifier);
+      if (_isEditing && widget.accountToEdit != null) {
+        final existing = widget.accountToEdit!;
+        await notifier.updateAccountData(existing.id, {
+          'name': name,
+          'type': _type,
+          'subtype': _subtype,
+          'currency': _effectiveCurrency,
+          if (numCreditLimit != null) 'creditLimit': numCreditLimit,
+          'color': _colorHex,
+          'icon': _iconKey,
+          'excludeFromNetWorth': _excludeFromNetWorth ? 1 : 0,
+        });
+        if ((numBalance - existing.currentBalance).abs() > 0.0001) {
+          await notifier.adjustBalance(
+            existing.id,
+            numBalance,
+            reason: 'Account balance updated',
+            logTransaction: false,
+          );
+        }
+      } else {
+        await notifier.addAccount({
+          'name': name,
+          'type': _type,
+          'subtype': _subtype,
+          'currency': _effectiveCurrency,
+          'initialBalance': numBalance,
+          if (numCreditLimit != null) 'creditLimit': numCreditLimit,
+          'color': _colorHex,
+          'icon': _iconKey,
+          'excludeFromNetWorth': _excludeFromNetWorth ? 1 : 0,
+        });
+      }
+
+      if (!mounted) return;
+      widget.onSuccess?.call();
+      Navigator.of(context).pop();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(_isEditing ? 'Account updated: $name' : 'Account created: $name'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _formError = e.toString().replaceFirst('Exception: ', '');
+        _isSaving = false;
+      });
+    }
+  }
+
+  Future<void> _handleDelete() async {
+    final acc = widget.accountToEdit;
+    if (acc == null) return;
+    setState(() => _isDeleting = true);
+    try {
+      await ref.read(accountsProvider.notifier).deleteAccount(acc.id);
+      if (!mounted) return;
+      widget.onSuccess?.call();
+      Navigator.of(context).pop();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Account deleted'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _formError = e.toString().replaceFirst('Exception: ', '');
+        _isDeleting = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.accountToEdit != null;
+    final c = FinanceColors.of(context);
+    final cardColor = FinanceCategoryUtils.parseColor(_colorHex, c.accent);
+    final parsedBalance = double.tryParse(_balanceCtrl.text.trim()) ?? 0.0;
+    final busy = _isSaving || _isDeleting;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+    return FinanceModalSheet(
+      title: _isEditing ? 'Edit Wallet / Card' : 'Create Wallet / Card',
+      footer: Row(
+        children: [
+          if (_isEditing && !_confirmDelete)
+            BoardButton(
+              label: 'Delete',
+              leadingIcon: LucideIcons.trash2,
+              variant: 'ghost',
+              onPressed: busy ? null : () => setState(() => _confirmDelete = true),
+            ),
+          const Spacer(),
+          BoardButton(
+            label: 'Cancel',
+            variant: 'secondary',
+            onPressed: busy ? null : () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 8),
+          BoardButton(
+            label: _isSaving
+                ? 'Saving...'
+                : _isEditing
+                    ? 'Update Account'
+                    : 'Create Account',
+            variant: 'primary',
+            loading: _isSaving,
+            onPressed: busy ? null : _handleSubmit,
+          ),
+        ],
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(2),
-                ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_formError != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: c.roseSoft,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.rose.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(LucideIcons.triangleAlert, size: 15, color: c.rose),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _formError!,
+                      style: TextStyle(fontSize: 12, color: c.rose, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+          ],
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  isEditing ? 'Edit Account' : 'Add Financial Account',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(LucideIcons.x, size: 20, color: CyberNoirTheme.textSecondary),
+          // Compact Live Card Preview
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [cardColor, const Color(0xFF111827)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+              boxShadow: [
+                BoxShadow(
+                  color: cardColor.withValues(alpha: 0.22),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-
-            const Text(
-              'CHOOSE ACCOUNT TYPE',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: CyberNoirTheme.textSecondary),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 40,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _typeOptions.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, idx) {
-                  final opt = _typeOptions[idx];
-                  final isSel = _type == opt['type'] && _subtype == opt['subtype'];
-                  return InkWell(
-                    onTap: () {
-                      setState(() {
-                        _type = opt['type'] as String;
-                        _subtype = opt['subtype'] as String?;
-                        _colorHex = opt['color'] as String;
-                        if (opt['curr'] != null) {
-                          _currency = opt['curr'] as String;
-                        }
-                        if (!isEditing && _nameController.text.isEmpty) {
-                          _nameController.text = opt['label'] as String;
-                        }
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
                       decoration: BoxDecoration(
-                        color: isSel ? CyberNoirTheme.emeraldGreen : CyberNoirTheme.surfaceCardElevated,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSel ? CyberNoirTheme.emeraldGreen : Colors.white.withValues(alpha: 0.08),
-                        ),
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
                       ),
-                      child: Row(
+                      child: Icon(
+                        FinancialAccount.iconFromKey(_iconKey, type: _type, subtype: _subtype),
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            opt['icon'] as IconData,
-                            size: 14,
-                            color: isSel ? Colors.black : CyberNoirTheme.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
                           Text(
-                            opt['label'] as String,
+                            _nameCtrl.text.trim().isEmpty ? 'Account Name' : _nameCtrl.text.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            (_subtype ?? _type.replaceAll('_', ' ')).toUpperCase(),
                             style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                              color: isSel ? Colors.black : CyberNoirTheme.textPrimary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.4,
+                              color: Colors.white.withValues(alpha: 0.78),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            TextField(
-              controller: _nameController,
-              style: const TextStyle(fontSize: 14, color: CyberNoirTheme.textPrimary),
-              decoration: _fieldDecoration(
-                label: 'Account Name',
-                hint: 'e.g. bKash, CityBank Visa, DBBL FDR',
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _balanceController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
-                    decoration: _fieldDecoration(
-                      label: _isCard
-                          ? 'Outstanding Due'
-                          : (_isFdr ? 'Principal Amount' : (isEditing ? 'Current Balance' : 'Starting Balance')),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        _effectiveCurrency,
+                        style: FinanceTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FlipCounter(
+                  value: formatFinanceCurrency(parsedBalance, _effectiveCurrency),
+                  style: FinanceTypography.mono(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          BoardSegmentedControl<String>(
+            value: _activeSection,
+            items: const [
+              (value: 'details', label: 'Details & Balance', icon: null, activeColor: null),
+              (value: 'style', label: 'Icon & Card Design', icon: null, activeColor: null),
+            ],
+            onChanged: (v) => setState(() => _activeSection = v),
+          ),
+
+          const SizedBox(height: 14),
+
+          if (_activeSection == 'details')
+            _buildDetailsSection(c)
+          else
+            _buildStyleSection(c),
+
+          if (_isEditing && _confirmDelete) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: c.roseSoft,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: c.rose.withValues(alpha: 0.28)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Delete ${widget.accountToEdit?.name ?? 'Account'}?',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.rose),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Transactions stay intact, but this account card will be removed.',
+                    style: TextStyle(fontSize: 11, color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      BoardButton(
+                        label: 'Keep',
+                        variant: 'secondary',
+                        height: 34,
+                        onPressed: busy ? null : () => setState(() => _confirmDelete = false),
+                      ),
+                      const SizedBox(width: 8),
+                      BoardButton(
+                        label: _isDeleting ? 'Deleting...' : 'Confirm Delete',
+                        variant: 'danger',
+                        height: 34,
+                        loading: _isDeleting,
+                        onPressed: busy ? null : _handleDelete,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsSection(FinanceColors c) {
+    final safeType = _accountTypes.any((t) => t.id == _type) ? _type : 'custom';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const FieldLabel('Account name'),
+        TextField(
+          controller: _nameCtrl,
+          onChanged: (_) => setState(() {}),
+          style: TextStyle(fontSize: 14, color: c.textPrimary),
+          decoration: const InputDecoration(
+            hintText: 'e.g. bKash Personal, Chase, PayPal',
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        const FieldLabel('Quick service preset'),
+        SizedBox(
+          height: 34,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _subtypeOptions.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 6),
+            itemBuilder: (context, idx) {
+              final sub = _subtypeOptions[idx];
+              final active = _subtype == sub.id;
+              final dotColor = FinanceCategoryUtils.parseColor(sub.defaultColor);
+              return TdPressable(
+                onTap: () => _selectSubtype(sub.id),
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: active ? c.accent : c.bgSecondary,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: active ? Colors.transparent : c.separator),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: active ? Colors.white : dotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        sub.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: active ? Colors.white : c.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Account type'),
+                  _buildDropdown<String>(
+                    c: c,
+                    value: safeType,
+                    items: _accountTypes
+                        .map((t) => DropdownMenuItem(
+                              value: t.id,
+                              child: Text(t.label, overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _type = v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Currency'),
+                  _buildDropdown<String>(
+                    c: c,
+                    value: _currencyMode,
+                    items: [
+                      ..._currencyOptions.map((opt) => DropdownMenuItem(
+                            value: opt.code,
+                            child: Text(opt.name, overflow: TextOverflow.ellipsis),
+                          )),
+                      const DropdownMenuItem(
+                        value: 'CUSTOM',
+                        child: Text('Custom (XYZ)'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _currencyMode = v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        if (_currencyMode == 'CUSTOM') ...[
+          const SizedBox(height: 12),
+          const FieldLabel('Custom currency code'),
+          TextField(
+            controller: _customCurrencyCtrl,
+            maxLength: 6,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() {}),
+            style: FinanceTypography.mono(fontSize: 14, color: c.textPrimary),
+            decoration: const InputDecoration(
+              counterText: '',
+              hintText: 'e.g. XYZ, AED, SAR, CAD',
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 12),
+
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FieldLabel(_isEditing ? 'Current balance' : 'Initial balance'),
+                  TextField(
+                    controller: _balanceCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                    onChanged: (_) => setState(() {}),
+                    style: FinanceTypography.mono(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary),
+                    decoration: const InputDecoration(hintText: '0.00'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Credit limit (optional)'),
+                  TextField(
+                    controller: _creditLimitCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: FinanceTypography.mono(fontSize: 14, color: c.textPrimary),
+                    decoration: const InputDecoration(hintText: '5000'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        InkWell(
+          onTap: () => setState(() => _excludeFromNetWorth = !_excludeFromNetWorth),
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: c.bgSecondary,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.separator),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: Checkbox(
+                    value: _excludeFromNetWorth,
+                    activeColor: c.accent,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                    onChanged: (v) => setState(() => _excludeFromNetWorth = v ?? false),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  flex: 2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: CyberNoirTheme.surfaceCardElevated,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _currency,
-                        isExpanded: true,
-                        dropdownColor: CyberNoirTheme.surfaceCardElevated,
-                        items: ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'USDT'].map((c) {
-                          return DropdownMenuItem<String>(
-                            value: c,
-                            child: Text(c, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _currency = val);
-                        },
-                      ),
-                    ),
+                  child: Text(
+                    'Exclude from Net Worth total',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: c.textPrimary),
                   ),
                 ),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
 
-            // Conditional Metadata Fields (Transitions.dev smooth size transition)
-            AnimatedSize(
-              duration: const Duration(milliseconds: 220),
-              curve: const Cubic(0.16, 1, 0.3, 1),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_isCard) ...[
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _creditLimitController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Credit Limit'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _statementBalanceController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Statement Balance'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _minimumDueController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Minimum Due'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _unbilledController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Unbilled Amount'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    _buildDateTile(
-                      label: 'Payment Due Date',
-                      date: _dueDate,
-                      onPick: (picked) => setState(() => _dueDate = picked),
-                    ),
-                  ],
-                  if (_isFdr) ...[
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _interestRateController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Interest Rate (%)'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _maturityAmountController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Maturity Amount'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    _buildDateTile(
-                      label: 'Maturity Date',
-                      date: _maturityDate,
-                      onPick: (picked) => setState(() => _maturityDate = picked),
-                    ),
-                  ],
-                  if (_isDps) ...[
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _monthlyInstallmentController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Monthly Installment'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _maturityAmountController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _fieldDecoration(label: 'Projected Maturity'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _paidInstallmentsController,
-                            keyboardType: TextInputType.number,
-                            decoration: _fieldDecoration(label: 'Paid Count'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _totalInstallmentsController,
-                            keyboardType: TextInputType.number,
-                            decoration: _fieldDecoration(label: 'Total Installments'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    _buildDateTile(
-                      label: 'Next Installment Date',
-                      date: _dueDate,
-                      onPick: (picked) => setState(() => _dueDate = picked),
-                    ),
-                  ],
-                ],
+  Widget _buildStyleSection(FinanceColors c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const FieldLabel('Personal Icon'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _availableIcons.map((key) {
+            final active = _iconKey == key;
+            return TdPressable(
+              onTap: () => setState(() => _iconKey = key),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: active ? c.accent : c.bgSecondary,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: active ? Colors.transparent : c.separator),
+                ),
+                child: Icon(
+                  FinancialAccount.iconFromKey(key),
+                  size: 18,
+                  color: active ? Colors.white : c.textSecondary,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
 
-            const Text(
-              'ACCOUNT COLOR THEME',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: CyberNoirTheme.textSecondary),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: _colors.map((hex) {
-                final isSelected = _colorHex.toUpperCase() == hex.toUpperCase();
-                final c = Color(int.parse('FF${hex.replaceAll('#', '')}', radix: 16));
-                return InkWell(
-                  onTap: () => setState(() => _colorHex = hex),
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isSelected ? Colors.white : Colors.transparent,
-                        width: 2.5,
+        const FieldLabel('Card Color Tone'),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: _applePalette.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 2.35,
+          ),
+          itemBuilder: (context, idx) {
+            final pal = _applePalette[idx];
+            final selected = _colorHex.toLowerCase() == pal.hex.toLowerCase();
+            final swatchColor = FinanceCategoryUtils.parseColor(pal.hex);
+            return TdPressable(
+              onTap: () => setState(() => _colorHex = pal.hex),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: selected ? c.bgPrimary : c.bgSecondary,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selected ? c.accent : c.separator,
+                    width: selected ? 1.5 : 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(color: swatchColor, shape: BoxShape.circle),
+                      child: selected
+                          ? const Icon(LucideIcons.check, size: 10, color: Colors.white)
+                          : null,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        pal.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: selected ? c.textPrimary : c.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 24),
-
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                onPressed: _handleSubmit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: CyberNoirTheme.emeraldGreen,
-                  foregroundColor: Colors.black,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                child: Text(
-                  isEditing ? 'Save Changes' : 'Create Account',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ],
                 ),
               ),
-            ),
-          ],
+            );
+          },
         ),
-      ),
+      ],
     );
   }
 
-  InputDecoration _fieldDecoration({required String label, String? hint}) {
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      labelStyle: const TextStyle(color: CyberNoirTheme.textSecondary, fontSize: 13),
-      filled: true,
-      fillColor: CyberNoirTheme.surfaceCardElevated,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-    );
-  }
-
-  Widget _buildDateTile({
-    required String label,
-    required DateTime? date,
-    required ValueChanged<DateTime> onPick,
+  Widget _buildDropdown<T>({
+    required FinanceColors c,
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> onChanged,
   }) {
-    final text = date != null ? DateFormat('dd MMM yyyy').format(date) : 'Select date';
-    return InkWell(
-      onTap: () async {
-        final now = DateTime.now();
-        final picked = await showDatePicker(
-          context: context,
-          initialDate: date ?? now,
-          firstDate: DateTime(now.year - 2),
-          lastDate: DateTime(now.year + 15),
-        );
-        if (picked != null) onPick(picked);
-      },
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: CyberNoirTheme.surfaceCardElevated,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 13, color: CyberNoirTheme.textSecondary)),
-            Row(
-              children: [
-                Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: CyberNoirTheme.textPrimary)),
-                const SizedBox(width: 8),
-                const Icon(LucideIcons.calendar, size: 15, color: CyberNoirTheme.emeraldGreen),
-              ],
-            ),
-          ],
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: c.bgTertiary,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.borderButton),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isExpanded: true,
+          dropdownColor: c.bgPrimary,
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: c.textPrimary),
+          icon: Icon(LucideIcons.chevronDown, size: 15, color: c.textSecondary),
+          items: items,
+          onChanged: onChanged,
         ),
       ),
     );
-  }
-
-  void _handleSubmit() {
-    final name = _nameController.text.trim();
-    final balance = double.tryParse(_balanceController.text.trim()) ?? 0.0;
-    if (name.isEmpty) return;
-
-    final creditLimit = double.tryParse(_creditLimitController.text.trim());
-    final statementBalance = double.tryParse(_statementBalanceController.text.trim());
-    final minimumDue = double.tryParse(_minimumDueController.text.trim());
-    final unbilledAmount = double.tryParse(_unbilledController.text.trim());
-    final interestRate = double.tryParse(_interestRateController.text.trim());
-    final maturityAmount = double.tryParse(_maturityAmountController.text.trim());
-    final monthlyInstallment = double.tryParse(_monthlyInstallmentController.text.trim());
-    final paidInstallments = int.tryParse(_paidInstallmentsController.text.trim());
-    final totalInstallments = int.tryParse(_totalInstallmentsController.text.trim());
-
-    if (widget.accountToEdit != null) {
-      final updated = widget.accountToEdit!.copyWith(
-        name: name,
-        type: _type,
-        subtype: _subtype,
-        currency: _currency,
-        currentBalance: balance,
-        creditLimit: creditLimit,
-        statementBalance: statementBalance,
-        minimumDue: minimumDue,
-        unbilledAmount: unbilledAmount,
-        dueDate: _dueDate,
-        interestRate: interestRate,
-        maturityAmount: maturityAmount,
-        maturityDate: _maturityDate,
-        monthlyInstallment: monthlyInstallment,
-        paidInstallments: paidInstallments,
-        totalInstallments: totalInstallments,
-        colorHex: _colorHex,
-      );
-      ref.read(accountsProvider.notifier).updateAccount(updated);
-    } else {
-      ref.read(accountsProvider.notifier).addAccount({
-        'id': 'acc_${DateTime.now().millisecondsSinceEpoch}',
-        'name': name,
-        'type': _type,
-        'subtype': _subtype,
-        'currency': _currency,
-        'currentBalance': balance,
-        'initialBalance': balance,
-        if (creditLimit != null) 'creditLimit': creditLimit,
-        if (statementBalance != null) 'statementBalance': statementBalance,
-        if (minimumDue != null) 'minimumDue': minimumDue,
-        if (unbilledAmount != null) 'unbilledAmount': unbilledAmount,
-        if (_dueDate != null) 'dueDate': _dueDate!.toIso8601String(),
-        if (interestRate != null) 'interestRate': interestRate,
-        if (maturityAmount != null) 'maturityAmount': maturityAmount,
-        if (_maturityDate != null) 'maturityDate': _maturityDate!.toIso8601String(),
-        if (monthlyInstallment != null) 'monthlyInstallment': monthlyInstallment,
-        if (paidInstallments != null) 'paidInstallments': paidInstallments,
-        if (totalInstallments != null) 'totalInstallments': totalInstallments,
-        'color': _colorHex,
-        'icon': 'Wallet',
-      });
-    }
-
-    Navigator.pop(context);
   }
 }

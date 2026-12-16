@@ -16,6 +16,12 @@ const createBudgetSchema = z.object({
   targetAmount: z.number().positive('Target budget must be greater than zero'),
   category: z.string().trim().min(1, 'Category is required'),
   period: z.enum(['weekly', 'monthly', 'yearly']).default('monthly'),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  durationDays: z.number().int().min(1).max(3650).optional().default(30),
+  warningThreshold: z.number().int().min(1).max(100).optional().default(80),
+  rollover: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(0),
+  notes: z.string().trim().optional().nullable(),
   isSpecial: z.number().int().min(0).max(1).default(0)
 });
 
@@ -24,7 +30,6 @@ const updateBudgetSchema = createBudgetSchema.partial();
 export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: string) {
   const currentMonthPrefix = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
 
-  // Fetch budgets and aggregated current-month expenses in 2 parallel queries (eliminates N+1)
   const [budgets, expenseGroups] = await Promise.all([
     db
       .select()
@@ -49,17 +54,21 @@ export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: str
 
   const enhancedBudgets = budgets.map((b) => {
     let actualSpent = 0;
+    const targetCat = (b.category || '').trim().toLowerCase();
     for (const row of expenseGroups) {
-      if (row.budgetId === b.id || row.category === b.category) {
+      const rowCat = (row.category || '').trim().toLowerCase();
+      if (row.budgetId === b.id || (targetCat && rowCat === targetCat)) {
         actualSpent += Number(row.total || 0);
       }
     }
 
+    const threshold = b.warningThreshold ?? 80;
     const percent = b.targetAmount > 0 ? Math.min(Math.round((actualSpent / b.targetAmount) * 100), 999) : 0;
-    const status = percent >= 100 ? 'exceeded' : percent >= 80 ? 'warning' : 'on-track';
+    const status = percent >= 100 ? 'exceeded' : percent >= threshold ? 'warning' : 'on-track';
 
     return {
       ...b,
+      rollover: Boolean(b.rollover),
       currentAmount: actualSpent,
       percentSpent: percent,
       status,
@@ -106,6 +115,10 @@ budgetsRoute.post('/budgets', async (c) => {
 
     const db = getDb(c.env);
     const id = `bdg_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const startDate = parsed.data.startDate || new Date().toISOString().slice(0, 10);
+    const rolloverInt = typeof parsed.data.rollover === 'boolean'
+      ? (parsed.data.rollover ? 1 : 0)
+      : parsed.data.rollover;
 
     const newBudget = {
       id,
@@ -116,14 +129,19 @@ budgetsRoute.post('/budgets', async (c) => {
       currentAmount: 0,
       category: parsed.data.category,
       period: parsed.data.period,
+      durationDays: parsed.data.durationDays,
+      warningThreshold: parsed.data.warningThreshold,
+      rollover: rolloverInt,
+      notes: parsed.data.notes || null,
       isSpecial: parsed.data.isSpecial,
-      startDate: new Date().toISOString().slice(0, 10),
-      deadlineDate: null
+      startDate,
+      endDate: parsed.data.endDate || null,
+      deadlineDate: parsed.data.endDate || null
     };
 
     await db.insert(budgetsTable).values(newBudget);
 
-    return jsonOk(c, { budget: newBudget, message: 'Budget created successfully' }, 201);
+    return jsonOk(c, { budget: { ...newBudget, rollover: Boolean(rolloverInt) }, message: 'Budget created successfully' }, 201);
   } catch (error: any) {
     console.error('Create budget error:', error);
     return jsonError(c, error?.message || 'Failed to create budget', 'BUDGET_ERROR', 500);
@@ -157,9 +175,24 @@ budgetsRoute.put('/budgets/:id', async (c) => {
     if (parsed.data.targetAmount !== undefined) updates.targetAmount = parsed.data.targetAmount;
     if (parsed.data.category) updates.category = parsed.data.category;
     if (parsed.data.period) updates.period = parsed.data.period;
+    if (parsed.data.startDate !== undefined) updates.startDate = parsed.data.startDate;
+    if (parsed.data.endDate !== undefined) {
+      updates.endDate = parsed.data.endDate;
+      updates.deadlineDate = parsed.data.endDate;
+    }
+    if (parsed.data.durationDays !== undefined) updates.durationDays = parsed.data.durationDays;
+    if (parsed.data.warningThreshold !== undefined) updates.warningThreshold = parsed.data.warningThreshold;
+    if (parsed.data.rollover !== undefined) {
+      updates.rollover = typeof parsed.data.rollover === 'boolean'
+        ? (parsed.data.rollover ? 1 : 0)
+        : parsed.data.rollover;
+    }
+    if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
     if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
 
-    await db.update(budgetsTable).set(updates).where(eq(budgetsTable.id, id));
+    if (Object.keys(updates).length > 0) {
+      await db.update(budgetsTable).set(updates).where(eq(budgetsTable.id, id));
+    }
 
     const updated = await db
       .select()
@@ -167,7 +200,10 @@ budgetsRoute.put('/budgets/:id', async (c) => {
       .where(eq(budgetsTable.id, id))
       .get();
 
-    return jsonOk(c, { budget: updated, message: 'Budget updated successfully' });
+    return jsonOk(c, {
+      budget: updated ? { ...updated, rollover: Boolean(updated.rollover) } : null,
+      message: 'Budget updated successfully'
+    });
   } catch (error: any) {
     console.error('Update budget error:', error);
     return jsonError(c, error?.message || 'Failed to update budget', 'BUDGET_ERROR', 500);

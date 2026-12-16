@@ -1,0 +1,390 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:lifesolver/finance/models/bill.dart';
+import 'package:lifesolver/finance/models/budget.dart';
+import 'package:lifesolver/finance/models/finance_analytics.dart';
+import 'package:lifesolver/finance/models/financial_account.dart';
+import 'package:lifesolver/finance/models/loan.dart';
+import 'package:lifesolver/finance/models/savings_pot.dart';
+import 'package:lifesolver/finance/models/transaction.dart';
+import 'package:lifesolver/finance/providers/finance_providers.dart';
+import 'package:lifesolver/finance/screens/finance_analytics_tab.dart';
+import 'package:lifesolver/finance/screens/finance_bills_tab.dart';
+import 'package:lifesolver/finance/screens/finance_budgets_tab.dart';
+import 'package:lifesolver/finance/screens/finance_categories_tab.dart';
+import 'package:lifesolver/finance/screens/finance_ledger_tab.dart';
+import 'package:lifesolver/finance/screens/finance_loans_tab.dart';
+import 'package:lifesolver/finance/screens/finance_overview_tab.dart';
+import 'package:lifesolver/finance/screens/finance_savings_tab.dart';
+import 'package:lifesolver/finance/screens/finance_wallets_tab.dart';
+import 'package:lifesolver/finance/services/finance_api_service.dart';
+import 'package:lifesolver/finance/sheets/add_transaction_sheet.dart';
+import 'package:lifesolver/finance/sheets/bill_sheet.dart';
+import 'package:lifesolver/finance/sheets/budget_sheet.dart';
+import 'package:lifesolver/finance/sheets/loan_sheet.dart';
+import 'package:lifesolver/finance/sheets/manage_account_sheet.dart';
+import 'package:lifesolver/finance/sheets/repayment_sheet.dart';
+import 'package:lifesolver/finance/sheets/savings_action_sheet.dart';
+import 'package:lifesolver/finance/sheets/savings_pot_sheet.dart';
+import 'package:lifesolver/finance/sheets/transfer_funds_sheet.dart';
+import 'package:lifesolver/finance/theme/finance_theme.dart';
+import 'package:lifesolver/finance/utils/finance_categories.dart';
+import 'package:lifesolver/home/finance_shell_screen.dart';
+
+class _TestAccountsNotifier extends AccountsNotifier {
+  final List<FinancialAccount> _seed;
+  _TestAccountsNotifier(this._seed);
+
+  @override
+  Future<List<FinancialAccount>> build() async => _seed;
+}
+
+class _TestLedgerNotifier extends LedgerNotifier {
+  final LedgerResponse _seed;
+  _TestLedgerNotifier(this._seed);
+
+  @override
+  Future<LedgerResponse> build() async => _seed;
+}
+
+class _TestBudgetsNotifier extends BudgetsNotifier {
+  final BudgetsResponse _seed;
+  _TestBudgetsNotifier(this._seed);
+
+  @override
+  Future<BudgetsResponse> build() async => _seed;
+}
+
+class _TestSavingsNotifier extends SavingsNotifier {
+  final SavingsResponse _seed;
+  _TestSavingsNotifier(this._seed);
+
+  @override
+  Future<SavingsResponse> build() async => _seed;
+}
+
+class _TestBillsNotifier extends BillsNotifier {
+  final BillsResponse _seed;
+  _TestBillsNotifier(this._seed);
+
+  @override
+  Future<BillsResponse> build() async => _seed;
+}
+
+class _TestLoansNotifier extends LoansNotifier {
+  final LoansResponse _seed;
+  _TestLoansNotifier(this._seed);
+
+  @override
+  Future<LoansResponse> build() async => _seed;
+}
+
+void main() {
+  final seedAccounts = FinanceApiService.defaultSeedAccounts;
+  final seedTransactions = [
+    const TransactionItem(
+      id: 'tx_1',
+      type: 'income',
+      amount: 5000,
+      category: 'Salary / Wages',
+      payee: 'Acme Corp',
+      date: '2026-12-16',
+      accountId: 'acc_chase',
+      accountName: 'CityBank Checking',
+    ),
+    const TransactionItem(
+      id: 'tx_2',
+      type: 'expense',
+      amount: 450,
+      category: 'Food & Dining',
+      payee: 'Coffee & Lunch',
+      description: 'Team lunch',
+      date: '2026-12-16',
+      accountId: 'acc_bkash',
+      accountName: 'bKash Personal',
+      isSpecial: 1,
+    ),
+  ];
+  final seedLedger = LedgerResponse(
+    transactions: seedTransactions,
+    summary: const LedgerSummary(
+      totalBalance: 83630,
+      monthlyIncome: 5000,
+      monthlyExpense: 450,
+      netSavingsRate: 91,
+    ),
+  );
+  const seedBudgets = BudgetsResponse(
+    budgets: [
+      BudgetModel(
+        id: 'b_1',
+        name: 'Dining Out',
+        targetAmount: 3000,
+        currentAmount: 450,
+        period: 'monthly',
+        category: 'Food & Dining',
+        percentSpent: 15,
+        status: 'on-track',
+        remaining: 2550,
+      ),
+    ],
+    overview: BudgetsOverview(
+      totalTarget: 3000,
+      totalSpent: 450,
+      totalRemaining: 2550,
+      overallPercent: 15,
+    ),
+  );
+  const seedSavings = SavingsResponse(
+    savings: [
+      SavingsPot(
+        id: 'pot_1',
+        name: 'Emergency Runway',
+        targetAmount: 100000,
+        currentAmount: 25000,
+        category: 'Emergency Fund',
+        progressPercentage: 25,
+        remainingTarget: 75000,
+      ),
+    ],
+    summary: SavingsSummary(
+      totalSaved: 25000,
+      totalTarget: 100000,
+      totalRemaining: 75000,
+      overallProgress: 25,
+      activePotsCount: 1,
+    ),
+  );
+  const seedBills = BillsResponse(
+    bills: [
+      BillModel(
+        id: 'bill_1',
+        name: 'Fiber Internet',
+        amount: 1200,
+        category: 'Utilities & Bills',
+        recurrencePeriod: 'monthly',
+        dueDate: '2026-12-20',
+        autoPay: 1,
+        status: 'unpaid',
+        daysRemaining: 4,
+      ),
+    ],
+    summary: BillsSummary(
+      totalBills: 1,
+      totalAmount: 1200,
+      paidAmount: 0,
+      unpaidAmount: 1200,
+      overdueCount: 0,
+    ),
+  );
+  const seedLoans = LoansResponse(
+    loans: [
+      LoanModel(
+        id: 'loan_1',
+        type: 'given',
+        personName: 'David Miller',
+        principalAmount: 5000,
+        paidAmount: 1000,
+        remainingAmount: 4000,
+        progressPercent: 20,
+      ),
+    ],
+    summary: LoansSummary(
+      totalReceivable: 4000,
+      totalPayable: 0,
+      netDebt: -4000,
+      totalLoansCount: 1,
+      settledCount: 0,
+    ),
+  );
+  const seedAnalytics = FinanceAnalyticsModel(
+    monthOverMonth: MonthOverMonth(
+      currentIncome: 5000,
+      currentExpense: 450,
+      currentNet: 4550,
+      netSavingsRate: 91,
+    ),
+    totalExpense: 450,
+    totalIncome: 5000,
+    topCategories: [
+      CategorySpend(
+        category: 'Food & Dining',
+        currentAmount: 450,
+        percentageOfTotal: 100,
+        color: Color(0xFFF97316),
+      ),
+    ],
+    cashflowHistory: [
+      CashflowPoint(
+        month: '2026-12',
+        label: 'Dec',
+        income: 5000,
+        expense: 450,
+        net: 4550,
+      ),
+    ],
+  );
+
+  Widget wrap(Widget child) {
+    return ProviderScope(
+      overrides: [
+        financeBootstrapProvider.overrideWith((ref) async => null),
+        accountsProvider.overrideWith(() => _TestAccountsNotifier(seedAccounts)),
+        ledgerProvider.overrideWith(() => _TestLedgerNotifier(seedLedger)),
+        allLedgerTransactionsProvider.overrideWith((ref) async => seedTransactions),
+        budgetsProvider.overrideWith(() => _TestBudgetsNotifier(seedBudgets)),
+        savingsProvider.overrideWith(() => _TestSavingsNotifier(seedSavings)),
+        billsProvider.overrideWith(() => _TestBillsNotifier(seedBills)),
+        loansProvider.overrideWith(() => _TestLoansNotifier(seedLoans)),
+        financeAnalyticsProvider.overrideWith((ref) async => seedAnalytics),
+      ],
+      child: MaterialApp(
+        theme: FinanceTheme.build(Brightness.light),
+        home: child,
+      ),
+    );
+  }
+
+  group('Finance Web-Parity Models & Formatting', () {
+    test('formatFinanceCurrency matches Web formatting rules', () {
+      expect(formatFinanceCurrency(14500, 'BDT'), '৳14,500');
+      expect(formatFinanceCurrency(-250.5, 'USD'), '-\$250.5');
+      expect(formatFinanceCurrency(99.9, 'EUR'), '€99.9');
+    });
+
+    test('FinanceCategoryUtils maps categories consistently', () {
+      final style = FinanceCategoryUtils.getCategoryStyle('Food & Dining');
+      expect(style.color, const Color(0xFFF97316));
+      final chip = FinanceCategoryUtils.getAccountChipStyle('bKash Personal');
+      expect(chip.color, const Color(0xFFEC4899));
+    });
+  });
+
+  group('Finance Mobile Shell & All 9 Tabs Smoke Tests', () {
+    testWidgets('FinanceShellScreen renders 9 top nav tabs and switches cleanly', (tester) async {
+      await tester.pumpWidget(wrap(const FinanceShellScreen()));
+      await tester.pumpAndSettle();
+
+      // Verify top nav labels
+      for (final label in [
+        'Overview',
+        'Activity',
+        'Budget',
+        'Pots',
+        'Bills',
+        'Analytics',
+        'Categories',
+        'Wallets',
+        'Loans',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Verify Overview KPI & Carousel
+      expect(find.text('My wallets (6)'), findsOneWidget);
+      expect(find.text('Recent Activity'), findsOneWidget);
+
+      // Switch to Bills tab
+      await tester.tap(find.text('Bills').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Fiber Internet'), findsOneWidget);
+
+      // Switch to Loans tab (scroll horizontal TopNav pill rail into view first)
+      await tester.ensureVisible(find.text('Loans').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Loans').first);
+      await tester.pumpAndSettle();
+      expect(find.text('David Miller'), findsOneWidget);
+
+      // Open Views Drawer via left circular menu button and verify theme/currency controls
+      await tester.tap(find.byIcon(LucideIcons.menu).first);
+      await tester.pumpAndSettle();
+      expect(find.text('FINANCE VIEWS'), findsOneWidget);
+      expect(find.text('APPEARANCE'), findsOneWidget);
+      expect(find.text('CURRENCY'), findsOneWidget);
+
+      // Close drawer and open Universal Search sheet
+      await tester.tap(find.byIcon(LucideIcons.x).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search Finance'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search Finance'), findsOneWidget);
+    });
+
+    testWidgets('Individual tab widgets render without overflow or errors', (tester) async {
+      await tester.pumpWidget(wrap(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                FinanceOverviewTab(
+                  onOpenTransactionModal: (_, [__ = 0]) {},
+                  onAddNewAccount: () {},
+                  onEditAccount: (_, __) {},
+                  onTransfer: (_) {},
+                ),
+                FinanceLedgerTab(onOpenCreateModal: () {}),
+                const FinanceBudgetsTab(),
+                const FinanceSavingsTab(),
+                const FinanceBillsTab(),
+                const FinanceLoansTab(),
+                const FinanceCategoriesTab(),
+                const FinanceWalletsTab(),
+                const FinanceAnalyticsTab(),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Category Guardrails'), findsOneWidget);
+      expect(find.text('Emergency Runway'), findsWidgets);
+      expect(find.text('Monthly Cashflow'), findsOneWidget);
+    });
+  });
+
+  group('Finance Action Sheets Field Parity Tests', () {
+    testWidgets('All 9 Finance sheets render exact Web fields', (tester) async {
+      await tester.pumpWidget(wrap(
+        Scaffold(
+          body: Builder(
+            builder: (ctx) => SingleChildScrollView(
+              child: Column(
+                children: [
+                  ManageAccountSheet(accountToEdit: seedAccounts.first),
+                  const TransferFundsSheet(),
+                  const AddTransactionSheet(),
+                  const BudgetSheet(),
+                  const SavingsPotSheet(),
+                  SavingsActionSheet(
+                    pot: seedSavings.savings.first,
+                    action: 'deposit',
+                    currency: 'BDT',
+                  ),
+                  const BillSheet(),
+                  const LoanSheet(),
+                  RepaymentSheet(
+                    loan: seedLoans.loans.first,
+                    currency: 'BDT',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Wallet / Card'), findsOneWidget);
+      expect(find.text('Transfer Funds'), findsOneWidget);
+      expect(find.text('Record Expense'), findsOneWidget);
+      expect(find.text('New Category Budget'), findsOneWidget);
+      expect(find.text('New Savings Pot'), findsOneWidget);
+      expect(find.text('Add Bill / Subscription Deal'), findsOneWidget);
+      expect(find.text('Record Loan / Debt'), findsOneWidget);
+    });
+  });
+}

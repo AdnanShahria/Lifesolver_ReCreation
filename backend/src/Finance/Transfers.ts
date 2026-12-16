@@ -23,6 +23,65 @@ const createTransferSchema = z.object({
   notes: z.string().trim().optional().nullable()
 });
 
+export async function fetchTransfersData(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  opts: { limit?: number; accountId?: string } = {}
+) {
+  const limit = Math.min(opts.limit ?? 50, 100);
+  const filters = [eq(transfersTable.userId, userId)];
+  if (opts.accountId) {
+    filters.push(
+      or(
+        eq(transfersTable.fromAccountId, opts.accountId),
+        eq(transfersTable.toAccountId, opts.accountId)
+      )!
+    );
+  }
+
+  const [rows, accounts] = await Promise.all([
+    db
+      .select()
+      .from(transfersTable)
+      .where(and(...filters))
+      .orderBy(desc(transfersTable.date), desc(transfersTable.createdAt))
+      .limit(limit),
+    db
+      .select({
+        id: accountsTable.id,
+        name: accountsTable.name,
+        currency: accountsTable.currency,
+        color: accountsTable.color
+      })
+      .from(accountsTable)
+      .where(eq(accountsTable.userId, userId))
+  ]);
+
+  const accountMap = new Map<string, { name: string; currency: string; color: string | null }>();
+  for (const acc of accounts) {
+    accountMap.set(acc.id, { name: acc.name, currency: acc.currency, color: acc.color });
+  }
+
+  const enhancedTransfers = rows.map((t) => {
+    const fromAcc = accountMap.get(t.fromAccountId);
+    const toAcc = accountMap.get(t.toAccountId);
+    return {
+      ...t,
+      fromAccountName: fromAcc?.name || 'Unknown Account',
+      fromAccountCurrency: fromAcc?.currency || 'USD',
+      fromAccountColor: fromAcc?.color || '#8b5cf6',
+      toAccountName: toAcc?.name || 'Unknown Account',
+      toAccountCurrency: toAcc?.currency || 'USD',
+      toAccountColor: toAcc?.color || '#8b5cf6'
+    };
+  });
+
+  return {
+    transfers: enhancedTransfers,
+    totalTransfers: enhancedTransfers.length
+  };
+}
+
 // ── GET /transfers (List recent user transfers) ─────────────────────
 transfersRoute.get('/transfers', async (c) => {
   try {
@@ -32,57 +91,8 @@ transfersRoute.get('/transfers', async (c) => {
     const limit = Math.min(parseInt(c.req.query('limit') || '50', 10), 100);
     const accountId = c.req.query('accountId');
 
-    const filters = [eq(transfersTable.userId, userId)];
-    if (accountId) {
-      filters.push(
-        or(
-          eq(transfersTable.fromAccountId, accountId),
-          eq(transfersTable.toAccountId, accountId)
-        )!
-      );
-    }
-
-    const [rows, accounts] = await Promise.all([
-      db
-        .select()
-        .from(transfersTable)
-        .where(and(...filters))
-        .orderBy(desc(transfersTable.date), desc(transfersTable.createdAt))
-        .limit(limit),
-      db
-        .select({
-          id: accountsTable.id,
-          name: accountsTable.name,
-          currency: accountsTable.currency,
-          color: accountsTable.color
-        })
-        .from(accountsTable)
-        .where(eq(accountsTable.userId, userId))
-    ]);
-
-    const accountMap = new Map<string, { name: string; currency: string; color: string | null }>();
-    for (const acc of accounts) {
-      accountMap.set(acc.id, { name: acc.name, currency: acc.currency, color: acc.color });
-    }
-
-    const enhancedTransfers = rows.map((t) => {
-      const fromAcc = accountMap.get(t.fromAccountId);
-      const toAcc = accountMap.get(t.toAccountId);
-      return {
-        ...t,
-        fromAccountName: fromAcc?.name || 'Unknown Account',
-        fromAccountCurrency: fromAcc?.currency || 'USD',
-        fromAccountColor: fromAcc?.color || '#8b5cf6',
-        toAccountName: toAcc?.name || 'Unknown Account',
-        toAccountCurrency: toAcc?.currency || 'USD',
-        toAccountColor: toAcc?.color || '#8b5cf6'
-      };
-    });
-
-    return jsonOk(c, {
-      transfers: enhancedTransfers,
-      totalTransfers: enhancedTransfers.length
-    });
+    const result = await fetchTransfersData(db, userId, { limit, accountId });
+    return jsonOk(c, result);
   } catch (error: any) {
     console.error('Fetch transfers error:', error);
     return jsonError(c, error?.message || 'Failed to fetch transfers', 'TRANSFERS_ERROR', 500);

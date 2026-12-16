@@ -182,6 +182,12 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
           targetAmount: numAmount,
           category: effectiveCategory,
           period,
+          startDate,
+          endDate,
+          durationDays: meta.durationDays,
+          warningThreshold: meta.warningThreshold,
+          rollover: meta.rollover,
+          notes: meta.notes || null,
           isSpecial: parseInt(isSpecial, 10),
         });
         saveBudgetExtendedMeta(budgetToEdit.id, meta);
@@ -195,6 +201,12 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
           targetAmount: numAmount,
           category: effectiveCategory,
           period,
+          startDate,
+          endDate,
+          durationDays: meta.durationDays,
+          warningThreshold: meta.warningThreshold,
+          rollover: meta.rollover,
+          notes: meta.notes || null,
           isSpecial: parseInt(isSpecial, 10),
         });
         if (res?.budget?.id) saveBudgetExtendedMeta(res.budget.id, meta);

@@ -67,9 +67,9 @@ export type ModalSize = "sm" | "md" | "lg" | "xl";
 
 const styles = sortCx({
   overlay:
-    "group/modal fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) items-end justify-center p-0 transition-[height,top] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] sm:items-center sm:p-6",
+    "group/modal fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) items-end justify-center p-0 sm:items-center sm:p-6",
   overlayCenter:
-    "group/modal fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) items-center justify-center p-4 transition-[height,top] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] sm:p-6",
+    "group/modal fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) items-center justify-center p-4 sm:p-6",
   backdrop: [
     "absolute inset-0 bg-black/45 sm:bg-black/65",
     "transition-opacity duration-200 ease-out",
@@ -77,7 +77,7 @@ const styles = sortCx({
   ].join(" "),
   modal: [
     "relative flex max-h-[92%] w-full flex-col outline-none sm:max-h-full",
-    "transform-gpu transition-[translate,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+    "transform-gpu will-change-transform transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)]",
     "motion-safe:max-sm:data-[entering]:translate-y-full motion-safe:max-sm:data-[exiting]:translate-y-full",
     "sm:data-[entering]:opacity-0 sm:data-[exiting]:opacity-0",
   ].join(" "),
@@ -90,8 +90,8 @@ const styles = sortCx({
     // overflow-CLIP, not hidden: a hidden box is still programmatically
     // scrollable, so focusing a field clipped by the body's scroller could
     // scroll the whole panel instead (see Settings Modal).
-    "flex min-h-0 flex-col gap-1.5 overflow-clip outline-none sm:gap-2 sm:py-4",
-    "bg-background-full/92 backdrop-blur-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_-12px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.1)] sm:shadow-xs",
+    "flex min-h-0 flex-col gap-1.5 overflow-clip contain-layout outline-none sm:gap-2 sm:py-4",
+    "bg-background-full sm:bg-background-full/92 sm:backdrop-blur-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_-12px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.1)] sm:shadow-xs",
   ].join(" "),
   dialogSheet:
     "rounded-t-[26px] rounded-b-none border-t border-separator-border pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:rounded-3xl sm:border",

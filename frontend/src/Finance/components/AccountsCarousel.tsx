@@ -674,7 +674,7 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
                   label={<span className="text-caption-1-medium text-text-tertiary/75 font-medium">Amount ({quickFundsAccount.currency})</span>}
                   type="number"
                   inputMode="decimal"
-                  autoFocus
+                  autoFocus={typeof window === 'undefined' || !window.matchMedia('(pointer: coarse)').matches}
                   isRequired
                   value={fundsAmount}
                   onChange={setFundsAmount}

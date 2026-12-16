@@ -8,6 +8,8 @@ import { savingsRoute } from './Savings';
 import { billsRoute } from './Bills';
 import { loansRoute } from './Loans';
 import { analyticsRoute } from './Analytics';
+import { categoriesRoute } from './Categories';
+import { templatesRoute } from './Templates';
 import type { Env, AppVariables } from '../types';
 
 export const financeRouter = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -21,6 +23,8 @@ financeRouter.route('/', savingsRoute);
 financeRouter.route('/', billsRoute);
 financeRouter.route('/', loansRoute);
 financeRouter.route('/', analyticsRoute);
+financeRouter.route('/', categoriesRoute);
+financeRouter.route('/', templatesRoute);
 
 export * from './Bootstrap';
 export * from './Accounts';
@@ -31,3 +35,5 @@ export * from './Savings';
 export * from './Bills';
 export * from './Loans';
 export * from './Analytics';
+export * from './Categories';
+export * from './Templates';

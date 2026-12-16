@@ -479,8 +479,7 @@ class _QuickAddTaskSheetState extends ConsumerState<QuickAddTaskSheet> {
                   decoration: BoxDecoration(
                     color: CyberNoirTheme.surfaceCardElevated,
                     borderRadius: BorderRadius.circular(14),
-                    border:
-                        const BorderSide(color: CyberNoirTheme.borderSubtle),
+                    border: Border.all(color: CyberNoirTheme.borderSubtle),
                   ),
                   child: Row(
                     children: [

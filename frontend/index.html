@@ -8,6 +8,24 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('lifesolver_theme');
+          var isDark = t === 'dark';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#121212' : '#ffffff');
+          if (isDark) {
+            document.documentElement.classList.remove('light');
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>LifeSolver — Omniscient Personal Operating System</title>
     <meta name="description" content="LifeSolver: The interconnected life operating system unifying Planner, Mind, Finance, Health, Focus, Assets, Network, and Orbit AI Copilot." />
     <!-- Apple System Fonts Fallback CDN & Google Fonts -->
