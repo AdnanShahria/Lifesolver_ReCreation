@@ -23,7 +23,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       title: 'LifeSolver OS',
       description:
           'All 8 personal verticals in one calm command center. Move from daily tasks to finances without switching tools.',
-      icon: LucideIcons.sparkles,
+      icon: LucideIcons.layoutGrid,
       accent: CyberNoirTheme.primaryViolet,
       highlights: [
         '8 integrated life modules in one workspace',

@@ -352,7 +352,7 @@ class _QuickStatusCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(
-                  LucideIcons.sparkles,
+                  LucideIcons.layoutGrid,
                   size: 18,
                   color: CyberNoirTheme.primaryViolet,
                 ),

@@ -113,10 +113,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const SizedBox(height: 16),
                       ],
                       const AuthHeader(
-                        icon: LucideIcons.sparkles,
-                        title: 'Sign in to LifeSolver',
-                        subtitle:
-                            'Access your Planner workspace, Finance ledgers, and personal hub.',
+                        icon: LucideIcons.lock,
+                        title: 'Sign in',
+                        subtitle: 'Personal workspace',
                       ),
                       const SizedBox(height: 28),
                       if (_errorMessage != null) ...[

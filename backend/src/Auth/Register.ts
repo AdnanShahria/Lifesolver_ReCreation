@@ -2,9 +2,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { usersTable, settingsTable, subscriptionsTable } from '@lifesolver/database';
+import { usersTable, settingsTable, subscriptionsTable, otpsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { hashPassword, signUserToken } from './crypto';
+import { sendEmail } from '../_routers/EmailRouter';
 import type { Env, AppVariables } from '../types';
 
 export const registerRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -71,11 +72,38 @@ registerRoute.post('/register', async (c) => {
         passwordSalt: saltHex,
         preferences: '{}',
         avatarUrl: null,
-        isVerified: 1
+        isVerified: 0
       }),
       db.insert(settingsTable).values(defaultSettings),
       db.insert(subscriptionsTable).values(defaultSubscription)
     ]);
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpId = `otp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    await db.insert(otpsTable).values({
+      id: otpId,
+      email,
+      otpCode,
+      purpose: 'verification',
+      expiresAt,
+      attempts: 0
+    });
+
+    await sendEmail(
+      {
+        to: email,
+        subject: 'Verify your LifeSolver account',
+        html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;">
+        <h2>Verify your email</h2>
+        <p>Use this 6-digit code to verify your LifeSolver account:</p>
+        <div style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:20px 0;">${otpCode}</div>
+        <p style="color:#666;font-size:13px;">This code expires in 15 minutes.</p>
+      </div>`
+      },
+      c.env
+    );
 
     // Sign JWT Session
     const token = await signUserToken(
@@ -91,7 +119,7 @@ registerRoute.post('/register', async (c) => {
           id: userId,
           name,
           email,
-          isVerified: true,
+          isVerified: false,
           avatarUrl: null
         },
         settings: defaultSettings,
@@ -99,8 +127,8 @@ registerRoute.post('/register', async (c) => {
           planId: 'free',
           status: 'active'
         },
-        requiresVerification: false,
-        message: 'Account created successfully.'
+        requiresVerification: true,
+        message: 'Verification code sent to your email.'
       },
       201
     );
