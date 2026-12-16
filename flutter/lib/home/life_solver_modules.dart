@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/theme.dart';
 
 /// Metadata for each of the 8 LifeSolver personal verticals.
