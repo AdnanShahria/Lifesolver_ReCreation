@@ -63,7 +63,11 @@ class FinanceWalletsTab extends ConsumerWidget {
       if (onEditWallet != null) {
         onEditWallet!(acc, section: section);
       } else {
-        ManageAccountSheet.show(context, account: acc);
+        ManageAccountSheet.show(
+          context,
+          accountToEdit: acc,
+          initialSection: section,
+        );
       }
     }
 
@@ -169,10 +173,7 @@ class FinanceWalletsTab extends ConsumerWidget {
             final cardImgBytes = _decodeDataUrl(meta.customCardImageDataUrl);
             final iconImgBytes = _decodeDataUrl(meta.customIconDataUrl);
             final double creditLimit = acc.creditLimit ?? 0.0;
-            final double creditUsed =
-                (acc.type == 'credit_card' && acc.currentBalance < 0)
-                    ? acc.currentBalance.abs()
-                    : 0.0;
+            final double creditUsed = acc.creditUsed;
             final int utilization = creditLimit > 0
                 ? ((creditUsed / creditLimit) * 100).round().clamp(0, 100)
                 : 0;

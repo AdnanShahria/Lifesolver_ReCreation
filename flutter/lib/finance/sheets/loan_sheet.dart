@@ -183,7 +183,7 @@ class _LoanSheetState extends ConsumerState<LoanSheet> {
   @override
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
-    final accounts = ref.watch(accountsProvider).value ?? [];
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? [];
     if (_accountId == null && accounts.isNotEmpty) {
       _accountId = accounts.first.id;
     }

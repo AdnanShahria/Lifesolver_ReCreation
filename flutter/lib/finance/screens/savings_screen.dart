@@ -13,7 +13,7 @@ class SavingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final accounts = ref.watch(accountsProvider).value ?? [];
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? [];
     final hideBalance = ref.watch(hideBalanceProvider);
 
     final fdrList = accounts.where((a) => a.isFdr).toList();

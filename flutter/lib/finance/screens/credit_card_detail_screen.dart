@@ -16,9 +16,9 @@ class CreditCardDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final accounts = ref.watch(accountsProvider).value ?? [];
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? [];
     final card = accounts.where((a) => a.id == accountId).firstOrNull;
-    final transactions = ref.watch(transactionsProvider).value ?? [];
+    final transactions = ref.watch(transactionsProvider).valueOrNull ?? [];
 
     if (card == null) {
       return Scaffold(

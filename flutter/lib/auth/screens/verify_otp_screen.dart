@@ -14,10 +14,12 @@ class VerifyOtpScreen extends ConsumerStatefulWidget {
     super.key,
     required this.email,
     this.purpose = 'verification',
+    this.deliveryFailed = false,
   });
 
   final String email;
   final String purpose;
+  final bool deliveryFailed;
 
   @override
   ConsumerState<VerifyOtpScreen> createState() => _VerifyOtpScreenState();
@@ -39,7 +41,14 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
   void initState() {
     super.initState();
     _emailController = TextEditingController(text: widget.email);
-    _startCooldown(notify: false);
+    if (widget.deliveryFailed) {
+      _statusMessage =
+          'Account created, but the verification email could not be delivered right now. Tap Resend code to retry.';
+      _statusIsError = true;
+      _secondsRemaining = 0;
+    } else {
+      _startCooldown(notify: false);
+    }
   }
 
   @override
@@ -84,6 +93,7 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     final emailError = AuthValidators.email(email);
     if (emailError != null) {
       setState(() {
+        _isSubmitting = false;
         _statusMessage = emailError;
         _statusIsError = true;
       });
@@ -136,6 +146,7 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     final emailError = AuthValidators.email(email);
     if (emailError != null) {
       setState(() {
+        _isSubmitting = false;
         _statusMessage = emailError;
         _statusIsError = true;
       });

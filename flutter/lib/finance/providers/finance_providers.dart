@@ -218,8 +218,12 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
     if (userId == null) return const [];
     await FinanceCustomMetaStore.ensureLoaded();
     final api = ref.watch(financeApiServiceProvider);
-    final res = await api.getAccounts();
-    return res.accounts;
+    try {
+      final res = await api.getAccounts();
+      return res.accounts;
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<void> refresh() async {
@@ -233,17 +237,18 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
   Future<FinancialAccount> addAccount(Map<String, dynamic> payload) async {
     final api = ref.read(financeApiServiceProvider);
     final created = await api.createAccount(payload);
-    final current = state.value ?? [];
+    final current = state.valueOrNull ?? [];
     state = AsyncValue.data([...current, created]);
     ref.invalidate(ledgerProvider);
     ref.invalidate(financeAnalyticsProvider);
+    ref.invalidate(financeBootstrapProvider);
     return created;
   }
 
   Future<FinancialAccount> updateAccountData(String id, Map<String, dynamic> payload) async {
     final api = ref.read(financeApiServiceProvider);
     final updated = await api.updateAccount(id, payload);
-    final current = state.value ?? [];
+    final current = state.valueOrNull ?? [];
     state = AsyncValue.data(
       current.map((a) => a.id == id ? updated : a).toList(),
     );
@@ -290,7 +295,7 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
       reason: reason,
       logTransaction: logTransaction,
     );
-    final current = state.value ?? [];
+    final current = state.valueOrNull ?? [];
     state = AsyncValue.data(
       current.map((a) => a.id == accountId ? updated : a).toList(),
     );
@@ -302,7 +307,7 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
   Future<bool> deleteAccount(String accountId) async {
     final api = ref.read(financeApiServiceProvider);
     await api.deleteAccount(accountId);
-    final current = state.value ?? [];
+    final current = state.valueOrNull ?? [];
     state = AsyncValue.data(current.where((a) => a.id != accountId).toList());
     if (ref.read(selectedAccountFilterProvider) == accountId) {
       ref.read(selectedAccountFilterProvider.notifier).state = null;
@@ -340,7 +345,7 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
     required String fromAccountId,
     double? amount,
   }) async {
-    final current = state.value ?? [];
+    final current = state.valueOrNull ?? [];
     final dpsAcc = current.where((a) => a.id == dpsAccountId).firstOrNull;
     final payAmount = amount ?? dpsAcc?.monthlyInstallment ?? 0.0;
     if (payAmount <= 0) return false;
@@ -424,7 +429,7 @@ class LedgerNotifier extends AsyncNotifier<LedgerResponse> {
   Future<void> deleteTransaction(String id) async {
     final api = ref.read(financeApiServiceProvider);
     await api.deleteTransaction(id);
-    final cur = state.value;
+    final cur = state.valueOrNull;
     if (cur != null) {
       state = AsyncValue.data(
         LedgerResponse(

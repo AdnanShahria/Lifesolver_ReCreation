@@ -191,7 +191,7 @@ function Ensure-FlutterReady {
         if ($shouldRunVersion) {
             Remove-StaleFlutterLocks -CachePaths $cache -ForceWhenDartMissing
             Write-Info 'Running "flutter --version" to complete SDK initialization...'
-            & $flutterExe --version
+            & $flutterExe --version | Out-Host
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path $cache.DartExe)) {
                 throw 'Flutter SDK initialization did not complete cleanly. Try option [7] (Setup / Repair).'
             }
@@ -218,7 +218,7 @@ function Ensure-AndroidPlatform {
     }
 
     Write-Info 'Running flutter/setup_platforms.ps1 to generate Android/iOS platforms & manifests...'
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $SetupPlatformsScript
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $SetupPlatformsScript | Out-Host
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $androidDir)) {
         throw 'setup_platforms.ps1 failed to generate flutter/android.'
     }
@@ -410,10 +410,16 @@ function Invoke-FlutterInAppDir {
 
     Write-Info "Running: flutter $($Arguments -join ' ')"
     Push-Location $FlutterDir
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
-        & $FlutterExe @Arguments
-        return $LASTEXITCODE
+        & $FlutterExe @Arguments | Out-Host
+        if ($null -eq $LASTEXITCODE) {
+            return 0
+        }
+        return [int]$LASTEXITCODE
     } finally {
+        $ErrorActionPreference = $prevEap
         Pop-Location
     }
 }
@@ -568,7 +574,7 @@ function Invoke-ApkBuild {
             $target = if ($DeviceId) { $DeviceId } else { $preferred.Id }
 
             Write-Info "Installing APK onto connected device '$target' via adb install -r..."
-            & $adbExe -s $target install -r $apkPath
+            & $adbExe -s $target install -r $apkPath | Out-Host
             if ($LASTEXITCODE -eq 0) {
                 Write-Success "APK installed successfully on $target."
                 $installed = $true
@@ -609,14 +615,14 @@ function Run-DoctorAndRepair {
 
     if (-not (Test-Path $cache.DartExe)) {
         Write-Info 'Dart SDK missing; running "flutter --version" to download/repair...'
-        & $flutterExe --version
+        & $flutterExe --version | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw 'Failed to initialize Flutter Dart SDK.'
         }
     }
 
     Write-Info 'Running flutter doctor...'
-    & $flutterExe doctor
+    & $flutterExe doctor | Out-Host
 
     $androidDir = Join-Path $FlutterDir 'android'
     if (-not (Test-Path $androidDir)) {
@@ -635,7 +641,7 @@ function Run-DoctorAndRepair {
 }
 
 function Invoke-OtaRelease {
-    Write-Step 'Building Release APK for Cloudflare R2 OTA...'
+    Write-Info 'Building Release APK for Cloudflare R2 OTA...'
     Invoke-ApkBuild -Release
 
     $apkPath = Join-Path $FlutterDir 'build\app\outputs\flutter-apk\app-release.apk'
@@ -657,12 +663,12 @@ function Invoke-OtaRelease {
         updatedAt    = (Get-Date).ToUniversalTime().ToString('o')
     } | ConvertTo-Json | Set-Content -Path $metaPath -Encoding UTF8
 
-    Write-Step 'Uploading APK and version.json to Cloudflare R2 (lifesolver-r2)...'
+    Write-Info 'Uploading APK and version.json to Cloudflare R2 (lifesolver-r2)...'
     Push-Location (Join-Path $RepoRoot 'backend')
     try {
-        npx wrangler r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file="$apkPath" --remote
+        npx wrangler r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file="$apkPath" --remote | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'Failed to upload APK to R2.' }
-        npx wrangler r2 object put lifesolver-r2/releases/version.json --file="$metaPath" --remote
+        npx wrangler r2 object put lifesolver-r2/releases/version.json --file="$metaPath" --remote | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'Failed to upload version.json to R2.' }
     } finally {
         Pop-Location
@@ -690,22 +696,20 @@ function Show-Banner {
     param([string]$FlutterStatus, [string]$AndroidStatus, [string]$DeviceSummary)
 
     Write-Host ''
-    Write-Host '  +------------------------------------------------------------+' -ForegroundColor Cyan
-    Write-Host '  |         LifeSolver Flutter Runner & APK Builder            |' -ForegroundColor Cyan
-    Write-Host '  +------------------------------------------------------------+' -ForegroundColor Cyan
-    Write-Host "  Flutter SDK : $FlutterStatus" -ForegroundColor Gray
-    Write-Host "  Platforms   : $AndroidStatus" -ForegroundColor Gray
-    Write-Host "  ADB Targets : $DeviceSummary" -ForegroundColor Gray
+    Write-Host '  LifeSolver CLI' -ForegroundColor White
+    Write-Host '  ─────────────────────────────────────────' -ForegroundColor DarkGray
+    Write-Host "  Flutter : $FlutterStatus" -ForegroundColor DarkGray
+    Write-Host "  Devices : $DeviceSummary" -ForegroundColor DarkGray
     Write-Host ''
-    Write-Host '  [1] Run on Android Emulator (Local Dev API :8788)' -ForegroundColor White
-    Write-Host '  [2] Run on Android Emulator (Cloudflare Prod API)' -ForegroundColor White
-    Write-Host '  [3] Run on Connected Physical Phone (USB / ADB)' -ForegroundColor White
-    Write-Host '  [4] Fast Debug APK (< 1 min after 1st build) + Auto-Install' -ForegroundColor Green
-    Write-Host '  [5] Release APK (Production API, Split ARM64)' -ForegroundColor Green
-    Write-Host '  [6] Run Flutter App on Localhost (Chrome Web :8090)' -ForegroundColor White
-    Write-Host '  [7] Setup / Repair Flutter SDK, Android Platforms & Doctor' -ForegroundColor Yellow
-    Write-Host '  [8] OTA Release (Build APK + Upload to Cloudflare R2)' -ForegroundColor Magenta
-    Write-Host '  [Q] Quit' -ForegroundColor DarkGray
+    Write-Host '  1. Emulator (Local API)'
+    Write-Host '  2. Emulator (Production API)'
+    Write-Host '  3. Physical Phone (USB)'
+    Write-Host '  4. Fast Debug APK'
+    Write-Host '  5. Release APK (ARM64)'
+    Write-Host '  6. Web (Chrome :8090)'
+    Write-Host '  7. Doctor / Repair'
+    Write-Host '  8. OTA Release (Cloudflare R2)' -ForegroundColor Cyan
+    Write-Host '  Q. Quit' -ForegroundColor DarkGray
     Write-Host ''
 }
 

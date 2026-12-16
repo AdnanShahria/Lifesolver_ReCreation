@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/debug_server_banner.dart';
+import '../_core/ota_updater.dart';
 import '../_core/theme.dart';
 import '../auth/models/app_user.dart';
 import '../auth/providers/auth_provider.dart';
@@ -17,6 +18,28 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isLoggingOut = false;
+  bool _checkingUpdate = false;
+  String _appVersionLabel = OtaUpdater.fallbackVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    OtaUpdater.getInstalledInfo().then((info) {
+      if (mounted) {
+        setState(() => _appVersionLabel = info.displayLabel);
+      }
+    });
+  }
+
+  Future<void> _handleCheckUpdates() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      await OtaUpdater.checkForUpdate(context, manual: true);
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
 
   Future<void> _confirmLogout() async {
     final confirmed = await showModalBottomSheet<bool>(
@@ -169,10 +192,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: CyberNoirTheme.borderSubtle),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  const Text(
                     'Workspace details',
                     style: TextStyle(
                       fontSize: 15,
@@ -180,29 +203,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       color: CyberNoirTheme.textPrimary,
                     ),
                   ),
-                  SizedBox(height: 14),
-                  _InfoRow(
+                  const SizedBox(height: 14),
+                  const _InfoRow(
                     icon: LucideIcons.shield,
                     label: 'Session storage',
                     value: 'Encrypted device storage',
                   ),
-                  Padding(
+                  const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Divider(),
                   ),
-                  _InfoRow(
+                  const _InfoRow(
                     icon: LucideIcons.refreshCw,
                     label: 'Data sync',
                     value: 'Online-first API',
                   ),
-                  Padding(
+                  const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Divider(),
                   ),
                   _InfoRow(
                     icon: LucideIcons.info,
                     label: 'App version',
-                    value: '3.2.0',
+                    value: _appVersionLabel,
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _checkingUpdate ? null : _handleCheckUpdates,
+                      icon: _checkingUpdate
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(LucideIcons.download, size: 16),
+                      label: Text(
+                        _checkingUpdate ? 'Checking for updates...' : 'Check for updates',
+                      ),
+                    ),
                   ),
                 ],
               ),

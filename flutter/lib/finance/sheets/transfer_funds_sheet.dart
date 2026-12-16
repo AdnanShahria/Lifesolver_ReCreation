@@ -224,7 +224,7 @@ class _TransferFundsSheetState extends ConsumerState<TransferFundsSheet> {
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
     final preferredCurrency = ref.watch(financeCurrencyProvider);
-    final allAccounts = ref.watch(accountsProvider).value ?? [];
+    final allAccounts = ref.watch(accountsProvider).valueOrNull ?? [];
     final activeAccounts = allAccounts.where((a) => a.isActive).toList();
     _ensureInitialAccounts(activeAccounts);
 

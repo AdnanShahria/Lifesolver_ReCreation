@@ -79,6 +79,8 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
     (id: 'crypto', label: 'Crypto'),
     (id: 'investment', label: 'Investment'),
     (id: 'savings', label: 'Savings (FDR/DPS)'),
+    (id: 'fdr', label: 'FDR'),
+    (id: 'dps', label: 'DPS'),
     (id: 'custom', label: 'Custom'),
   ];
 
@@ -201,7 +203,7 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
       if (sub == 'bkash' || sub == 'nagad') {
         _type = 'mobile_wallet';
         _currencyMode = 'BDT';
-      } else if (sub == 'paypal' || sub == 'wise' || sub == 'stripe') {
+      } else if (sub == 'paypal' || sub == 'wise' || sub == 'stripe' || sub == 'revolut') {
         _type = 'online_wallet';
       } else if (sub == 'crypto') {
         _type = 'crypto';
@@ -219,7 +221,7 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
       return;
     }
 
-    final numBalance = double.tryParse(_balanceCtrl.text.trim());
+    final numBalance = double.tryParse(_balanceCtrl.text.trim().replaceAll(',', ''));
     if (numBalance == null) {
       setState(() {
         _formError = 'Please enter a valid balance.';
@@ -228,8 +230,15 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
       return;
     }
 
-    final creditText = _creditLimitCtrl.text.trim();
+    final creditText = _creditLimitCtrl.text.trim().replaceAll(',', '');
     final numCreditLimit = creditText.isEmpty ? null : double.tryParse(creditText);
+    if (creditText.isNotEmpty && (numCreditLimit == null || numCreditLimit < 0)) {
+      setState(() {
+        _formError = 'Please enter a valid non-negative credit limit.';
+        _activeSection = 'details';
+      });
+      return;
+    }
 
     setState(() {
       _formError = null;
@@ -245,19 +254,12 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
           'type': _type,
           'subtype': _subtype,
           'currency': _effectiveCurrency,
+          'currentBalance': numBalance,
           if (numCreditLimit != null) 'creditLimit': numCreditLimit,
           'color': _colorHex,
           'icon': _iconKey,
           'excludeFromNetWorth': _excludeFromNetWorth ? 1 : 0,
         });
-        if ((numBalance - existing.currentBalance).abs() > 0.0001) {
-          await notifier.adjustBalance(
-            existing.id,
-            numBalance,
-            reason: 'Account balance updated',
-            logTransaction: false,
-          );
-        }
       } else {
         await notifier.addAccount({
           'name': name,
@@ -265,6 +267,7 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
           'subtype': _subtype,
           'currency': _effectiveCurrency,
           'initialBalance': numBalance,
+          'currentBalance': numBalance,
           if (numCreditLimit != null) 'creditLimit': numCreditLimit,
           'color': _colorHex,
           'icon': _iconKey,
@@ -326,11 +329,13 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
       footer: Row(
         children: [
           if (_isEditing && !_confirmDelete)
-            BoardButton(
-              label: 'Delete',
-              leadingIcon: LucideIcons.trash2,
-              variant: 'ghost',
-              onPressed: busy ? null : () => setState(() => _confirmDelete = true),
+            Flexible(
+              child: BoardButton(
+                label: 'Delete',
+                leadingIcon: LucideIcons.trash2,
+                variant: 'ghost',
+                onPressed: busy ? null : () => setState(() => _confirmDelete = true),
+              ),
             ),
           const Spacer(),
           BoardButton(
@@ -339,15 +344,17 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
             onPressed: busy ? null : () => Navigator.of(context).pop(),
           ),
           const SizedBox(width: 8),
-          BoardButton(
-            label: _isSaving
-                ? 'Saving...'
-                : _isEditing
-                    ? 'Update Account'
-                    : 'Create Account',
-            variant: 'primary',
-            loading: _isSaving,
-            onPressed: busy ? null : _handleSubmit,
+          Flexible(
+            child: BoardButton(
+              label: _isSaving
+                  ? 'Saving...'
+                  : _isEditing
+                      ? 'Update'
+                      : 'Create Account',
+              variant: 'primary',
+              loading: _isSaving,
+              onPressed: busy ? null : _handleSubmit,
+            ),
           ),
         ],
       ),
@@ -792,10 +799,10 @@ class _ManageAccountSheetState extends ConsumerState<ManageAccountSheet> {
           physics: const NeverScrollableScrollPhysics(),
           itemCount: _applePalette.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
+            crossAxisCount: 2,
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
-            childAspectRatio: 2.35,
+            childAspectRatio: 3.4,
           ),
           itemBuilder: (context, idx) {
             final pal = _applePalette[idx];

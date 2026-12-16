@@ -56,8 +56,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           );
       if (!mounted) return;
       if (!result.user.isVerified) {
+        final deliveryParam =
+            result.emailDispatched ? '' : '&deliveryFailed=1';
         context.go(
-          '/verify-otp?email=${Uri.encodeComponent(email)}&purpose=verification',
+          '/verify-otp?email=${Uri.encodeComponent(email)}&purpose=verification$deliveryParam',
         );
       }
     } on ApiException catch (e) {

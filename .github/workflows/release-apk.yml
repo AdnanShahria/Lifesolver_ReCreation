@@ -24,7 +24,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.0'
+          flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
 
@@ -32,15 +32,31 @@ jobs:
         working-directory: flutter
         run: flutter pub get
 
-      - name: Build Release APK
-        working-directory: flutter
-        run: flutter build apk --release --dart-define=USE_PROD_API=true
-
-      - name: Generate version.json
+      - name: Resolve Version & Monotonic Build Number
         id: meta
         run: |
           VERSION=$(grep '^version:' flutter/pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-          BUILD=$(grep '^version:' flutter/pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
+          BASE_BUILD=$(grep '^version:' flutter/pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
+          BASE_BUILD=${BASE_BUILD:-1}
+          RUN_NUM=${{ github.run_number }}
+          BUILD=$(( BASE_BUILD > RUN_NUM ? BASE_BUILD : RUN_NUM ))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release APK
+        working-directory: flutter
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.meta.outputs.version }}" \
+            --build-number="${{ steps.meta.outputs.build }}" \
+            --dart-define=USE_PROD_API=true \
+            --dart-define=APP_VERSION="${{ steps.meta.outputs.version }}" \
+            --dart-define=APP_BUILD_NUMBER="${{ steps.meta.outputs.build }}"
+
+      - name: Generate version.json
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD="${{ steps.meta.outputs.build }}"
           cat <<EOF > version.json
           {
             "version": "$VERSION",
@@ -62,5 +78,5 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx wrangler r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file=../flutter/build/app/outputs/flutter-apk/app-release.apk --remote
-          npx wrangler r2 object put lifesolver-r2/releases/version.json --file=../version.json --remote
+          npx --yes wrangler@4 r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file=../flutter/build/app/outputs/flutter-apk/app-release.apk --remote
+          npx --yes wrangler@4 r2 object put lifesolver-r2/releases/version.json --file=../version.json --remote

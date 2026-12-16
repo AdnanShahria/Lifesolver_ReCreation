@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:lifesolver/_core/ota_updater.dart';
 import 'package:lifesolver/finance/models/bill.dart';
 import 'package:lifesolver/finance/models/budget.dart';
 import 'package:lifesolver/finance/models/finance_analytics.dart';
@@ -79,6 +80,13 @@ class _TestLoansNotifier extends LoansNotifier {
 
   @override
   Future<LoansResponse> build() async => _seed;
+}
+
+class _FailingAccountsNotifier extends AccountsNotifier {
+  @override
+  Future<List<FinancialAccount>> build() async {
+    throw Exception('Failed query: simulated D1 error');
+  }
 }
 
 void main() {
@@ -385,6 +393,97 @@ void main() {
       expect(find.text('New Savings Pot'), findsOneWidget);
       expect(find.text('Add Bill / Subscription Deal'), findsOneWidget);
       expect(find.text('Record Loan / Debt'), findsOneWidget);
+    });
+
+    testWidgets(
+      'Overview, Activity, Budget, Bills, and Wallets modals open cleanly even if accountsProvider errored',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              financeBootstrapProvider.overrideWith((ref) async => null),
+              accountsProvider.overrideWith(() => _FailingAccountsNotifier()),
+              ledgerProvider.overrideWith(() => _TestLedgerNotifier(seedLedger)),
+              allLedgerTransactionsProvider.overrideWith((ref) async => seedTransactions),
+              budgetsProvider.overrideWith(() => _TestBudgetsNotifier(seedBudgets)),
+              savingsProvider.overrideWith(() => _TestSavingsNotifier(seedSavings)),
+              billsProvider.overrideWith(() => _TestBillsNotifier(seedBills)),
+              loansProvider.overrideWith(() => _TestLoansNotifier(seedLoans)),
+              financeAnalyticsProvider.overrideWith((ref) async => seedAnalytics),
+            ],
+            child: MaterialApp(
+              theme: FinanceTheme.build(Brightness.light),
+              home: const FinanceShellScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Overview tab -> Add Transaction modal opens
+        await tester.tap(find.byTooltip('Add Transaction').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Record Expense'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close').first);
+        await tester.pumpAndSettle();
+
+        // 2. Activity tab -> Add Transaction modal opens
+        await tester.tap(find.text('Activity').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Add Transaction').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Record Expense'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close').first);
+        await tester.pumpAndSettle();
+
+        // 3. Budget tab -> New Category Budget modal opens
+        await tester.tap(find.text('Budget').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('New Budget').first);
+        await tester.pumpAndSettle();
+        expect(find.text('New Category Budget'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close').first);
+        await tester.pumpAndSettle();
+
+        // 4. Bills tab -> Add Bill / Subscription Deal modal opens
+        await tester.ensureVisible(find.text('Bills').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Bills').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Add Bill / Deal').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Add Bill / Subscription Deal'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close').first);
+        await tester.pumpAndSettle();
+
+        // 5. Wallets tab -> Create Wallet / Card modal opens
+        await tester.ensureVisible(find.text('Wallets').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Wallets').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('New Wallet').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Create Wallet / Card'), findsOneWidget);
+      },
+    );
+
+    test('OtaUpdater.isUpdateAvailable compares semver and build numbers accurately', () {
+      const local = InstalledAppInfo(version: '3.2.0', build: 1);
+      expect(
+        OtaUpdater.isUpdateAvailable(local: local, remoteVersion: '3.2.0', remoteBuild: 1),
+        isFalse,
+      );
+      expect(
+        OtaUpdater.isUpdateAvailable(local: local, remoteVersion: '3.2.0', remoteBuild: 2),
+        isTrue,
+      );
+      expect(
+        OtaUpdater.isUpdateAvailable(local: local, remoteVersion: '3.3.0', remoteBuild: 1),
+        isTrue,
+      );
+      expect(
+        OtaUpdater.isUpdateAvailable(local: local, remoteVersion: '3.1.9', remoteBuild: 99),
+        isFalse,
+      );
     });
   });
 }

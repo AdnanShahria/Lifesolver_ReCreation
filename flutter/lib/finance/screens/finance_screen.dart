@@ -23,11 +23,11 @@ class FinanceScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final accountsAsync = ref.watch(accountsProvider);
     final analyticsAsync = ref.watch(financeAnalyticsProvider);
-    final accounts = accountsAsync.value ?? [];
+    final accounts = accountsAsync.valueOrNull ?? [];
 
     final primarySymbol = accounts.isNotEmpty ? accounts.first.currencySymbol : '৳';
-    final totalExpense = analyticsAsync.value?.totalExpense ?? 0.0;
-    final totalIncome = analyticsAsync.value?.totalIncome ?? 0.0;
+    final totalExpense = analyticsAsync.valueOrNull?.totalExpense ?? 0.0;
+    final totalIncome = analyticsAsync.valueOrNull?.totalIncome ?? 0.0;
 
     return Scaffold(
       backgroundColor: CyberNoirTheme.bgRoot,

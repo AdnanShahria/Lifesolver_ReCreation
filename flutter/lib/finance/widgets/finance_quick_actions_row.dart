@@ -56,7 +56,7 @@ class FinanceQuickActionsRow extends ConsumerWidget {
   }
 
   void _showDuesSheet(BuildContext context, WidgetRef ref) {
-    final accounts = ref.read(accountsProvider).value ?? [];
+    final accounts = ref.read(accountsProvider).valueOrNull ?? [];
     final cards = accounts.where((a) => a.isCreditCard).toList();
     final dpsList = accounts
         .where((a) => a.isDps && (a.paidInstallments ?? 0) < (a.totalInstallments ?? 999))

@@ -122,6 +122,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return VerifyOtpScreen(
             email: state.uri.queryParameters['email'] ?? '',
             purpose: purpose,
+            deliveryFailed: state.uri.queryParameters['deliveryFailed'] == '1',
           );
         },
       ),

@@ -24,6 +24,7 @@ class AuthResult {
     required this.token,
     required this.user,
     this.requiresVerification = false,
+    this.emailDispatched = true,
     this.message,
     this.settings,
     this.subscription,
@@ -32,6 +33,7 @@ class AuthResult {
   final String token;
   final AppUser user;
   final bool requiresVerification;
+  final bool emailDispatched;
   final String? message;
   final Map<String, dynamic>? settings;
   final Map<String, dynamic>? subscription;
@@ -63,10 +65,16 @@ class AuthResult {
       );
     }
 
+    final rawEmailDispatched = json['emailDispatched'];
+    final bool emailDispatched = rawEmailDispatched is bool
+        ? rawEmailDispatched
+        : (rawEmailDispatched is num ? rawEmailDispatched != 0 : true);
+
     return AuthResult(
       token: token,
       user: AppUser.fromJson(userMap),
       requiresVerification: reqVer,
+      emailDispatched: emailDispatched,
       message: json['message']?.toString(),
       settings: json['settings'] is Map
           ? Map<String, dynamic>.from(json['settings'] as Map)

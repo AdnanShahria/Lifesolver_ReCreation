@@ -5,7 +5,7 @@ import { getDb } from '../_core/db';
 import { accountsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { buildStarterAccounts } from './Seed';
+import { ensureStarterAccounts } from './Seed';
 import type { Env, AppVariables } from '../types';
 
 export const accountsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -168,8 +168,7 @@ export async function fetchAccountsData(db: ReturnType<typeof getDb>, userId: st
       .limit(1);
 
     if (anyExisting.length === 0) {
-      const seedPayload = buildStarterAccounts(userId);
-      accounts = await db.insert(accountsTable).values(seedPayload).returning();
+      accounts = await ensureStarterAccounts(db, userId);
       accounts.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     }
   }

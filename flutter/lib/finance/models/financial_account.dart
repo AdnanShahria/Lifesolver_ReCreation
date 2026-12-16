@@ -235,6 +235,13 @@ class FinancialAccount {
         return '£';
       case 'INR':
         return '₹';
+      case 'CAD':
+        return 'CA\$';
+      case 'AUD':
+        return 'A\$';
+      case 'JPY':
+      case 'CNY':
+        return '¥';
       case 'BTC':
         return '₿';
       case 'ETH':
@@ -242,7 +249,7 @@ class FinancialAccount {
       case 'USD':
         return '\$';
       default:
-        return '\$';
+        return currency.toUpperCase();
     }
   }
 
@@ -272,6 +279,12 @@ class FinancialAccount {
         return 'Crypto';
       case 'investment':
         return 'Investment';
+      case 'savings':
+        return 'Savings';
+      case 'fdr':
+        return 'FDR';
+      case 'dps':
+        return 'DPS';
       default:
         return 'Custom';
     }

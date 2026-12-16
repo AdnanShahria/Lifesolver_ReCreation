@@ -197,6 +197,28 @@ export function buildStarterTemplates(userId: string, defaultAccountId?: string 
   }));
 }
 
+function chunkArray<T>(items: T[], chunkSize: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+/**
+ * Inserts starter accounts in D1-safe batches (<=3 rows per statement so bound
+ * SQL variables always stay well below Cloudflare D1's 100-parameter limit).
+ */
+export async function ensureStarterAccounts(db: ReturnType<typeof getDb>, userId: string) {
+  const seedRows = buildStarterAccounts(userId);
+  const chunks = chunkArray(seedRows, 3);
+  if (chunks.length === 0) return [];
+  const results = await (db.batch as any)(
+    chunks.map((chunk) => db.insert(accountsTable).values(chunk).returning())
+  );
+  return (results as Array<Array<typeof accountsTable.$inferSelect>>).flat();
+}
+
 export async function ensureStarterCategories(db: ReturnType<typeof getDb>, userId: string) {
   const existing = await db
     .select()
@@ -206,7 +228,11 @@ export async function ensureStarterCategories(db: ReturnType<typeof getDb>, user
   if (existing.length > 0) return existing;
 
   const seedRows = buildStarterCategories(userId);
-  return db.insert(financeCategoriesTable).values(seedRows).returning();
+  const chunks = chunkArray(seedRows, 5);
+  const results = await (db.batch as any)(
+    chunks.map((chunk) => db.insert(financeCategoriesTable).values(chunk).returning())
+  );
+  return (results as Array<Array<typeof financeCategoriesTable.$inferSelect>>).flat();
 }
 
 export async function ensureStarterTemplates(
@@ -222,5 +248,9 @@ export async function ensureStarterTemplates(
   if (existing.length > 0) return existing;
 
   const seedRows = buildStarterTemplates(userId, defaultAccountId);
-  return db.insert(financeTemplatesTable).values(seedRows).returning();
+  const chunks = chunkArray(seedRows, 5);
+  const results = await (db.batch as any)(
+    chunks.map((chunk) => db.insert(financeTemplatesTable).values(chunk).returning())
+  );
+  return (results as Array<Array<typeof financeTemplatesTable.$inferSelect>>).flat();
 }

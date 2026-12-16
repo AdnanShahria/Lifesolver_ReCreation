@@ -91,7 +91,7 @@ registerRoute.post('/register', async (c) => {
       attempts: 0
     });
 
-    await sendEmail(
+    const emailResult = await sendEmail(
       {
         to: email,
         subject: 'Verify your LifeSolver account',
@@ -104,6 +104,13 @@ registerRoute.post('/register', async (c) => {
       },
       c.env
     );
+
+    const emailDispatched = emailResult.status === 'sent';
+    if (!emailDispatched) {
+      console.error(
+        `[Auth:Register] OTP email was NOT delivered to ${email} (provider=${emailResult.provider}). Ensure GMAIL_APP_PASSWORD, RESEND_API_KEY, or ORBITMAIL_API_KEY is configured.`
+      );
+    }
 
     // Sign JWT Session
     const token = await signUserToken(
@@ -128,7 +135,11 @@ registerRoute.post('/register', async (c) => {
           status: 'active'
         },
         requiresVerification: true,
-        message: 'Verification code sent to your email.'
+        emailDispatched,
+        emailProvider: emailResult.provider,
+        message: emailDispatched
+          ? 'Verification code sent to your email.'
+          : 'Account created, but verification email could not be delivered right now. Please tap Resend Code or check email settings.'
       },
       201
     );

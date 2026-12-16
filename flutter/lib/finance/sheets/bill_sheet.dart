@@ -256,7 +256,7 @@ class _BillSheetState extends ConsumerState<BillSheet> {
     final c = FinanceColors.of(context);
     ref.watch(financeMetaVersionProvider);
     final preferredCurrency = ref.watch(financeCurrencyProvider);
-    final accounts = ref.watch(accountsProvider).value ?? [];
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? [];
     final categoryOptions = _buildCategoryOptions();
 
     if (_accountId == null && accounts.isNotEmpty) {
@@ -614,7 +614,9 @@ class _BillSheetState extends ConsumerState<BillSheet> {
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
-                          value: _recurrencePeriod,
+                          value: const ['monthly', 'weekly', 'yearly'].contains(_recurrencePeriod)
+                              ? _recurrencePeriod
+                              : 'monthly',
                           isExpanded: true,
                           dropdownColor: c.bgPrimary,
                           style: TextStyle(fontSize: 13, color: c.textPrimary),
@@ -745,7 +747,9 @@ class _BillSheetState extends ConsumerState<BillSheet> {
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
-                          value: _reminderDays,
+                          value: const ['1', '3', '7'].contains(_reminderDays)
+                              ? _reminderDays
+                              : '3',
                           isExpanded: true,
                           dropdownColor: c.bgPrimary,
                           style: TextStyle(fontSize: 13, color: c.textPrimary),

@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import '../../_core/api_client.dart';
 import '../models/account_transfer.dart';
 import '../models/bill.dart';
@@ -136,25 +135,18 @@ class FinanceApiService {
 
   // ── Accounts ──
   Future<AccountsResponse> getAccounts() async {
-    try {
-      final data = await ApiClient.request<Map<String, dynamic>>(
-        () => ApiClient.client.get('/api/finance/accounts'),
-        _asMap,
-      );
-      final list = (data['accounts'] as List? ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map(FinancialAccount.fromJson)
-          .toList();
-      final summary = data['summary'] is Map<String, dynamic>
-          ? AccountsSummary.fromJson(data['summary'] as Map<String, dynamic>)
-          : null;
-      if (list.isEmpty) {
-        return AccountsResponse(accounts: defaultSeedAccounts, summary: summary);
-      }
-      return AccountsResponse(accounts: list, summary: summary);
-    } on DioException {
-      return AccountsResponse(accounts: defaultSeedAccounts);
-    }
+    final data = await ApiClient.request<Map<String, dynamic>>(
+      () => ApiClient.client.get('/api/finance/accounts'),
+      _asMap,
+    );
+    final list = (data['accounts'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(FinancialAccount.fromJson)
+        .toList();
+    final summary = data['summary'] is Map<String, dynamic>
+        ? AccountsSummary.fromJson(data['summary'] as Map<String, dynamic>)
+        : null;
+    return AccountsResponse(accounts: list, summary: summary);
   }
 
   Future<FinancialAccount> createAccount(Map<String, dynamic> payload) async {

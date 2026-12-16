@@ -250,8 +250,8 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
     final preferredCurrency = ref.watch(financeCurrencyProvider);
-    final accounts = ref.watch(accountsProvider).value ?? [];
-    final transactions = ref.watch(ledgerProvider).value?.transactions ?? [];
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? [];
+    final transactions = ref.watch(ledgerProvider).valueOrNull?.transactions ?? [];
     ref.watch(financeMetaVersionProvider);
 
     if (_accountId == null && accounts.isNotEmpty) {
@@ -587,11 +587,12 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
-                          value: categories.any((cat) => cat.name == _category)
+                          value: categories.where((cat) => cat.name == _category).length == 1
                               ? _category
-                              : categories.firstOrNull?.name,
+                              : (categories.isNotEmpty ? categories.first.name : null),
                           isExpanded: true,
                           dropdownColor: c.bgPrimary,
+                          hint: Text('Select category', style: TextStyle(fontSize: 12, color: c.textTertiary)),
                           icon: Icon(LucideIcons.chevronDown, size: 14, color: c.textSecondary),
                           items: categories.map((cat) {
                             final style = FinanceCategoryUtils.getCategoryStyle(cat.name);

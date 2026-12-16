@@ -64,7 +64,7 @@ resendOtpRoute.post('/resend-otp', async (c) => {
       ? 'LifeSolver Focus Detox Emergency Unlock Code'
       : 'Verify your LifeSolver Account';
 
-    await sendEmail(
+    const emailResult = await sendEmail(
       {
         to: email,
         subject,
@@ -86,7 +86,22 @@ resendOtpRoute.post('/resend-otp', async (c) => {
       c.env
     );
 
-    return jsonOk(c, { message: 'A new verification code has been dispatched to your email.' });
+    if (emailResult.status !== 'sent') {
+      console.error(
+        `[Auth:ResendOtp] Failed to dispatch OTP email to ${email} (provider=${emailResult.provider}).`
+      );
+      return jsonError(
+        c,
+        'Verification email could not be sent right now. Email service is unavailable or not configured.',
+        'EMAIL_DELIVERY_UNAVAILABLE',
+        503
+      );
+    }
+
+    return jsonOk(c, {
+      emailProvider: emailResult.provider,
+      message: 'A new verification code has been dispatched to your email.'
+    });
   } catch (error: any) {
     console.error('Resend OTP error:', error);
     return jsonError(c, error?.message || 'Failed to resend code', 'RESEND_ERROR', 500);

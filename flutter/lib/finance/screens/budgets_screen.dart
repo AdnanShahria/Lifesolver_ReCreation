@@ -24,7 +24,7 @@ class BudgetsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final budgetsAsync = ref.watch(budgetsProvider);
-    final accounts = ref.watch(accountsProvider).value ?? [];
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? [];
     final symbol = accounts.isNotEmpty ? accounts.first.currencySymbol : '৳';
 
     return Scaffold(
