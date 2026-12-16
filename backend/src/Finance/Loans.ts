@@ -195,6 +195,57 @@ loansRoute.post('/loans/:id/repay', async (c) => {
   }
 });
 
+// ── PUT /loans/:id ────────────────────────────────────────────────
+const updateLoanSchema = createLoanSchema.partial().extend({
+  status: z.enum(['active', 'settled', 'overdue']).optional()
+});
+
+loansRoute.put('/loans/:id', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const body = await c.req.json();
+    const parsed = updateLoanSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid loan updates', 'VALIDATION_ERROR', 400);
+    }
+
+    const db = getDb(c.env);
+    const loan = await db
+      .select()
+      .from(loansTable)
+      .where(and(eq(loansTable.id, id), eq(loansTable.userId, userId)))
+      .get();
+
+    if (!loan) {
+      return jsonError(c, 'Loan record not found', 'NOT_FOUND', 404);
+    }
+
+    const updates: Partial<typeof loansTable.$inferInsert> = {};
+    if (parsed.data.type !== undefined) updates.type = parsed.data.type;
+    if (parsed.data.personName !== undefined) updates.personName = parsed.data.personName;
+    if (parsed.data.contactInfo !== undefined) updates.contactInfo = parsed.data.contactInfo;
+    if (parsed.data.principalAmount !== undefined) updates.principalAmount = parsed.data.principalAmount;
+    if (parsed.data.interestRate !== undefined) updates.interestRate = parsed.data.interestRate;
+    if (parsed.data.dueDate !== undefined) updates.dueDate = parsed.data.dueDate;
+    if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
+    if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+
+    await db.update(loansTable).set(updates).where(eq(loansTable.id, id));
+
+    const updatedLoan = await db
+      .select()
+      .from(loansTable)
+      .where(eq(loansTable.id, id))
+      .get();
+
+    return jsonOk(c, { loan: updatedLoan, message: 'Loan updated successfully' });
+  } catch (error: any) {
+    console.error('Update loan error:', error);
+    return jsonError(c, error?.message || 'Failed to update loan', 'LOANS_ERROR', 500);
+  }
+});
+
 // ── DELETE /loans/:id ─────────────────────────────────────────────
 loansRoute.delete('/loans/:id', async (c) => {
   try {

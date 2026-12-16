@@ -1,6 +1,6 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { parseDate } from '@internationalized/date';
-import { RiAddLine, RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react';
+import { RiAddLine, RiArrowDownSLine, RiArrowUpSLine, RiCheckLine } from '@remixicon/react';
 import { Button } from '@/components/base/buttons/button';
 import { DatePicker } from '@/components/base/date-picker/date-picker';
 import { Input } from '@/components/base/input/input';
@@ -18,13 +18,16 @@ import {
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Switch } from '@/components/base/switch/switch';
 import { toast } from '@/components/base/toast/toast';
-import { useCreateBudget } from '../../hooks/useFinance';
+import type { Budget } from '../../types';
+import { useCreateBudget, useUpdateBudget } from '../../hooks/useFinance';
 import { getCategoryStyle } from '../LedgerTable';
-import { saveBudgetExtendedMeta } from '../../utils/financeCustomMeta';
+import { getBudgetExtendedMeta, saveBudgetExtendedMeta } from '../../utils/financeCustomMeta';
+import { useFinanceCategories } from '../../utils/categories';
 
 interface BudgetModalProps {
   isOpen: boolean;
   onClose: () => void;
+  budgetToEdit?: Budget | null;
 }
 
 const BUDGET_CATEGORIES = [
@@ -49,6 +52,9 @@ const DURATION_PRESETS = [
   { days: '90', label: '90 days' },
 ];
 
+const SOFT_FIELD_LABEL = 'text-caption-1-medium text-text-tertiary/75 font-medium';
+const SOFT_OPTIONAL_LABEL = 'text-[11px] text-text-tertiary/60 font-medium';
+
 function addDaysIso(startIso: string, days: number): string {
   try {
     const [y, m, d] = startIso.split('-').map(Number);
@@ -60,8 +66,19 @@ function addDaysIso(startIso: string, days: number): string {
   }
 }
 
-export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => {
+export const BudgetModal: React.FC<BudgetModalProps> = ({
+  isOpen,
+  onClose,
+  budgetToEdit,
+}) => {
   const formId = useId();
+  const isEditing = Boolean(budgetToEdit);
+  const financeCategories = useFinanceCategories();
+  const categoryOptions = useMemo(() => {
+    const set = new Set<string>([...BUDGET_CATEGORIES, ...financeCategories.map((c) => c.name)]);
+    return Array.from(set);
+  }, [financeCategories]);
+
   const [name, setName] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
   const [categoryMode, setCategoryMode] = useState<string>('Food & Dining');
@@ -76,6 +93,48 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const createMutation = useCreateBudget();
+  const updateMutation = useUpdateBudget();
+  const isSaving = createMutation.isPending || updateMutation.isPending;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (budgetToEdit) {
+      setName(budgetToEdit.name || '');
+      setTargetAmount(String(budgetToEdit.targetAmount ?? ''));
+      const cat = budgetToEdit.category || 'Food & Dining';
+      if (categoryOptions.includes(cat)) {
+        setCategoryMode(cat);
+        setCustomCategory('');
+      } else {
+        setCategoryMode('__custom__');
+        setCustomCategory(cat);
+      }
+      setPeriod(budgetToEdit.period || 'monthly');
+      setIsSpecial(budgetToEdit.isSpecial === 1 ? '1' : '0');
+      const meta = getBudgetExtendedMeta(budgetToEdit.id).durationDays
+        ? getBudgetExtendedMeta(budgetToEdit.id)
+        : getBudgetExtendedMeta(budgetToEdit.name);
+      setDurationDays(String(meta.durationDays ?? (budgetToEdit.period === 'weekly' ? 7 : budgetToEdit.period === 'yearly' ? 365 : 30)));
+      setStartDate(meta.startDate || budgetToEdit.startDate || new Date().toISOString().slice(0, 10));
+      setWarningThreshold(String(meta.warningThreshold ?? 80));
+      setRollover(Boolean(meta.rollover));
+      setNotes(meta.notes || '');
+      setShowAdvanced(Boolean(meta.notes || meta.rollover));
+    } else {
+      setName('');
+      setTargetAmount('');
+      setCategoryMode('Food & Dining');
+      setCustomCategory('');
+      setPeriod('monthly');
+      setDurationDays('30');
+      setStartDate(new Date().toISOString().slice(0, 10));
+      setWarningThreshold('80');
+      setRollover(false);
+      setIsSpecial('0');
+      setNotes('');
+      setShowAdvanced(false);
+    }
+  }, [isOpen, budgetToEdit, categoryOptions]);
 
   const effectiveCategory =
     categoryMode === '__custom__'
@@ -107,14 +166,6 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
     }
 
     try {
-      const res = await createMutation.mutateAsync({
-        name: name.trim(),
-        targetAmount: numAmount,
-        category: effectiveCategory,
-        period,
-        isSpecial: parseInt(isSpecial, 10),
-      });
-
       const meta = {
         durationDays: parseInt(durationDays, 10) || 30,
         startDate,
@@ -123,19 +174,42 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
         rollover,
         notes: notes.trim() || undefined,
       };
-      if (res?.budget?.id) saveBudgetExtendedMeta(res.budget.id, meta);
-      saveBudgetExtendedMeta(name.trim(), meta);
 
-      toast.success('Budget created', {
-        description: `${name.trim()} · ${durationDays} days (${effectiveCategory})`,
-      });
+      if (isEditing && budgetToEdit) {
+        await updateMutation.mutateAsync({
+          id: budgetToEdit.id,
+          name: name.trim(),
+          targetAmount: numAmount,
+          category: effectiveCategory,
+          period,
+          isSpecial: parseInt(isSpecial, 10),
+        });
+        saveBudgetExtendedMeta(budgetToEdit.id, meta);
+        saveBudgetExtendedMeta(name.trim(), meta);
+        toast.success('Budget updated', {
+          description: `${name.trim()} · ${durationDays} days (${effectiveCategory})`,
+        });
+      } else {
+        const res = await createMutation.mutateAsync({
+          name: name.trim(),
+          targetAmount: numAmount,
+          category: effectiveCategory,
+          period,
+          isSpecial: parseInt(isSpecial, 10),
+        });
+        if (res?.budget?.id) saveBudgetExtendedMeta(res.budget.id, meta);
+        saveBudgetExtendedMeta(name.trim(), meta);
+        toast.success('Budget created', {
+          description: `${name.trim()} · ${durationDays} days (${effectiveCategory})`,
+        });
+      }
 
       setName('');
       setTargetAmount('');
       setNotes('');
       onClose();
     } catch (err) {
-      toast.error('Could not save budget', {
+      toast.error(isEditing ? 'Could not update budget' : 'Could not save budget', {
         description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
@@ -148,26 +222,71 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
         if (!open) onClose();
       }}
       size="md"
-      isDismissable={!createMutation.isPending}
+      isDismissable={!isSaving}
     >
       <ModalHeader
-        title="New Category Budget"
-        description="Set cap, timeline duration, matched category, and alert rules."
+        title={isEditing ? 'Edit Category Budget' : 'New Category Budget'}
+        titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>
-        <form id={formId} onSubmit={handleSubmit} className="space-y-4 py-0.5">
-          <Input
-            label="Budget label"
-            placeholder="e.g. Dining Out & Takeaway"
-            value={name}
-            onChange={setName}
-            isRequired
-          />
+        <form id={formId} onSubmit={handleSubmit} className="space-y-3 py-0.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Input
+              label={<span className={SOFT_FIELD_LABEL}>Budget label</span>}
+              placeholder="e.g. Dining Out & Takeaway"
+              value={name}
+              onChange={setName}
+              isRequired
+            />
+
+            <Select
+              label={<span className={SOFT_FIELD_LABEL}>Matched category</span>}
+              selectedKey={categoryMode}
+              onSelectionChange={(key) => {
+                if (key != null) setCategoryMode(String(key));
+              }}
+              className="w-full"
+              triggerClassName="w-full h-9"
+              popoverClassName="w-(--trigger-width)"
+            >
+              {categoryOptions.map((cat) => {
+                const style = getCategoryStyle(cat);
+                const Icon = style.icon;
+                return (
+                  <SelectItem key={cat} id={cat} textValue={cat}>
+                    <span
+                      className="flex size-5 shrink-0 items-center justify-center rounded-full"
+                      style={{
+                        color: style.color,
+                        backgroundColor: `${style.color}1a`,
+                      }}
+                    >
+                      <Icon className="size-3" />
+                    </span>
+                    <span className="truncate">{cat}</span>
+                  </SelectItem>
+                );
+              })}
+              <SelectItem id="__custom__" textValue="Custom category">
+                + Custom category
+              </SelectItem>
+            </Select>
+          </div>
+
+          {categoryMode === '__custom__' && (
+            <Input
+              label={<span className={SOFT_FIELD_LABEL}>Custom category name</span>}
+              placeholder="e.g. Freelance Gear"
+              value={customCategory}
+              onChange={setCustomCategory}
+              isRequired
+            />
+          )}
 
           <div className="space-y-1.5">
             <Input
-              label="Spending limit"
+              label={<span className={SOFT_FIELD_LABEL}>Spending limit</span>}
               type="number"
               inputMode="decimal"
               placeholder="5000.00"
@@ -176,7 +295,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
               inputClassName="font-mono font-semibold tabular-nums"
               isRequired
             />
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <div className="flex flex-wrap items-center gap-1.5">
               {LIMIT_PRESETS.map((preset) => (
                 <button
                   key={preset}
@@ -190,70 +309,27 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
             </div>
           </div>
 
-          <Select
-            label="Matched category"
-            selectedKey={categoryMode}
-            onSelectionChange={(key) => {
-              if (key != null) setCategoryMode(String(key));
-            }}
-            className="w-full"
-            triggerClassName="w-full"
-            popoverClassName="w-(--trigger-width)"
-          >
-            {BUDGET_CATEGORIES.map((cat) => {
-              const style = getCategoryStyle(cat);
-              const Icon = style.icon;
-              return (
-                <SelectItem key={cat} id={cat} textValue={cat}>
-                  <span
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full"
-                    style={{
-                      color: style.color,
-                      backgroundColor: `${style.color}1a`,
-                    }}
-                  >
-                    <Icon className="size-3" />
-                  </span>
-                  <span className="truncate">{cat}</span>
-                </SelectItem>
-              );
-            })}
-            <SelectItem id="__custom__" textValue="Custom category">
-              + Custom category
-            </SelectItem>
-          </Select>
-
-          {categoryMode === '__custom__' && (
-            <Input
-              label="Custom category name"
-              placeholder="e.g. Freelance Gear"
-              value={customCategory}
-              onChange={setCustomCategory}
-              isRequired
-            />
-          )}
-
           {/* Budget Timeline & Duration */}
-          <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3.5 space-y-3">
+          <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-caption-1-semibold text-text-primary">
+              <span className={SOFT_FIELD_LABEL}>
                 Budget Timeline
               </span>
-              <span className="font-mono text-[11px] text-text-secondary tabular-nums">
+              <span className="font-mono text-[11px] text-text-tertiary tabular-nums">
                 Ends {endDate}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <Select
-                label="Cycle"
+                label={<span className={SOFT_FIELD_LABEL}>Cycle</span>}
                 selectedKey={period}
                 onSelectionChange={(key) => {
                   if (key) {
                     handlePeriodChange(String(key) as 'weekly' | 'monthly' | 'yearly');
                   }
                 }}
-                triggerClassName="w-full"
+                triggerClassName="w-full h-9"
                 popoverClassName="w-(--trigger-width)"
               >
                 <SelectItem id="weekly" textValue="Weekly">
@@ -268,7 +344,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
               </Select>
 
               <Input
-                label="Duration (days)"
+                label={<span className={SOFT_FIELD_LABEL}>Duration (days)</span>}
                 type="number"
                 inputMode="numeric"
                 value={durationDays}
@@ -277,13 +353,13 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
               />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <div className="grid grid-cols-4 gap-1.5">
               {DURATION_PRESETS.map((p) => (
                 <button
                   key={p.days}
                   type="button"
                   onClick={() => setDurationDays(p.days)}
-                  className={`td-pressable h-6 shrink-0 rounded-full px-2.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                  className={`td-pressable h-6.5 rounded-full px-2 text-[11px] font-semibold cursor-pointer transition-colors ${
                     durationDays === p.days
                       ? 'bg-amber-500 text-zinc-950'
                       : 'border border-separator-border bg-background-primary-default text-text-secondary hover:text-text-primary'
@@ -295,13 +371,14 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
             </div>
 
             <div className="flex flex-col gap-1">
-              <Label>Start date</Label>
+              <Label className={SOFT_FIELD_LABEL}>Start date</Label>
               <DatePicker
                 aria-label="Budget start date"
                 value={startDate ? parseDate(startDate) : null}
                 onChange={(d) => {
                   if (d) setStartDate(d.toString());
                 }}
+                className="w-full justify-start"
               />
             </div>
           </div>
@@ -309,7 +386,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
           <button
             type="button"
             onClick={() => setShowAdvanced((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 text-caption-1-semibold text-accent-600 dark:text-accent-400 hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-caption-1-medium text-accent-600/85 dark:text-accent-400/85 hover:underline cursor-pointer"
           >
             {showAdvanced ? (
               <RiArrowUpSLine className="size-4" aria-hidden />
@@ -320,9 +397,9 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
           </button>
 
           {showAdvanced && (
-            <div className="td-section-collapse space-y-3 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
-              <div className="space-y-1.5">
-                <Label>Warning alert threshold</Label>
+            <div className="td-section-collapse space-y-2.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3">
+              <div className="space-y-1">
+                <Label className={SOFT_OPTIONAL_LABEL}>Warning alert threshold</Label>
                 <SegmentedControl
                   aria-label="Warning alert threshold"
                   selectedKeys={[warningThreshold]}
@@ -330,15 +407,16 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
                     const next = Array.from(keys)[0];
                     if (next) setWarningThreshold(String(next));
                   }}
+                  className="grid w-full grid-cols-3"
                 >
-                  <SegmentedControlItem id="75">75%</SegmentedControlItem>
-                  <SegmentedControlItem id="80">80%</SegmentedControlItem>
-                  <SegmentedControlItem id="90">90%</SegmentedControlItem>
+                  <SegmentedControlItem id="75" className="justify-center">75%</SegmentedControlItem>
+                  <SegmentedControlItem id="80" className="justify-center">80%</SegmentedControlItem>
+                  <SegmentedControlItem id="90" className="justify-center">90%</SegmentedControlItem>
                 </SegmentedControl>
               </div>
 
-              <div className="space-y-1.5">
-                <Label>Budget scope</Label>
+              <div className="space-y-1">
+                <Label className={SOFT_OPTIONAL_LABEL}>Budget scope</Label>
                 <SegmentedControl
                   aria-label="Budget scope"
                   selectedKeys={[isSpecial]}
@@ -346,15 +424,16 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
                     const next = Array.from(keys)[0] as '0' | '1' | undefined;
                     if (next) setIsSpecial(next);
                   }}
+                  className="grid w-full grid-cols-2"
                 >
-                  <SegmentedControlItem id="0">Regular Cashflow</SegmentedControlItem>
-                  <SegmentedControlItem id="1">Capital</SegmentedControlItem>
+                  <SegmentedControlItem id="0" className="justify-center">Regular Cashflow</SegmentedControlItem>
+                  <SegmentedControlItem id="1" className="justify-center">Capital</SegmentedControlItem>
                 </SegmentedControl>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-separator-border bg-background-primary-default px-3 py-2.5">
-                <span className="text-body-2-medium text-text-primary">
-                  Rollover unused balance to next cycle
+              <div className="flex items-center justify-between rounded-xl border border-separator-border bg-background-primary-default px-3 py-2">
+                <span className="text-body-2-medium text-text-secondary">
+                  Rollover unused balance
                 </span>
                 <Switch
                   aria-label="Rollover unused balance"
@@ -364,7 +443,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
               </div>
 
               <Input
-                label="Notes (optional)"
+                label={<span className={SOFT_OPTIONAL_LABEL}>Notes (optional)</span>}
                 placeholder="e.g. Weekend dining cap only"
                 value={notes}
                 onChange={setNotes}
@@ -375,18 +454,18 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({ isOpen, onClose }) => 
       </ModalBody>
 
       <ModalFooter>
-        <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending}>
+        <Button variant="secondary" onClick={onClose} disabled={isSaving}>
           Cancel
         </Button>
         <Button
           type="submit"
           form={formId}
           variant="primary"
-          leadingIcon={RiAddLine}
-          disabled={createMutation.isPending}
+          leadingIcon={isEditing ? RiCheckLine : RiAddLine}
+          disabled={isSaving}
           className="text-text-white"
         >
-          {createMutation.isPending ? 'Saving...' : 'Save Budget'}
+          {isSaving ? 'Saving...' : isEditing ? 'Update Budget' : 'Save Budget'}
         </Button>
       </ModalFooter>
     </Modal>

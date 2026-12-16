@@ -9,22 +9,25 @@ import {
   Calendar,
   SlidersHorizontal,
   Plus,
-  Search,
-  Sparkles,
-  ExternalLink
+  ExternalLink,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { DatePicker } from '@/components/base/date-picker/date-picker';
+import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
+import { cx } from '@/utils/cx';
 import type {
   LedgerSummary,
   Transaction,
   BudgetsResponse,
   SavingsResponse,
-  FinanceAnalyticsResponse
+  FinanceAnalyticsResponse,
 } from '../types';
-import { formatCurrency } from '../hooks/useFinance';
+import { formatCurrency, useDeleteTransaction } from '../hooks/useFinance';
 import { getCategoryStyle } from './LedgerTable';
 
 interface FinanceOverviewDemoProps {
+  accountsSlot?: React.ReactNode;
   summary?: LedgerSummary;
   transactions: Transaction[];
   budgetsData?: BudgetsResponse;
@@ -34,7 +37,8 @@ interface FinanceOverviewDemoProps {
   theme: 'dark' | 'light';
   hideBalances?: boolean;
   onOpenTransactionModal: (type: 'income' | 'expense', isSpecial?: number) => void;
-  onSwitchTab: (tab: 'ledger' | 'budgets' | 'savings' | 'bills' | 'loans' | 'analytics') => void;
+  onEditTransaction?: (tx: Transaction) => void;
+  onSwitchTab: (tab: 'ledger' | 'wallets' | 'budgets' | 'savings' | 'bills' | 'loans' | 'categories' | 'analytics') => void;
 }
 
 function toISODateString(date: Date): string {
@@ -45,22 +49,22 @@ function toISODateString(date: Date): string {
 }
 
 export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
+  accountsSlot,
   summary,
   transactions,
   budgetsData,
   savingsData,
   analyticsData: _analyticsData,
   currency,
-  theme,
+  theme: _theme,
   hideBalances = false,
   onOpenTransactionModal,
-  onSwitchTab
+  onEditTransaction,
+  onSwitchTab,
 }) => {
-  const isDark = theme === 'dark';
   const displayMoney = (amount: number) =>
     hideBalances ? '••••••' : formatCurrency(amount, currency);
 
-  // Date Picker State (defaults to Today)
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const dateTriggerRef = useRef<HTMLButtonElement>(null);
@@ -70,11 +74,10 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
     ? 'Today'
     : currentDate.toLocaleDateString('en-US', {
         month: 'short',
-        day: 'numeric'
+        day: 'numeric',
       });
   const calendarValue = parseDate(toISODateString(currentDate));
 
-  // Real Ledger Metrics from Cloudflare D1 Backend
   const totalBalance = summary?.totalBalance ?? 0;
   const monthlyIncome = summary?.monthlyIncome ?? 0;
   const monthlyExpense = summary?.monthlyExpense ?? 0;
@@ -87,14 +90,12 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
         : 0;
   const incomeBarPercent = hasCashflow ? Math.max(0, 100 - expenseBarPercent) : 0;
 
-  // Monthly Budget Metrics
   const totalBudgetLimit = budgetsData?.overview?.totalTarget ?? 0;
   const totalBudgetSpent = budgetsData?.overview?.totalSpent ?? 0;
   const budgetDifference = totalBudgetLimit - totalBudgetSpent;
   const budgetOverPercentage =
     totalBudgetLimit > 0 ? Math.round((totalBudgetSpent / totalBudgetLimit) * 100) : 0;
 
-  // Savings Metrics
   const totalSavings = savingsData?.summary?.totalSaved ?? 0;
   const activeSavingsCount = savingsData?.summary?.activePotsCount ?? 0;
   const potsList = savingsData?.savings ?? [];
@@ -102,7 +103,6 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
   const savingsPercent =
     totalSavingsTarget > 0 ? Math.min(100, Math.round((totalSavings / totalSavingsTarget) * 100)) : 0;
 
-  // Compact Goals items
   const goals = [
     ...(totalBudgetLimit > 0
       ? [
@@ -112,8 +112,8 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
             current: totalBudgetSpent,
             target: totalBudgetLimit,
             percent: Math.min(100, budgetOverPercentage),
-            color: totalBudgetSpent > totalBudgetLimit ? 'bg-rose-500' : 'bg-violet-500'
-          }
+            color: totalBudgetSpent > totalBudgetLimit ? 'bg-rose-500' : 'bg-amber-500',
+          },
         ]
       : []),
     ...potsList.slice(0, 3).map((p) => ({
@@ -122,413 +122,406 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
       current: p.currentAmount,
       target: p.targetAmount,
       percent: p.targetAmount > 0 ? Math.min(100, Math.round((p.currentAmount / p.targetAmount) * 100)) : 0,
-      color: 'bg-emerald-500'
-    }))
+      color: 'bg-teal-500',
+    })),
   ];
 
-  // Recent transactions list (Real database transactions)
-  const recentTransactions: Transaction[] = transactions.slice(0, 8);
+  const recentTransactions: Transaction[] = transactions.slice(0, 6);
   const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
+  const deleteTransactionMutation = useDeleteTransaction();
 
-  // Copilot insight state
-  const [showCopilotInsight, setShowCopilotInsight] = useState(false);
-
-  const cardSurface = isDark
-    ? 'bg-[#10131d] border-zinc-800/90 text-white'
-    : 'bg-white border-zinc-200 text-zinc-900 shadow-sm';
+  const handleDeleteTx = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (window.confirm('Delete this transaction record?')) {
+      await deleteTransactionMutation.mutateAsync(id);
+      if (expandedTxId === id) setExpandedTxId(null);
+    }
+  };
 
   return (
-    <div className="space-y-3 sm:space-y-5">
-      {/* ── Single-Row Date & Action Bar ── */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center">
-          <button
-            ref={dateTriggerRef}
-            type="button"
-            onClick={() => setIsDatePickerOpen((prev) => !prev)}
-            aria-label="Select date"
-            aria-expanded={isDatePickerOpen}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors duration-150 ${
-              isTodaySelected
-                ? isDark
-                  ? 'bg-zinc-800/90 border-zinc-700 text-cyan-300 hover:bg-zinc-800'
-                  : 'bg-cyan-50 border-cyan-200 text-cyan-700 hover:bg-cyan-100/70'
-                : isDark
-                  ? 'bg-[#10131d] border-zinc-800 text-zinc-200 hover:border-zinc-700'
-                  : 'bg-white border-zinc-200 text-zinc-800 hover:bg-zinc-50'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5 shrink-0" />
-            <span>{dateLabel}</span>
-          </button>
+    <div className="space-y-5">
+      {/* ── Laptop ~36/64 Bento Split: Left = Accounts Deck (~36%) | Right = Date + KPI Bento (~64%) ── */}
+      <div className={cx(
+        'grid grid-cols-1 gap-5 items-start',
+        accountsSlot ? 'lg:grid-cols-[minmax(0,36fr)_minmax(0,64fr)]' : ''
+      )}>
+        {accountsSlot && <div className="min-w-0">{accountsSlot}</div>}
 
-          <DatePicker
-            triggerRef={dateTriggerRef}
-            isOpen={isDatePickerOpen}
-            onOpenChange={setIsDatePickerOpen}
-            value={calendarValue}
-            onChange={(nextDate) => {
-              if (nextDate) {
-                setCurrentDate(new Date(nextDate.year, nextDate.month - 1, nextDate.day));
-              }
-            }}
-            aria-label="Overview date picker"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onSwitchTab('analytics')}
-            title="Filter & Analytics"
-            aria-label="Filter and Analytics"
-            className={`h-9 w-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors duration-150 ${
-              isDark
-                ? 'bg-[#10131d] border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800'
-                : 'bg-white border-zinc-200 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTransactionModal('expense', 0)}
-            title="Add Transaction"
-            aria-label="Add Transaction"
-            className="h-9 w-9 rounded-full bg-cyan-400 hover:bg-cyan-300 active:scale-[0.97] text-zinc-950 flex items-center justify-center cursor-pointer transition-colors duration-150 shadow-sm shadow-cyan-400/25"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-          </button>
-        </div>
-      </div>
-
-      {/* ── 5-Tile Bento Grid (3 + 2): Income / Expenses / Balance + Monthly Budget / Savings ── */}
-      <div className="space-y-2 sm:space-y-3">
-        {/* Top Row: Income | Expenses | Balance */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          {/* Income */}
-          <div className={`px-2.5 py-3 sm:p-4 rounded-2xl border min-w-0 flex flex-col justify-between ${cardSurface}`}>
-            <div className="flex items-center gap-1 min-w-0">
-              <div className="w-5 h-5 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400 shrink-0">
-                <ArrowUpRight className="w-3 h-3 sm:w-4 sm:h-4" />
-              </div>
-              <span
-                className={`text-[11px] sm:text-xs font-semibold tracking-tight ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+        <div className="min-w-0 space-y-3">
+          {/* Date & Quick Actions Row */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center">
+              <button
+                ref={dateTriggerRef}
+                type="button"
+                onClick={() => setIsDatePickerOpen((prev) => !prev)}
+                aria-label="Select date"
+                aria-expanded={isDatePickerOpen}
+                className="td-pressable h-8.5 px-3.5 rounded-full border border-border-button-default bg-background-primary-default hover:bg-background-secondary-default text-xs font-semibold text-text-primary flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
-                Income
-              </span>
+                <Calendar className="size-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span>{dateLabel}</span>
+              </button>
+
+              <DatePicker
+                triggerRef={dateTriggerRef}
+                isOpen={isDatePickerOpen}
+                onOpenChange={setIsDatePickerOpen}
+                value={calendarValue}
+                onChange={(nextDate) => {
+                  if (nextDate) {
+                    setCurrentDate(new Date(nextDate.year, nextDate.month - 1, nextDate.day));
+                  }
+                }}
+                aria-label="Overview date picker"
+              />
             </div>
-            <div className="mt-1.5 sm:mt-2.5 text-base sm:text-2xl font-extrabold font-mono tabular-nums tracking-tight text-emerald-400 truncate">
-              {displayMoney(monthlyIncome)}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSwitchTab('analytics')}
+                title="Analytics"
+                aria-label="Open Analytics"
+                className="td-pressable size-8.5 rounded-full border border-border-button-default bg-background-primary-default hover:bg-background-secondary-default text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer shadow-xs"
+              >
+                <SlidersHorizontal className="size-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenTransactionModal('expense', 0)}
+                title="Add Transaction"
+                aria-label="Add Transaction"
+                className="td-pressable size-8.5 rounded-full bg-button-primary hover:bg-button-primary-hover text-text-white flex items-center justify-center cursor-pointer shadow-xs"
+              >
+                <Plus className="size-4 stroke-[2.5]" />
+              </button>
             </div>
           </div>
 
-          {/* Expenses (with integrated razor-thin Expense-vs-Income ratio bar) */}
-          <div className={`px-2.5 py-3 sm:p-4 rounded-2xl border min-w-0 flex flex-col justify-between ${cardSurface}`}>
-            <div>
-              <div className="flex items-center gap-1 min-w-0">
-                <div className="w-5 h-5 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
-                  <ArrowDownLeft className="w-3 h-3 sm:w-4 sm:h-4" />
-                </div>
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold tracking-tight ${
-                    isDark ? 'text-zinc-400' : 'text-zinc-500'
-                  }`}
-                >
-                  Spent
-                </span>
-              </div>
-              <div className="mt-1.5 sm:mt-2.5 text-base sm:text-2xl font-extrabold font-mono tabular-nums tracking-tight text-rose-400 truncate">
-                {displayMoney(monthlyExpense)}
-              </div>
-            </div>
-
-            <div
-              className={`mt-2 w-full h-1 rounded-full overflow-hidden flex ${
-                isDark ? 'bg-zinc-800' : 'bg-zinc-200'
-              }`}
-              title={`Expenses vs Income: ${expenseBarPercent}%`}
-              aria-label={`Expense to income ratio ${expenseBarPercent}%`}
-            >
-              {expenseBarPercent > 0 && (
-                <div
-                  className="h-full bg-rose-500 transition-[width] duration-500"
-                  style={{ width: `${expenseBarPercent}%` }}
-                />
-              )}
-              {incomeBarPercent > 0 && (
-                <div
-                  className="h-full bg-emerald-500 transition-[width] duration-500"
-                  style={{ width: `${incomeBarPercent}%` }}
-                />
-              )}
-            </div>
-          </div>
-
-          {/* Balance */}
-          <div className={`px-2.5 py-3 sm:p-4 rounded-2xl border min-w-0 flex flex-col justify-between ${cardSurface}`}>
-            <div className="flex items-center gap-1 min-w-0">
-              <div className="w-5 h-5 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-400 shrink-0">
-                <Wallet className="w-3 h-3 sm:w-4 sm:h-4" />
-              </div>
-              <span
-                className={`text-[11px] sm:text-xs font-semibold tracking-tight ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
-              >
-                Balance
-              </span>
-            </div>
-            <div
-              className={`mt-1.5 sm:mt-2.5 text-base sm:text-2xl font-extrabold font-mono tabular-nums tracking-tight truncate ${
-                totalBalance >= 0 ? 'text-cyan-400' : 'text-rose-400'
-              }`}
-            >
-              {displayMoney(totalBalance)}
-            </div>
-          </div>
-        </div>
-
-        {/* Second Row: Monthly Budget | Savings */}
-        <div className="grid grid-cols-2 gap-2 sm:gap-3">
-          {/* Monthly Budget Card */}
-          <button
-            type="button"
-            onClick={() => onSwitchTab('budgets')}
-            className={`p-3 sm:p-4 rounded-2xl border text-left cursor-pointer transition-colors duration-150 ${cardSurface} ${
-              isDark ? 'hover:border-zinc-700' : 'hover:border-zinc-300'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
-                  <Target className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </div>
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold tracking-tight truncate ${
-                    isDark ? 'text-zinc-400' : 'text-zinc-500'
-                  }`}
-                >
-                  Budget
-                </span>
-              </div>
-              <ExternalLink className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`} />
-            </div>
-
-            <div
-              className={`mt-2 text-base sm:text-xl font-extrabold font-mono tabular-nums tracking-tight truncate ${
-                budgetDifference < 0 ? 'text-rose-400' : 'text-amber-400'
-              }`}
-            >
-              {displayMoney(budgetDifference)}
-            </div>
-
-            <div className="mt-1.5 space-y-1">
-              <div
-                className={`flex justify-between gap-1 text-[10px] sm:text-[11px] font-mono tabular-nums ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
-              >
-                <span className="truncate">{displayMoney(totalBudgetSpent)}</span>
-                <span className="truncate">/ {displayMoney(totalBudgetLimit)}</span>
-              </div>
-              <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`}>
-                <div
-                  className={`h-full rounded-full transition-[width] duration-500 ${
-                    totalBudgetSpent > totalBudgetLimit ? 'bg-rose-500' : 'bg-amber-400'
-                  }`}
-                  style={{ width: `${Math.min(100, budgetOverPercentage)}%` }}
-                />
-              </div>
-            </div>
-          </button>
-
-          {/* Savings Card */}
-          <button
-            type="button"
-            onClick={() => onSwitchTab('savings')}
-            className={`p-3 sm:p-4 rounded-2xl border text-left cursor-pointer transition-colors duration-150 ${cardSurface} ${
-              isDark ? 'hover:border-zinc-700' : 'hover:border-zinc-300'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center text-violet-400 shrink-0">
-                  <PiggyBank className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </div>
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate ${
-                    isDark ? 'text-zinc-400' : 'text-zinc-500'
-                  }`}
-                >
-                  Savings
-                </span>
-              </div>
-              <ExternalLink className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`} />
-            </div>
-
-            <div className="mt-2 text-base sm:text-xl font-extrabold font-mono tabular-nums tracking-tight text-violet-400 truncate">
-              {displayMoney(totalSavings)}
-            </div>
-
-            <div className="mt-1.5 space-y-1">
-              <div className={`text-[10px] sm:text-[11px] font-mono truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                {activeSavingsCount} active {activeSavingsCount === 1 ? 'pot' : 'pots'}
-              </div>
-              <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`}>
-                <div
-                  className="h-full rounded-full bg-violet-500 transition-[width] duration-500"
-                  style={{ width: `${savingsPercent}%` }}
-                />
-              </div>
-            </div>
-          </button>
-        </div>
-
-        {/* Compact Goals Strip (shown only when goals exist to avoid mobile scroll bloat) */}
-        {goals.length > 0 && (
-          <div className={`p-3 sm:p-4 rounded-2xl border ${cardSurface}`}>
-            <div className="flex items-center justify-between mb-2">
-              <span
-                className={`text-[11px] sm:text-xs font-bold uppercase tracking-wider ${
-                  isDark ? 'text-zinc-300' : 'text-zinc-700'
-                }`}
-              >
-                Goals
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded-full">
-                {goals.length} ACTIVE
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {goals.map((g) => (
-                <div key={g.id} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className={`font-medium truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                      {g.name}
-                    </span>
-                    <span className="font-mono tabular-nums text-[10px] text-zinc-400 shrink-0">
-                      {displayMoney(g.current)} / {displayMoney(g.target)}
-                    </span>
+          {/* Merged 3-Part KPI Card: Income | Spent | Balance */}
+          <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+            <div className="grid grid-cols-3 divide-x divide-separator-border">
+              <div className="min-w-0 px-3 py-3 sm:px-4 flex flex-col justify-between">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="size-5.5 rounded-md bg-emerald-500/12 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <ArrowUpRight className="size-3" />
                   </div>
-                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`}>
+                  <span className="text-[11px] font-semibold text-text-secondary truncate">Income</span>
+                </div>
+                <div className="mt-1.5 font-mono text-sm sm:text-lg font-bold tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400 truncate">
+                  <FlipCounter value={displayMoney(monthlyIncome)} />
+                </div>
+              </div>
+
+              <div className="min-w-0 px-3 py-3 sm:px-4 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="size-5.5 rounded-md bg-rose-500/12 border border-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+                      <ArrowDownLeft className="size-3" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-text-secondary truncate">Spent</span>
+                  </div>
+                  <div className="mt-1.5 font-mono text-sm sm:text-lg font-bold tabular-nums tracking-tight text-rose-600 dark:text-rose-400 truncate">
+                    <FlipCounter value={displayMoney(monthlyExpense)} />
+                  </div>
+                </div>
+
+                <div
+                  className="mt-1.5 w-full h-1 rounded-full overflow-hidden flex bg-background-tertiary-default"
+                  title={`Expenses vs Income: ${expenseBarPercent}%`}
+                >
+                  {expenseBarPercent > 0 && (
                     <div
-                      className={`h-full rounded-full transition-[width] duration-500 ${g.color}`}
-                      style={{ width: `${g.percent}%` }}
+                      className="h-full bg-rose-500 transition-[width] duration-500"
+                      style={{ width: `${expenseBarPercent}%` }}
+                    />
+                  )}
+                  {incomeBarPercent > 0 && (
+                    <div
+                      className="h-full bg-emerald-500 transition-[width] duration-500"
+                      style={{ width: `${incomeBarPercent}%` }}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="min-w-0 px-3 py-3 sm:px-4 flex flex-col justify-between">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="size-5.5 rounded-md bg-sky-500/12 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+                    <Wallet className="size-3" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-text-secondary truncate">Balance</span>
+                </div>
+                <div
+                  className={cx(
+                    'mt-1.5 font-mono text-sm sm:text-lg font-bold tabular-nums tracking-tight truncate',
+                    totalBalance >= 0
+                      ? 'text-text-primary'
+                      : 'text-rose-600 dark:text-rose-400'
+                  )}
+                >
+                  <FlipCounter value={displayMoney(totalBalance)} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Merged 2-Part Card: Budget | Savings */}
+          <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+            <div className="grid grid-cols-2 divide-x divide-separator-border">
+              <button
+                type="button"
+                onClick={() => onSwitchTab('budgets')}
+                className="min-w-0 p-3 sm:p-3.5 text-left hover:bg-background-secondary-default/50 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="size-5.5 rounded-md bg-amber-500/12 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                      <Target className="size-3" />
+                    </div>
+                    <span className="text-caption-1-semibold text-text-secondary truncate">Budget</span>
+                  </div>
+                  <ExternalLink className="size-3 text-text-tertiary shrink-0" />
+                </div>
+
+                <div
+                  className={cx(
+                    'mt-1.5 font-mono text-base sm:text-xl font-bold tabular-nums tracking-tight truncate',
+                    budgetDifference < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-text-primary'
+                  )}
+                >
+                  {displayMoney(budgetDifference)}
+                </div>
+
+                <div className="mt-1.5 space-y-1">
+                  <div className="flex justify-between gap-1 text-[10.5px] font-mono text-text-tertiary tabular-nums">
+                    <span className="truncate">{displayMoney(totalBudgetSpent)}</span>
+                    <span className="truncate">/ {displayMoney(totalBudgetLimit)}</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full overflow-hidden bg-background-tertiary-default">
+                    <div
+                      className={cx(
+                        'h-full rounded-full transition-[width] duration-500',
+                        totalBudgetSpent > totalBudgetLimit ? 'bg-rose-500' : 'bg-amber-500'
+                      )}
+                      style={{ width: `${Math.min(100, budgetOverPercentage)}%` }}
                     />
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+              </button>
 
-      {/* ── Tier 3: Recent Transactions (Full Width; Donut Chart moved to Analytics) ── */}
-      <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border ${cardSurface}`}>
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-bold tracking-tight">Recent Transactions</h3>
-
-          <button
-            type="button"
-            onClick={() => onSwitchTab('ledger')}
-            className="text-xs text-cyan-400 hover:text-cyan-300 font-medium flex items-center space-x-1 cursor-pointer"
-          >
-            <span>View full ledger</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
-        </div>
-
-        <div className="space-y-2.5">
-          {recentTransactions.length === 0 ? (
-            <div className={`py-10 text-center space-y-2 ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
-              <Wallet className="w-8 h-8 text-zinc-600 mx-auto" />
-              <p className="text-xs">No transactions recorded yet</p>
               <button
                 type="button"
-                onClick={() => onOpenTransactionModal('expense')}
-                className="text-cyan-400 hover:text-cyan-300 text-xs font-semibold cursor-pointer"
+                onClick={() => onSwitchTab('savings')}
+                className="min-w-0 p-3 sm:p-3.5 text-left hover:bg-background-secondary-default/50 transition-colors cursor-pointer"
               >
-                + Add First Transaction
-              </button>
-            </div>
-          ) : (
-            recentTransactions.map((tx) => {
-              const categoryStyle = getCategoryStyle(tx.category);
-              const Icon = categoryStyle.icon;
-              const isIncome = tx.type === 'income';
-              const isExpanded = expandedTxId === tx.id;
-              const txTitle = tx.payee || tx.description || tx.category;
-
-              return (
-                <div
-                  key={tx.id}
-                  className={`flex items-center justify-between p-3 rounded-2xl border transition-colors duration-150 ${
-                    isDark
-                      ? 'bg-zinc-900/50 border-zinc-800/60 hover:bg-zinc-900 hover:border-zinc-700'
-                      : 'bg-zinc-50 border-zinc-200/80 hover:bg-zinc-100 hover:border-zinc-300'
-                  }`}
-                >
-                  <div className="flex items-center space-x-3 min-w-0">
-                    <div
-                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 border ${categoryStyle.lightBg} ${categoryStyle.darkBg}`}
-                    >
-                      <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="size-5.5 rounded-md bg-teal-500/12 border border-teal-500/20 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
+                      <PiggyBank className="size-3" />
                     </div>
-
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedTxId((prev) => (prev === tx.id ? null : tx.id))}
-                          aria-expanded={isExpanded}
-                          title="Click to toggle category"
-                          className={`text-left text-xs font-semibold truncate cursor-pointer transition-colors duration-150 ${
-                            isDark
-                              ? 'text-zinc-200 hover:text-cyan-300'
-                              : 'text-zinc-800 hover:text-cyan-700'
-                          }`}
-                        >
-                          {txTitle}
-                        </button>
-
-                        {isExpanded && tx.category && (
-                          <span
-                            className={`td-badge-enter inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${categoryStyle.lightBg} ${categoryStyle.darkBg}`}
-                          >
-                            {tx.category}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] text-zinc-500 font-mono truncate">
-                        {tx.accountName || 'Cash'}
-                      </div>
-                    </div>
+                    <span className="text-caption-1-semibold text-text-secondary truncate">Savings</span>
                   </div>
+                  <ExternalLink className="size-3 text-text-tertiary shrink-0" />
+                </div>
 
-                  <div className="text-right shrink-0 ml-2">
+                <div className="mt-1.5 font-mono text-base sm:text-xl font-bold tabular-nums tracking-tight text-teal-600 dark:text-teal-400 truncate">
+                  {displayMoney(totalSavings)}
+                </div>
+
+                <div className="mt-1.5 space-y-1">
+                  <div className="text-[10.5px] font-mono text-text-tertiary truncate">
+                    {activeSavingsCount} active {activeSavingsCount === 1 ? 'pot' : 'pots'}
+                  </div>
+                  <div className="w-full h-1.5 rounded-full overflow-hidden bg-background-tertiary-default">
                     <div
-                      className={`text-xs font-mono tabular-nums font-bold ${
-                        isIncome ? 'text-emerald-400' : isDark ? 'text-zinc-200' : 'text-zinc-900'
-                      }`}
-                    >
-                      {hideBalances ? '••••••' : `${isIncome ? '+' : '-'}${formatCurrency(tx.amount, currency)}`}
-                    </div>
-                    <div className="text-[10px] text-zinc-500 font-mono">
-                      {new Date(tx.date || tx.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
+                      className="h-full rounded-full bg-teal-500 transition-[width] duration-500"
+                      style={{ width: `${savingsPercent}%` }}
+                    />
                   </div>
                 </div>
-              );
-            })
+              </button>
+            </div>
+          </div>
+
+          {goals.length > 0 && (
+            <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default p-3.5 shadow-card">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-caption-1-semibold text-text-secondary">Active Goals</span>
+                <span className="font-mono text-[10px] font-semibold text-text-tertiary">
+                  {goals.length} active
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {goals.map((g) => (
+                  <div key={g.id} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-text-primary truncate">{g.name}</span>
+                      <span className="font-mono tabular-nums text-[10px] text-text-tertiary shrink-0">
+                        {displayMoney(g.current)} / {displayMoney(g.target)}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full overflow-hidden bg-background-tertiary-default">
+                      <div
+                        className={cx('h-full rounded-full transition-[width] duration-500', g.color)}
+                        style={{ width: `${g.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       </div>
 
+      {/* ── Recent Transactions Bento Card Grid (Clean on both Mobile & Laptop) ── */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-body-semibold text-text-primary tracking-tight">
+            Recent Activity
+          </h3>
+
+          <button
+            type="button"
+            onClick={() => onSwitchTab('ledger')}
+            className="text-caption-1-semibold text-accent-600 dark:text-accent-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>View all</span>
+            <ExternalLink className="size-3" />
+          </button>
+        </div>
+
+        {recentTransactions.length === 0 ? (
+          <div className="rounded-3xl border border-separator-border bg-background-primary-default py-10 text-center shadow-card space-y-2">
+            <Wallet className="size-7 text-text-tertiary mx-auto" />
+            <p className="text-caption-1-regular text-text-secondary">No transactions recorded yet</p>
+            <button
+              type="button"
+              onClick={() => onOpenTransactionModal('expense')}
+              className="text-caption-1-semibold text-accent-600 dark:text-accent-400 hover:underline cursor-pointer"
+            >
+              + Add First Transaction
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {recentTransactions.map((tx) => {
+              const categoryStyle = getCategoryStyle(tx.category);
+              const Icon = categoryStyle.icon;
+              const isIncome = tx.type === 'income';
+              const isExpanded = expandedTxId === tx.id;
+              const cleanBillTitle =
+                !tx.payee && tx.description && /^Bill Payment:/i.test(tx.description)
+                  ? tx.description.replace(/^Bill Payment:\s*/i, '').trim()
+                  : null;
+              const txTitle = tx.payee || cleanBillTitle || tx.category;
+              const walletLabel = tx.accountName || 'Cash Wallet';
+
+              return (
+                <article
+                  key={tx.id}
+                  onClick={() => setExpandedTxId((prev) => (prev === tx.id ? null : tx.id))}
+                  className="td-card-interactive rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default px-3.5 py-2.5 shadow-card hover:border-border-button-hover cursor-pointer"
+                >
+                  {/* Compact Default Row: Left = Icon + Title + Category | Right = Amount + Wallet */}
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={cx(
+                          'size-9 rounded-full flex items-center justify-center shrink-0 border',
+                          categoryStyle.lightBg,
+                          categoryStyle.darkBg
+                        )}
+                      >
+                        <Icon className="size-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-body-semibold text-text-primary truncate capitalize leading-tight">
+                          {txTitle}
+                        </div>
+                        <div className="text-[11px] text-text-secondary truncate mt-0.5">
+                          {tx.category}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div
+                        className={cx(
+                          'font-mono text-body-semibold tabular-nums leading-tight',
+                          isIncome
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        )}
+                      >
+                        {hideBalances
+                          ? '••••••'
+                          : `${isIncome ? '+' : '-'}${formatCurrency(tx.amount, currency)}`}
+                      </div>
+                      <div className="text-[11px] text-text-tertiary truncate max-w-28 mt-0.5">
+                        {walletLabel}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Expanded Details (revealed only on click, with Edit & Delete in corner) */}
+                  {isExpanded && (
+                    <div className="td-section-collapse mt-2.5 pt-2.5 border-t border-separator-border space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-text-secondary">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono text-text-tertiary tabular-nums">
+                            {tx.date ||
+                              new Date(tx.createdAt).toLocaleDateString()}
+                          </span>
+                          {tx.isSpecial === 1 && (
+                            <span className="inline-flex items-center rounded-full border border-indigo-500/20 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                              Capital
+                            </span>
+                          )}
+                        </div>
+                        {tx.description && (
+                          <span className="text-text-secondary truncate max-w-44">
+                            {tx.description}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1.5">
+                        {onEditTransaction && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditTransaction(tx);
+                            }}
+                            className="td-pressable inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-separator-border bg-background-secondary-default hover:bg-background-secondary-hover text-[11px] font-medium text-text-primary cursor-pointer"
+                          >
+                            <Pencil className="size-3" aria-hidden />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteTx(tx.id, e)}
+                          className="td-pressable inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-rose-500/20 bg-rose-500/8 hover:bg-rose-500/15 text-[11px] font-medium text-rose-600 dark:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="size-3" aria-hidden />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

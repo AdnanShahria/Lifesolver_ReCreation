@@ -47,7 +47,8 @@ export type DrawerPlacement = "start" | "end" | "top" | "bottom";
 export type DrawerSize = "sm" | "md" | "lg";
 
 const styles = sortCx({
-  overlay: "group/drawer fixed inset-x-0 top-0 z-100 flex h-(--visual-viewport-height) p-2 sm:p-3",
+  overlay:
+    "group/drawer fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) transition-[height,top] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
   backdrop: [
     "absolute inset-0 bg-black/40",
     "transition-opacity duration-300 ease-out",
@@ -65,28 +66,35 @@ const styles = sortCx({
   // so Tailwind can see every class.
   placement: {
     end: {
-      overlay: "justify-end",
+      overlay: "justify-end p-2 sm:p-3",
       modal: [
         "h-full",
         "motion-safe:ltr:data-[entering]:translate-x-[calc(100%+24px)] motion-safe:ltr:data-[exiting]:translate-x-[calc(100%+24px)]",
         "motion-safe:rtl:data-[entering]:-translate-x-[calc(100%+24px)] motion-safe:rtl:data-[exiting]:-translate-x-[calc(100%+24px)]",
       ].join(" "),
+      dialog: "rounded-3xl border border-separator-border py-4",
     },
     start: {
-      overlay: "justify-start",
+      overlay: "justify-start p-2 sm:p-3",
       modal: [
         "h-full",
         "motion-safe:ltr:data-[entering]:-translate-x-[calc(100%+24px)] motion-safe:ltr:data-[exiting]:-translate-x-[calc(100%+24px)]",
         "motion-safe:rtl:data-[entering]:translate-x-[calc(100%+24px)] motion-safe:rtl:data-[exiting]:translate-x-[calc(100%+24px)]",
       ].join(" "),
+      dialog: "rounded-3xl border border-separator-border py-4",
     },
     bottom: {
-      overlay: "items-end",
-      modal: "max-h-[85%] motion-safe:data-[entering]:translate-y-[calc(100%+24px)] motion-safe:data-[exiting]:translate-y-[calc(100%+24px)]",
+      overlay: "items-end p-0 sm:p-3",
+      modal:
+        "max-h-[92%] sm:max-h-[85%] motion-safe:data-[entering]:translate-y-full motion-safe:data-[exiting]:translate-y-full sm:motion-safe:data-[entering]:translate-y-[calc(100%+24px)] sm:motion-safe:data-[exiting]:translate-y-[calc(100%+24px)]",
+      dialog:
+        "rounded-t-[26px] rounded-b-none border-x-0 border-b-0 border-t border-separator-border pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:rounded-3xl sm:border sm:py-4",
     },
     top: {
-      overlay: "items-start",
-      modal: "max-h-[85%] motion-safe:data-[entering]:-translate-y-[calc(100%+24px)] motion-safe:data-[exiting]:-translate-y-[calc(100%+24px)]",
+      overlay: "items-start p-0 sm:p-3",
+      modal:
+        "max-h-[88%] sm:max-h-[85%] motion-safe:data-[entering]:-translate-y-full motion-safe:data-[exiting]:-translate-y-full",
+      dialog: "rounded-b-[26px] rounded-t-none border-x-0 border-t-0 border-b border-separator-border py-4 sm:rounded-3xl sm:border",
     },
   },
   // Side drawers only; top and bottom drawers span the screen.
@@ -134,7 +142,11 @@ export function Drawer({
     >
       <div aria-hidden className={styles.backdrop} />
       <AriaModal className={cx(styles.modal, edge.modal, side && styles.size[size])}>
-        <ModalDialog aria-label={ariaLabel} className={cx(styles.dialog, className)}>
+        <ModalDialog
+          aria-label={ariaLabel}
+          showHandle={placement === "bottom"}
+          className={cx(styles.dialog, edge.dialog, className)}
+        >
           {children}
         </ModalDialog>
       </AriaModal>

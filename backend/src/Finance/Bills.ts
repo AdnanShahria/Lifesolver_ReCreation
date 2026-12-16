@@ -141,17 +141,29 @@ billsRoute.post('/bills/:id/pay', async (c) => {
       return jsonError(c, 'Bill not found', 'NOT_FOUND', 404);
     }
 
+    // Optional custom payment amount/date/note for monthly deal variations
+    const rawBody = await c.req.json().catch(() => ({} as Record<string, unknown>));
+    const customAmount =
+      typeof rawBody?.amount === 'number' && Number.isFinite(rawBody.amount) && rawBody.amount > 0
+        ? rawBody.amount
+        : bill.amount;
+    const customDate =
+      typeof rawBody?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawBody.date)
+        ? rawBody.date
+        : new Date().toISOString().slice(0, 10);
+    const customNote = typeof rawBody?.note === 'string' && rawBody.note.trim() ? rawBody.note.trim() : '';
+
     // Atomically mark bill paid and log ledger expense in a single batch
-    const todayStr = new Date().toISOString().slice(0, 10);
     const txId = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const newTx = {
       id: txId,
       userId,
       type: 'expense' as const,
-      amount: bill.amount,
+      amount: customAmount,
       category: bill.category || 'Bills',
-      description: `Bill Payment: ${bill.name}`,
-      date: todayStr,
+      payee: bill.name,
+      description: customNote ? `Bill Payment: ${bill.name} (${customNote})` : `Bill Payment: ${bill.name}`,
+      date: customDate,
       isSpecial: 0,
       budgetId: null,
       taskId: null

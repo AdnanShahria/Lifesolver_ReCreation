@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq, and, desc, sql, lt } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { financeTable, budgetsTable, accountsTable } from '@lifesolver/database';
+import { financeTable, budgetsTable, accountsTable, billsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import type { Env, AppVariables } from '../types';
@@ -433,3 +433,46 @@ const handleDeleteTransaction = async (c: any) => {
 
 ledgerRoute.delete('/transactions/:id', handleDeleteTransaction);
 ledgerRoute.delete('/ledger/:id', handleDeleteTransaction);
+
+// ── Handler: Rename Category Across Ledger, Budgets & Bills ─────────
+const renameCategorySchema = z.object({
+  oldName: z.string().trim().min(1, 'Original category name is required'),
+  newName: z.string().trim().min(1, 'New category name is required')
+});
+
+ledgerRoute.post('/categories/rename', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const body = await c.req.json();
+    const parsed = renameCategorySchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid category rename payload', 'VALIDATION_ERROR', 400);
+    }
+
+    const { oldName, newName } = parsed.data;
+    if (oldName === newName) {
+      return jsonOk(c, { message: 'Category name unchanged' });
+    }
+
+    const db = getDb(c.env);
+    await (db.batch as any)([
+      db
+        .update(financeTable)
+        .set({ category: newName })
+        .where(and(eq(financeTable.userId, userId), eq(financeTable.category, oldName))),
+      db
+        .update(budgetsTable)
+        .set({ category: newName })
+        .where(and(eq(budgetsTable.userId, userId), eq(budgetsTable.category, oldName))),
+      db
+        .update(billsTable)
+        .set({ category: newName })
+        .where(and(eq(billsTable.userId, userId), eq(billsTable.category, oldName)))
+    ]);
+
+    return jsonOk(c, { message: 'Category renamed successfully', oldName, newName });
+  } catch (error: any) {
+    console.error('Rename category error:', error);
+    return jsonError(c, error?.message || 'Failed to rename category', 'CATEGORY_RENAME_ERROR', 500);
+  }
+});

@@ -4,6 +4,7 @@ import {
   RiAddLine,
   RiArrowDownSLine,
   RiArrowUpSLine,
+  RiCheckLine,
 } from '@remixicon/react';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { Button } from '@/components/base/buttons/button';
@@ -22,20 +23,31 @@ import {
 } from '@/components/base/segmented-control/segmented-control';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { toast } from '@/components/base/toast/toast';
+import type { Loan } from '../../types';
 import {
   DEFAULT_ACCOUNTS,
   useAccounts,
   useCreateLoan,
+  useUpdateLoan,
 } from '../../hooks/useFinance';
-import { saveLoanExtendedMeta } from '../../utils/financeCustomMeta';
+import { getLoanExtendedMeta, saveLoanExtendedMeta } from '../../utils/financeCustomMeta';
 
 interface LoanModalProps {
   isOpen: boolean;
   onClose: () => void;
+  loanToEdit?: Loan | null;
 }
 
-export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
+const SOFT_FIELD_LABEL = 'text-caption-1-medium text-text-tertiary/75 font-medium';
+const SOFT_OPTIONAL_LABEL = 'text-[11px] text-text-tertiary/60 font-medium';
+
+export const LoanModal: React.FC<LoanModalProps> = ({
+  isOpen,
+  onClose,
+  loanToEdit,
+}) => {
   const formId = useId();
+  const isEditing = Boolean(loanToEdit);
   const [type, setType] = useState<'given' | 'taken'>('given');
   const [personName, setPersonName] = useState('');
   const [principalAmount, setPrincipalAmount] = useState('');
@@ -71,6 +83,39 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
   );
 
   const createMutation = useCreateLoan();
+  const updateMutation = useUpdateLoan();
+  const isSaving = createMutation.isPending || updateMutation.isPending;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (loanToEdit) {
+      setType(loanToEdit.type);
+      setPersonName(loanToEdit.personName || '');
+      setPrincipalAmount(String(loanToEdit.principalAmount ?? ''));
+      setInterestRate(String(loanToEdit.interestRate ?? 0));
+      setContactInfo(loanToEdit.contactInfo || '');
+      setDueDate(loanToEdit.dueDate || '');
+      setNotes(loanToEdit.notes || '');
+      const meta = getLoanExtendedMeta(loanToEdit.id).installmentSchedule
+        ? getLoanExtendedMeta(loanToEdit.id)
+        : getLoanExtendedMeta(loanToEdit.personName);
+      setInstallmentSchedule(meta.installmentSchedule || 'one_time');
+      if (meta.accountId) setAccountId(meta.accountId);
+      setPriority(meta.priority || 'normal');
+      setShowOptional(Boolean(loanToEdit.interestRate || loanToEdit.contactInfo || loanToEdit.dueDate || loanToEdit.notes));
+    } else {
+      setType('given');
+      setPersonName('');
+      setPrincipalAmount('');
+      setInterestRate('0');
+      setInstallmentSchedule('one_time');
+      setPriority('normal');
+      setContactInfo('');
+      setDueDate('');
+      setNotes('');
+      setShowOptional(false);
+    }
+  }, [isOpen, loanToEdit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,28 +130,45 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
     }
 
     try {
-      const res = await createMutation.mutateAsync({
-        type,
-        personName: personName.trim(),
-        contactInfo: contactInfo.trim() || null,
-        principalAmount: numAmount,
-        interestRate: parseFloat(interestRate) || 0,
-        dueDate: dueDate || null,
-        notes: notes.trim() || null,
-      });
-
       const meta = {
         installmentSchedule,
         accountId: selectedAccount?.id,
         accountName: selectedAccount?.name,
         priority,
       };
-      if (res?.loan?.id) saveLoanExtendedMeta(res.loan.id, meta);
-      saveLoanExtendedMeta(personName.trim(), meta);
 
-      toast.success(type === 'given' ? 'Lent loan recorded' : 'Borrowed loan recorded', {
-        description: `${personName.trim()} · ${numAmount}`,
-      });
+      if (isEditing && loanToEdit) {
+        await updateMutation.mutateAsync({
+          id: loanToEdit.id,
+          type,
+          personName: personName.trim(),
+          contactInfo: contactInfo.trim() || null,
+          principalAmount: numAmount,
+          interestRate: parseFloat(interestRate) || 0,
+          dueDate: dueDate || null,
+          notes: notes.trim() || null,
+        });
+        saveLoanExtendedMeta(loanToEdit.id, meta);
+        saveLoanExtendedMeta(personName.trim(), meta);
+        toast.success('Loan record updated', {
+          description: `${personName.trim()} · ${numAmount}`,
+        });
+      } else {
+        const res = await createMutation.mutateAsync({
+          type,
+          personName: personName.trim(),
+          contactInfo: contactInfo.trim() || null,
+          principalAmount: numAmount,
+          interestRate: parseFloat(interestRate) || 0,
+          dueDate: dueDate || null,
+          notes: notes.trim() || null,
+        });
+        if (res?.loan?.id) saveLoanExtendedMeta(res.loan.id, meta);
+        saveLoanExtendedMeta(personName.trim(), meta);
+        toast.success(type === 'given' ? 'Lent loan recorded' : 'Borrowed loan recorded', {
+          description: `${personName.trim()} · ${numAmount}`,
+        });
+      }
 
       setPersonName('');
       setPrincipalAmount('');
@@ -117,7 +179,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
       setShowOptional(false);
       onClose();
     } catch (err) {
-      toast.error('Could not save loan record', {
+      toast.error(isEditing ? 'Could not update loan record' : 'Could not save loan record', {
         description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
@@ -130,15 +192,15 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
         if (!open) onClose();
       }}
       size="md"
-      isDismissable={!createMutation.isPending}
+      isDismissable={!isSaving}
     >
       <ModalHeader
-        title="Record Loan / Debt"
-        description="Track receivables & payables with interest, schedule, and counterparty info."
+        title={isEditing ? 'Edit Loan / Debt' : 'Record Loan / Debt'}
+        titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>
-        <form id={formId} onSubmit={handleSubmit} className="space-y-4 py-0.5">
+        <form id={formId} onSubmit={handleSubmit} className="space-y-3 py-0.5">
           <SegmentedControl
             aria-label="Loan direction"
             selectedKeys={[type]}
@@ -162,29 +224,31 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
             </SegmentedControlItem>
           </SegmentedControl>
 
-          <Input
-            label={type === 'given' ? 'Borrower name' : 'Lender name'}
-            placeholder="e.g. David Miller, Sarah Lin"
-            value={personName}
-            onChange={setPersonName}
-            isRequired
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Input
+              label={<span className={SOFT_FIELD_LABEL}>{type === 'given' ? 'Borrower name' : 'Lender name'}</span>}
+              placeholder="e.g. David Miller, Sarah Lin"
+              value={personName}
+              onChange={setPersonName}
+              isRequired
+            />
 
-          <Input
-            label="Principal amount"
-            type="number"
-            inputMode="decimal"
-            placeholder="1000.00"
-            value={principalAmount}
-            onChange={setPrincipalAmount}
-            inputClassName="font-mono font-semibold tabular-nums"
-            isRequired
-          />
+            <Input
+              label={<span className={SOFT_FIELD_LABEL}>Principal amount</span>}
+              type="number"
+              inputMode="decimal"
+              placeholder="1000.00"
+              value={principalAmount}
+              onChange={setPrincipalAmount}
+              inputClassName="font-mono font-semibold tabular-nums"
+              isRequired
+            />
+          </div>
 
           <button
             type="button"
             onClick={() => setShowOptional((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 text-caption-1-semibold text-accent-600 dark:text-accent-400 hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-caption-1-medium text-accent-600/85 dark:text-accent-400/85 hover:underline cursor-pointer"
           >
             {showOptional ? (
               <RiArrowUpSLine className="size-4" aria-hidden />
@@ -199,10 +263,10 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
           </button>
 
           {showOptional && (
-            <div className="td-section-collapse space-y-3.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
-              <div className="grid grid-cols-2 gap-3">
+            <div className="td-section-collapse space-y-2.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3">
+              <div className="grid grid-cols-2 gap-2.5">
                 <Input
-                  label="Interest rate (%)"
+                  label={<span className={SOFT_OPTIONAL_LABEL}>Interest rate (%)</span>}
                   type="number"
                   inputMode="decimal"
                   placeholder="0"
@@ -212,7 +276,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
                 />
 
                 <Select
-                  label="Repayment plan"
+                  label={<span className={SOFT_OPTIONAL_LABEL}>Repayment plan</span>}
                   selectedKey={installmentSchedule}
                   onSelectionChange={(key) => {
                     if (key) {
@@ -221,7 +285,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
                       );
                     }
                   }}
-                  triggerClassName="w-full"
+                  triggerClassName="w-full h-9"
                   popoverClassName="w-(--trigger-width)"
                 >
                   <SelectItem id="one_time" textValue="One-time">
@@ -237,12 +301,12 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               <Select
-                label={type === 'given' ? 'Lent from wallet' : 'Received into wallet'}
+                label={<span className={SOFT_OPTIONAL_LABEL}>{type === 'given' ? 'Lent from wallet' : 'Received into wallet'}</span>}
                 selectedKey={accountId || null}
                 onSelectionChange={(key) => {
                   if (key != null) setAccountId(String(key));
                 }}
-                triggerClassName="w-full"
+                triggerClassName="w-full h-9"
                 popoverClassName="w-(--trigger-width)"
               >
                 {accounts.map((acc) => (
@@ -252,8 +316,8 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
                 ))}
               </Select>
 
-              <div className="space-y-1.5">
-                <Label>Priority</Label>
+              <div className="space-y-1">
+                <Label className={SOFT_OPTIONAL_LABEL}>Priority</Label>
                 <SegmentedControl
                   aria-label="Loan priority"
                   selectedKeys={[priority]}
@@ -261,30 +325,34 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
                     const next = Array.from(keys)[0] as 'normal' | 'urgent' | undefined;
                     if (next) setPriority(next);
                   }}
+                  className="grid w-full grid-cols-2"
                 >
-                  <SegmentedControlItem id="normal">Normal</SegmentedControlItem>
-                  <SegmentedControlItem id="urgent">Urgent</SegmentedControlItem>
+                  <SegmentedControlItem id="normal" className="justify-center">Normal</SegmentedControlItem>
+                  <SegmentedControlItem id="urgent" className="justify-center">Urgent</SegmentedControlItem>
                 </SegmentedControl>
               </div>
 
-              <Input
-                label="Contact phone or email"
-                placeholder="+1 555-0192"
-                value={contactInfo}
-                onChange={setContactInfo}
-              />
-
-              <div className="flex flex-col gap-1">
-                <Label>Settlement due date</Label>
-                <DatePicker
-                  aria-label="Settlement due date"
-                  value={dueDate ? parseDate(dueDate) : null}
-                  onChange={(d) => setDueDate(d ? d.toString() : '')}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <Input
+                  label={<span className={SOFT_OPTIONAL_LABEL}>Contact phone or email</span>}
+                  placeholder="+1 555-0192"
+                  value={contactInfo}
+                  onChange={setContactInfo}
                 />
+
+                <div className="flex flex-col gap-1">
+                  <Label className={SOFT_OPTIONAL_LABEL}>Settlement due date</Label>
+                  <DatePicker
+                    aria-label="Settlement due date"
+                    value={dueDate ? parseDate(dueDate) : null}
+                    onChange={(d) => setDueDate(d ? d.toString() : '')}
+                    className="w-full justify-start"
+                  />
+                </div>
               </div>
 
               <Input
-                label="Agreement notes"
+                label={<span className={SOFT_OPTIONAL_LABEL}>Agreement notes</span>}
                 placeholder="e.g. Zero-interest loan for laptop"
                 value={notes}
                 onChange={setNotes}
@@ -295,18 +363,18 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
       </ModalBody>
 
       <ModalFooter>
-        <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending}>
+        <Button variant="secondary" onClick={onClose} disabled={isSaving}>
           Cancel
         </Button>
         <Button
           type="submit"
           form={formId}
           variant="primary"
-          leadingIcon={RiAddLine}
-          disabled={createMutation.isPending}
+          leadingIcon={isEditing ? RiCheckLine : RiAddLine}
+          disabled={isSaving}
           className="text-text-white"
         >
-          {createMutation.isPending ? 'Saving...' : 'Save Loan'}
+          {isSaving ? 'Saving...' : isEditing ? 'Update Loan' : 'Save Loan'}
         </Button>
       </ModalFooter>
     </Modal>

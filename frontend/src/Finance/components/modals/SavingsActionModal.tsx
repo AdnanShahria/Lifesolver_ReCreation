@@ -95,21 +95,21 @@ export const SavingsActionModal: React.FC<SavingsActionModalProps> = ({
       isDismissable={!isPending}
     >
       <ModalHeader
-        title={isDeposit ? 'Deposit into Pot' : 'Withdraw from Pot'}
-        description={pot.name}
+        title={`${isDeposit ? 'Deposit into Pot' : 'Withdraw from Pot'} · ${pot.name}`}
+        titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>
-        <form id={formId} onSubmit={handleSubmit} className="space-y-4 py-0.5">
-          <div className="flex items-center justify-between rounded-2xl border border-separator-border bg-background-secondary-default px-3.5 py-2.5 text-caption-1-medium">
-            <span className="text-text-secondary">Current pot balance</span>
+        <form id={formId} onSubmit={handleSubmit} className="space-y-3 py-0.5">
+          <div className="flex items-center justify-between rounded-2xl border border-separator-border bg-background-secondary-default px-3.5 py-2 text-caption-1-medium">
+            <span className="text-text-tertiary">Current pot balance</span>
             <span className="font-mono text-body-semibold text-text-primary tabular-nums">
               {formatCurrency(pot.currentAmount, currency)}
             </span>
           </div>
 
           <Input
-            label={isDeposit ? 'Deposit amount' : 'Withdrawal amount'}
+            label={<span className="text-caption-1-medium text-text-tertiary/75 font-medium">{isDeposit ? 'Deposit amount' : 'Withdrawal amount'}</span>}
             type="number"
             inputMode="decimal"
             placeholder="0.00"
@@ -120,7 +120,7 @@ export const SavingsActionModal: React.FC<SavingsActionModalProps> = ({
           />
 
           <Input
-            label="Note (optional)"
+            label={<span className="text-caption-1-medium text-text-tertiary/75 font-medium">Note (optional)</span>}
             placeholder={
               isDeposit ? 'e.g. Monthly savings transfer' : 'e.g. Unforeseen repair'
             }

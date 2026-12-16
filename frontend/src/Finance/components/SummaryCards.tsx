@@ -44,7 +44,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   return (
     <div className="space-y-4">
       {/* ── Top Executive Hero Card ── */}
-      <div className="rounded-3xl p-6 sm:p-8 border border-violet-500/25 bg-gradient-to-br from-[#19142b] via-[#111524] to-[#0c0e17] relative overflow-hidden shadow-xl">
+      <div className="rounded-3xl p-6 sm:p-8 border border-violet-500/25 bg-linear-to-br from-[#19142b] via-[#111524] to-[#0c0e17] relative overflow-hidden shadow-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div>
             <div className="flex items-center space-x-2 text-xs font-mono uppercase tracking-wider text-violet-400">
@@ -72,7 +72,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={() => onOpenTransactionModal('income', 0)}
-              className="min-h-[44px] min-w-[44px] px-4 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-[0.98] text-emerald-300 border border-emerald-500/30 font-medium text-xs sm:text-sm flex items-center space-x-2 transition-colors duration-150 shadow-lg"
+              className="min-h-11 min-w-11 px-4 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-[0.98] text-emerald-300 border border-emerald-500/30 font-medium text-xs sm:text-sm flex items-center space-x-2 transition-colors duration-150 shadow-lg"
             >
               <ArrowDownLeft className="w-4 h-4" />
               <span>Log Income</span>
@@ -80,7 +80,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
 
             <button
               onClick={() => onOpenTransactionModal('expense', 0)}
-              className="min-h-[44px] min-w-[44px] px-4 py-2.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 active:scale-[0.98] text-rose-300 border border-rose-500/30 font-medium text-xs sm:text-sm flex items-center space-x-2 transition-colors duration-150 shadow-lg"
+              className="min-h-11 min-w-11 px-4 py-2.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 active:scale-[0.98] text-rose-300 border border-rose-500/30 font-medium text-xs sm:text-sm flex items-center space-x-2 transition-colors duration-150 shadow-lg"
             >
               <ArrowUpRight className="w-4 h-4" />
               <span>Log Expense</span>

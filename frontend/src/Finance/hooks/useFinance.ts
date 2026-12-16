@@ -24,34 +24,35 @@ import type {
 } from '../types';
 
 // ── Currency Formatter ────────────────────────────────────────────
-export function formatCurrency(amount: number, currency = 'USD'): string {
+export function formatCurrency(amount: number, currency?: string): string {
+  const resolvedCurrency = currency || getStoredFinanceCurrency();
   const numeric = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
   
-  if (currency === 'BDT') {
+  if (resolvedCurrency === 'BDT') {
     return `৳${numeric.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
   }
-  if (currency === 'EUR') {
+  if (resolvedCurrency === 'EUR') {
     return `€${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  if (currency === 'INR') {
+  if (resolvedCurrency === 'INR') {
     return `₹${numeric.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
   }
-  if (currency === 'GBP') {
+  if (resolvedCurrency === 'GBP') {
     return `£${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  if (currency === 'CAD') {
+  if (resolvedCurrency === 'CAD') {
     return `CA$${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  if (currency === 'AUD') {
+  if (resolvedCurrency === 'AUD') {
     return `A$${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  if (currency === 'JPY') {
+  if (resolvedCurrency === 'JPY') {
     return `¥${numeric.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
   }
-  if (currency === 'BTC') {
+  if (resolvedCurrency === 'BTC') {
     return `₿${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })}`;
   }
-  if (currency === 'ETH') {
+  if (resolvedCurrency === 'ETH') {
     return `Ξ${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
   }
 
@@ -465,6 +466,25 @@ export function useDeleteTransaction() {
   });
 }
 
+export function useRenameCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { oldName: string; newName: string }) =>
+      api.post<{ message: string; oldName: string; newName: string }>(
+        '/api/finance/categories/rename',
+        data
+      ),
+    onSuccess: () => {
+      invalidateFinanceKeys(queryClient, [
+        ['finance', 'ledger'],
+        ['finance', 'budgets'],
+        ['finance', 'bills'],
+        ['finance', 'analytics']
+      ]);
+    }
+  });
+}
+
 // ── Budgets Queries & Mutations ───────────────────────────────────
 
 export function useBudgets(options?: QueryOptions) {
@@ -504,6 +524,7 @@ export function useUpdateBudget() {
       targetAmount?: number;
       category?: string;
       period?: 'weekly' | 'monthly' | 'yearly';
+      isSpecial?: number;
     }) => api.put<{ budget: Budget; message: string }>(`/api/finance/budgets/${id}`, data),
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
@@ -542,6 +563,26 @@ export function useCreateSavingsPot() {
       deadlineDate?: string | null;
       isSpecial?: number;
     }) => api.post<{ pot: SavingsPot; message: string }>('/api/finance/savings', data),
+    onSuccess: () => {
+      invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
+    }
+  });
+}
+
+export function useUpdateSavingsPot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...data
+    }: {
+      id: string;
+      name?: string;
+      targetAmount?: number;
+      category?: string;
+      deadlineDate?: string | null;
+      isSpecial?: number;
+    }) => api.put<{ pot: SavingsPot; message: string }>(`/api/finance/savings/${id}`, data),
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
     }
@@ -645,7 +686,13 @@ export function useCreateBill() {
 export function usePayBill() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.post<{ bill: Bill; transaction: Transaction; message: string }>(`/api/finance/bills/${id}/pay`),
+    mutationFn: (input: string | { id: string; amount?: number; date?: string; note?: string }) => {
+      if (typeof input === 'string') {
+        return api.post<{ bill: Bill; transaction: Transaction; message: string }>(`/api/finance/bills/${input}/pay`);
+      }
+      const { id, ...body } = input;
+      return api.post<{ bill: Bill; transaction: Transaction; message: string }>(`/api/finance/bills/${id}/pay`, body);
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'bills'],
@@ -711,6 +758,29 @@ export function useCreateLoan() {
       dueDate?: string | null;
       notes?: string | null;
     }) => api.post<{ loan: Loan; message: string }>('/api/finance/loans', data),
+    onSuccess: () => {
+      invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
+    }
+  });
+}
+
+export function useUpdateLoan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...data
+    }: {
+      id: string;
+      type?: 'given' | 'taken';
+      personName?: string;
+      contactInfo?: string | null;
+      principalAmount?: number;
+      interestRate?: number;
+      dueDate?: string | null;
+      notes?: string | null;
+      status?: 'active' | 'settled' | 'overdue';
+    }) => api.put<{ loan: Loan; message: string }>(`/api/finance/loans/${id}`, data),
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
     }

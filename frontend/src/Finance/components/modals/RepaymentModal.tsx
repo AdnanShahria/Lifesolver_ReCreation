@@ -81,27 +81,27 @@ export const RepaymentModal: React.FC<RepaymentModalProps> = ({
       isDismissable={!repayMutation.isPending}
     >
       <ModalHeader
-        title="Record Loan Repayment"
-        description={`${loan.personName} (${isGiven ? 'Lent out' : 'Borrowed'})`}
+        title={`Record Repayment · ${loan.personName}`}
+        titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>
-        <form id={formId} onSubmit={handleSubmit} className="space-y-4 py-0.5">
-          <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3.5 space-y-1.5 text-caption-1-regular">
+        <form id={formId} onSubmit={handleSubmit} className="space-y-3 py-0.5">
+          <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3 space-y-1.5 text-caption-1-regular">
             <div className="flex items-center justify-between">
-              <span className="text-text-secondary">Total principal</span>
+              <span className="text-text-tertiary">Total principal</span>
               <span className="font-mono text-text-primary tabular-nums">
                 {formatCurrency(loan.principalAmount, currency)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-text-secondary">Already repaid</span>
+              <span className="text-text-tertiary">Already repaid</span>
               <span className="font-mono text-text-secondary tabular-nums">
                 {formatCurrency(loan.paidAmount, currency)}
               </span>
             </div>
             <div className="flex items-center justify-between pt-1.5 border-t border-separator-border font-semibold">
-              <span className="text-text-primary">Remaining</span>
+              <span className="text-text-secondary">Remaining</span>
               <span
                 className={cx(
                   'font-mono text-body-semibold tabular-nums',
@@ -117,7 +117,7 @@ export const RepaymentModal: React.FC<RepaymentModalProps> = ({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-caption-1-semibold text-text-primary">
+              <span className="text-caption-1-medium text-text-tertiary/75 font-medium">
                 Repayment amount
               </span>
               <button

@@ -150,10 +150,11 @@ export function DatePicker({
         triggerRef={triggerRef}
         isOpen={isOpen}
         onOpenChange={openChange}
-        offset={4}
-        placement="bottom end"
+        offset={6}
+        containerPadding={8}
+        placement="bottom start"
         isNonModal
-        className={popoverClassName}
+        className={cx(popoverClassName, "max-w-[calc(100vw-16px)]")}
       >
         <Dialog aria-label={ariaLabel} className="outline-none">
           <Calendar
@@ -164,10 +165,10 @@ export function DatePicker({
             minValue={minValue}
             maxValue={maxValue}
           >
-            <div className="flex flex-col pt-2 pe-2 pb-3 ps-2">
-              <MonthPanel offset={0} showPrev showNext />
-              <div className="flex items-center justify-between pt-3 pe-4 ps-4">
-                <div>
+            <div className="flex w-[min(336px,calc(100vw-18px))] flex-col pt-2 pe-2 pb-3 ps-2">
+              <MonthPanel offset={0} showPrev showNext fullWidth />
+              <div className="flex items-center justify-between gap-2 pt-3 px-2 sm:px-3">
+                <div className="min-w-0">
                   <AnimatePresence>
                     {pendingValue && (
                       <motion.div
@@ -182,9 +183,10 @@ export function DatePicker({
                     )}
                   </AnimatePresence>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex shrink-0 items-center gap-2">
                   <Button
                     variant="secondary"
+                    size="small"
                     onClick={() => {
                       setPendingValue(committedValue);
                       setIsOpen(false);
@@ -192,7 +194,7 @@ export function DatePicker({
                   >
                     Cancel
                   </Button>
-                  <Button onClick={() => commit(pendingValue)} disabled={!pendingValue || outOfRange}>
+                  <Button size="small" onClick={() => commit(pendingValue)} disabled={!pendingValue || outOfRange}>
                     Apply
                   </Button>
                 </div>

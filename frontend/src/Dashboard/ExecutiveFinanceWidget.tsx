@@ -11,7 +11,7 @@ import {
   Sparkles,
   Percent
 } from 'lucide-react';
-import { useLedger, formatCurrency } from '../Finance/hooks/useFinance';
+import { useLedger, formatCurrency, useFinanceCurrency } from '../Finance/hooks/useFinance';
 import { TransactionModal } from '../Finance/components/modals/TransactionModal';
 
 interface ExecutiveFinanceWidgetProps {
@@ -21,6 +21,7 @@ interface ExecutiveFinanceWidgetProps {
 export const ExecutiveFinanceWidget: React.FC<ExecutiveFinanceWidgetProps> = ({ theme = 'dark' }) => {
   const isDark = theme === 'dark';
   const navigate = useNavigate();
+  const [currency] = useFinanceCurrency();
   const { data: ledgerData, isLoading } = useLedger();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -102,21 +103,21 @@ export const ExecutiveFinanceWidget: React.FC<ExecutiveFinanceWidgetProps> = ({ 
           <div>
             <div className={`text-[11px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'} uppercase`}>Liquid Net Balance</div>
             <div className={`text-xl sm:text-2xl font-extrabold ${isDark ? 'text-white' : 'text-zinc-900'} mt-0.5`}>
-              {isLoading ? '...' : formatCurrency(totalBalance)}
+              {isLoading ? '...' : formatCurrency(totalBalance, currency)}
             </div>
           </div>
 
           <div>
             <div className={`text-[11px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'} uppercase`}>Monthly Inflow</div>
             <div className="text-base sm:text-lg font-bold text-emerald-500 mt-0.5">
-              {isLoading ? '...' : `+${formatCurrency(monthlyIncome)}`}
+              {isLoading ? '...' : `+${formatCurrency(monthlyIncome, currency)}`}
             </div>
           </div>
 
           <div>
             <div className={`text-[11px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'} uppercase`}>Monthly Outflow</div>
             <div className="text-base sm:text-lg font-bold text-rose-500 mt-0.5">
-              {isLoading ? '...' : `-${formatCurrency(monthlyExpense)}`}
+              {isLoading ? '...' : `-${formatCurrency(monthlyExpense, currency)}`}
             </div>
           </div>
 

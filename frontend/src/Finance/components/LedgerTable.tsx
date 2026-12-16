@@ -1,7 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { parseDate } from '@internationalized/date';
 import {
-  Search,
-  Calendar,
   Layers,
   Tag,
   ShoppingBag,
@@ -21,10 +20,19 @@ import {
   CreditCard,
   Landmark,
   Banknote,
-  Wallet
+  Wallet,
+  Pencil
 } from 'lucide-react';
-import { RiAddLine, RiCloseLine, RiDeleteBin6Line, RiFilter3Line } from '@remixicon/react';
+import {
+  RiAddLine,
+  RiArrowLeftSLine,
+  RiArrowRightSLine,
+  RiCloseLine,
+  RiDeleteBin6Line,
+  RiFilter3Line
+} from '@remixicon/react';
 import { Button } from '@/components/base/buttons/button';
+import { DatePicker } from '@/components/base/date-picker/date-picker';
 import {
   Drawer,
   DrawerBody,
@@ -34,9 +42,11 @@ import {
 import { SearchField } from '@/components/base/search-field/search-field';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
 import { Select, SelectItem } from '@/components/base/select/select';
+import { RollableCalendarStrip } from '@/components/libraries/bencho/RollableCalendarStrip';
 import { cx } from '@/utils/cx';
 import type { Transaction, FinancialAccount } from '../types';
 import { formatCurrency, useDeleteTransaction, useAccounts } from '../hooks/useFinance';
+import { CATEGORY_ICON_MAP, getCategoryCustomOverride } from '../utils/categories';
 
 export interface LedgerTableProps {
   transactions: Transaction[];
@@ -44,6 +54,7 @@ export interface LedgerTableProps {
   currency: string;
   isSpecialMode?: boolean;
   onOpenCreateModal: () => void;
+  onEditTransaction?: (tx: Transaction) => void;
   isFilterDrawerOpen?: boolean;
   onFilterDrawerOpenChange?: (open: boolean) => void;
   onActiveFiltersChange?: (active: boolean) => void;
@@ -57,7 +68,33 @@ export interface CategoryStyle {
   color: string;
 }
 
+const CUSTOM_COLOR_CLASSES: Record<string, { lightBg: string; darkBg: string }> = {
+  '#f43f5e': { lightBg: 'bg-rose-100 text-rose-600 border-rose-200/80', darkBg: 'dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30' },
+  '#f97316': { lightBg: 'bg-orange-100 text-orange-600 border-orange-200/80', darkBg: 'dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30' },
+  '#f59e0b': { lightBg: 'bg-amber-100 text-amber-700 border-amber-200/80', darkBg: 'dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30' },
+  '#10b981': { lightBg: 'bg-emerald-100 text-emerald-700 border-emerald-200/80', darkBg: 'dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30' },
+  '#14b8a6': { lightBg: 'bg-teal-100 text-teal-700 border-teal-200/80', darkBg: 'dark:bg-teal-500/20 dark:text-teal-300 dark:border-teal-500/30' },
+  '#06b6d4': { lightBg: 'bg-cyan-100 text-cyan-700 border-cyan-200/80', darkBg: 'dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-500/30' },
+  '#3b82f6': { lightBg: 'bg-blue-100 text-blue-600 border-blue-200/80', darkBg: 'dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-500/30' },
+  '#6366f1': { lightBg: 'bg-indigo-100 text-indigo-600 border-indigo-200/80', darkBg: 'dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30' },
+  '#8b5cf6': { lightBg: 'bg-purple-100 text-purple-600 border-purple-200/80', darkBg: 'dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-500/30' },
+  '#ec4899': { lightBg: 'bg-pink-100 text-pink-600 border-pink-200/80', darkBg: 'dark:bg-pink-500/20 dark:text-pink-300 dark:border-pink-500/30' },
+};
+
 export function getCategoryStyle(categoryName: string): CategoryStyle {
+  const custom = getCategoryCustomOverride(categoryName);
+  if (custom && (custom.color || custom.iconKey)) {
+    const customIcon = (custom.iconKey && CATEGORY_ICON_MAP[custom.iconKey]) || Tag;
+    const customColor = (custom.color || '#8b5cf6').toLowerCase();
+    const tone = CUSTOM_COLOR_CLASSES[customColor] ?? CUSTOM_COLOR_CLASSES['#8b5cf6'];
+    return {
+      icon: customIcon,
+      lightBg: tone.lightBg,
+      darkBg: tone.darkBg,
+      color: customColor,
+    };
+  }
+
   const cat = (categoryName || '').toLowerCase().trim();
 
   // Shopping & Hardware
@@ -269,12 +306,46 @@ function formatDailyHeader(dateStr: string): string {
   }
 }
 
+function getTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + deltaDays);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function shiftMonthKey(monthKey: string, deltaMonths: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1 + deltaMonths, 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, 1);
+  return dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+function safeParseDateValue(iso: string) {
+  try {
+    return parseDate(iso);
+  } catch {
+    return parseDate(getTodayIso());
+  }
+}
+
+const SOFT_FILTER_LABEL = 'text-caption-1-medium text-text-tertiary/75 font-medium';
+
 export const LedgerTable: React.FC<LedgerTableProps> = ({
   transactions,
   isLoading,
   currency,
   isSpecialMode = false,
   onOpenCreateModal,
+  onEditTransaction,
   isFilterDrawerOpen: controlledFilterOpen,
   onFilterDrawerOpenChange,
   onActiveFiltersChange,
@@ -283,7 +354,13 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
+  const [dateFilterMode, setDateFilterMode] = useState<'all' | 'date' | 'month' | 'custom'>('all');
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIso());
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getTodayIso().slice(0, 7));
+  const [customStartDate, setCustomStartDate] = useState<string>(() => shiftIsoDate(getTodayIso(), -7));
+  const [customEndDate, setCustomEndDate] = useState<string>(() => getTodayIso());
   const [internalFilterOpen, setInternalFilterOpen] = useState(false);
+  const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
 
   const isFilterOpen = controlledFilterOpen ?? internalFilterOpen;
   const setIsFilterOpen = (open: boolean) => {
@@ -320,9 +397,33 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
       const matchesCategory = categoryFilter === 'all' || tx.category === categoryFilter;
       const matchesAccount = accountFilter === 'all' || tx.accountId === accountFilter || accName === accountFilter;
 
-      return matchesSearch && matchesType && matchesCategory && matchesAccount;
+      const txDate = (tx.date || tx.createdAt?.slice(0, 10) || '').slice(0, 10);
+      let matchesDate = true;
+      if (dateFilterMode === 'date') {
+        matchesDate = txDate === selectedDate;
+      } else if (dateFilterMode === 'month') {
+        matchesDate = txDate.startsWith(selectedMonth);
+      } else if (dateFilterMode === 'custom') {
+        const start = customStartDate <= customEndDate ? customStartDate : customEndDate;
+        const end = customStartDate <= customEndDate ? customEndDate : customStartDate;
+        matchesDate = txDate >= start && txDate <= end;
+      }
+
+      return matchesSearch && matchesType && matchesCategory && matchesAccount && matchesDate;
     });
-  }, [transactions, searchTerm, typeFilter, categoryFilter, accountFilter, accountMap]);
+  }, [
+    transactions,
+    searchTerm,
+    typeFilter,
+    categoryFilter,
+    accountFilter,
+    accountMap,
+    dateFilterMode,
+    selectedDate,
+    selectedMonth,
+    customStartDate,
+    customEndDate,
+  ]);
 
   const dailyGroups = useMemo(() => {
     const map = new Map<
@@ -363,7 +464,8 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
   const activeFilterCount =
     (typeFilter !== 'all' ? 1 : 0) +
     (categoryFilter !== 'all' ? 1 : 0) +
-    (accountFilter !== 'all' ? 1 : 0);
+    (accountFilter !== 'all' ? 1 : 0) +
+    (dateFilterMode !== 'all' ? 1 : 0);
 
   const hasActiveFilters = searchTerm.trim() !== '' || activeFilterCount > 0;
 
@@ -376,12 +478,74 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
     setTypeFilter('all');
     setCategoryFilter('all');
     setAccountFilter('all');
+    setDateFilterMode('all');
   };
 
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const activeRollerMonth = dateFilterMode === 'date' ? selectedDate.slice(0, 7) : selectedMonth;
+
+  const { totalFilteredExpense, totalFilteredIncome } = useMemo(() => {
+    let expense = 0;
+    let income = 0;
+    for (const tx of filtered) {
+      if (tx.type === 'income') income += tx.amount;
+      else expense += tx.amount;
+    }
+    return { totalFilteredExpense: expense, totalFilteredIncome: income };
+  }, [filtered]);
+
+  const txDatesSet = useMemo(() => {
+    const set = new Set<string>();
+    transactions.forEach((tx) => {
+      const d = (tx.date || tx.createdAt?.slice(0, 10) || '').slice(0, 10);
+      if (d) set.add(d);
+    });
+    return set;
+  }, [transactions]);
+
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>();
+    const base = getTodayIso().slice(0, 7);
+    for (let i = -5; i <= 2; i += 1) {
+      set.add(shiftMonthKey(base, i));
+    }
+    transactions.forEach((tx) => {
+      const m = (tx.date || tx.createdAt?.slice(0, 10) || '').slice(0, 7);
+      if (m && /^\d{4}-\d{2}$/.test(m)) set.add(m);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
+
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5">
+      {/* ── Rollable Calendar Strip (BoardUI + Bencho + Transitions.dev) ── */}
+      <RollableCalendarStrip
+        monthKey={activeRollerMonth}
+        selectedDate={dateFilterMode === 'date' ? selectedDate : null}
+        markedDates={txDatesSet}
+        todayIso={todayIso}
+        expenseLabel={`-${formatCurrency(totalFilteredExpense, currency)}`}
+        incomeLabel={formatCurrency(totalFilteredIncome, currency)}
+        onPrevMonth={() => {
+          const prev = shiftMonthKey(activeRollerMonth, -1);
+          setSelectedMonth(prev);
+          if (dateFilterMode === 'date') setSelectedDate(`${prev}-01`);
+        }}
+        onNextMonth={() => {
+          const next = shiftMonthKey(activeRollerMonth, 1);
+          setSelectedMonth(next);
+          if (dateFilterMode === 'date') setSelectedDate(`${next}-01`);
+        }}
+        onSelectDate={(iso) => {
+          setSelectedMonth(iso.slice(0, 7));
+          setSelectedDate(iso);
+          setDateFilterMode('date');
+        }}
+        onClearDate={() => setDateFilterMode('all')}
+      />
+
       {/* ── Desktop Search & Filter Bar (Mobile uses Bottom Action Dock) ── */}
-      <div className="hidden sm:flex items-center gap-2 rounded-2xl border border-separator-border bg-background-primary-default p-2 shadow-card">
+      <div className="hidden sm:flex items-center gap-2 rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default p-2 shadow-card">
         <SearchField
           aria-label="Search transactions"
           placeholder="Search payee, category, account..."
@@ -435,23 +599,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
         </Button>
       </div>
 
-      {/* Compact active-filter pill on mobile when filters are applied */}
-      {hasActiveFilters && (
-        <div className="sm:hidden flex items-center justify-between gap-2 rounded-2xl border border-accent-500/30 bg-accent-500/8 px-3 py-2 text-caption-1-medium text-text-primary">
-          <span className="truncate">
-            Filtered ({filtered.length} {filtered.length === 1 ? 'entry' : 'entries'})
-          </span>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="shrink-0 font-semibold text-accent-600 dark:text-accent-400 cursor-pointer"
-          >
-            Reset
-          </button>
-        </div>
-      )}
-
-      {/* ── Filter Drawer (BoardUI Drawer) ── */}
+      {/* ── Filter Drawer (BoardUI Bottom Sheet — Flush Edge-to-Edge on Mobile) ── */}
       <Drawer
         placement="bottom"
         isOpen={isFilterOpen}
@@ -461,12 +609,140 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
           <>
             <DrawerHeader
               title="Filter Transactions"
-              description="Narrow your ledger by type, category, or account."
+              titleClassName="text-text-secondary/80"
             />
             <DrawerBody>
-              <div className="space-y-4 py-1">
+              <div className="space-y-3.5 py-0.5">
+                <SearchField
+                  aria-label="Search transactions in filter drawer"
+                  placeholder="Search title, payee, category, wallet..."
+                  value={searchTerm}
+                  onChange={setSearchTerm}
+                  shape="rounded"
+                  size="small"
+                />
+
+                <div className="space-y-2">
+                  <div className={SOFT_FILTER_LABEL}>Date Range</div>
+                  <SegmentedControl
+                    aria-label="Filter transactions by date mode"
+                    selectedKeys={[dateFilterMode]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0] as 'all' | 'date' | 'month' | 'custom' | undefined;
+                      if (next) setDateFilterMode(next);
+                    }}
+                    className="grid w-full grid-cols-4"
+                  >
+                    <SegmentedControlItem id="all" className="justify-center">All</SegmentedControlItem>
+                    <SegmentedControlItem id="date" className="justify-center">Date</SegmentedControlItem>
+                    <SegmentedControlItem id="month" className="justify-center">Month</SegmentedControlItem>
+                    <SegmentedControlItem id="custom" className="justify-center">Custom</SegmentedControlItem>
+                  </SegmentedControl>
+
+                  {dateFilterMode === 'date' && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-separator-border bg-background-secondary-default p-2.5">
+                      <DatePicker
+                        aria-label="Pick filter date"
+                        value={safeParseDateValue(selectedDate)}
+                        onChange={(val) => {
+                          if (val) {
+                            const iso = val.toString();
+                            setSelectedDate(iso);
+                            setSelectedMonth(iso.slice(0, 7));
+                          }
+                        }}
+                        className="h-9 flex-1 justify-start"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const today = getTodayIso();
+                          setSelectedDate(today);
+                          setSelectedMonth(today.slice(0, 7));
+                        }}
+                        className="td-pressable h-9 px-3 rounded-xl border border-separator-border bg-background-primary-default text-caption-1-semibold text-text-primary cursor-pointer shrink-0"
+                      >
+                        Today
+                      </button>
+                    </div>
+                  )}
+
+                  {dateFilterMode === 'month' && (
+                    <div className="space-y-2 rounded-2xl border border-separator-border bg-background-secondary-default p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
+                          aria-label="Previous month"
+                          className="td-pressable flex size-8 items-center justify-center rounded-xl border border-separator-border bg-background-primary-default text-text-secondary hover:text-text-primary cursor-pointer"
+                        >
+                          <RiArrowLeftSLine className="size-4" />
+                        </button>
+                        <span className="font-mono text-body-semibold text-text-primary tabular-nums">
+                          {formatMonthLabel(selectedMonth)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
+                          aria-label="Next month"
+                          className="td-pressable flex size-8 items-center justify-center rounded-xl border border-separator-border bg-background-primary-default text-text-secondary hover:text-text-primary cursor-pointer"
+                        >
+                          <RiArrowRightSLine className="size-4" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                        {monthOptions.map((mk) => {
+                          const active = selectedMonth === mk;
+                          return (
+                            <button
+                              key={mk}
+                              type="button"
+                              onClick={() => setSelectedMonth(mk)}
+                              className={cx(
+                                'td-pressable h-7 shrink-0 rounded-full px-2.5 font-mono text-[11px] font-semibold transition-colors cursor-pointer',
+                                active
+                                  ? 'bg-button-primary text-text-white shadow-xs'
+                                  : 'border border-separator-border bg-background-primary-default text-text-secondary hover:text-text-primary'
+                              )}
+                            >
+                              {formatMonthLabel(mk)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {dateFilterMode === 'custom' && (
+                    <div className="grid grid-cols-2 gap-2 rounded-2xl border border-separator-border bg-background-secondary-default p-2.5">
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <span className="text-[10px] font-medium text-text-tertiary">From</span>
+                        <DatePicker
+                          aria-label="Filter start date"
+                          value={safeParseDateValue(customStartDate)}
+                          onChange={(val) => {
+                            if (val) setCustomStartDate(val.toString());
+                          }}
+                          className="h-9 w-full justify-start px-2 text-xs"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <span className="text-[10px] font-medium text-text-tertiary">To</span>
+                        <DatePicker
+                          aria-label="Filter end date"
+                          value={safeParseDateValue(customEndDate)}
+                          onChange={(val) => {
+                            if (val) setCustomEndDate(val.toString());
+                          }}
+                          className="h-9 w-full justify-start px-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="space-y-1.5">
-                  <div className="text-caption-1-semibold text-text-primary">Type</div>
+                  <div className={SOFT_FILTER_LABEL}>Type</div>
                   <SegmentedControl
                     aria-label="Filter transactions by type"
                     selectedKeys={[typeFilter]}
@@ -474,56 +750,59 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                       const next = Array.from(keys)[0] as 'all' | 'income' | 'expense' | undefined;
                       if (next) setTypeFilter(next);
                     }}
+                    className="grid w-full grid-cols-3"
                   >
-                    <SegmentedControlItem id="all">All</SegmentedControlItem>
-                    <SegmentedControlItem id="income">Income</SegmentedControlItem>
-                    <SegmentedControlItem id="expense">Expense</SegmentedControlItem>
+                    <SegmentedControlItem id="all" className="justify-center">All</SegmentedControlItem>
+                    <SegmentedControlItem id="income" className="justify-center">Income</SegmentedControlItem>
+                    <SegmentedControlItem id="expense" className="justify-center">Expense</SegmentedControlItem>
                   </SegmentedControl>
                 </div>
 
-                {categories.length > 0 && (
-                  <Select
-                    label="Category"
-                    selectedKey={categoryFilter}
-                    onSelectionChange={(key) => {
-                      if (key != null) setCategoryFilter(String(key));
-                    }}
-                    className="w-full"
-                    triggerClassName="w-full"
-                    popoverClassName="w-(--trigger-width)"
-                  >
-                    <SelectItem id="all" textValue="All Categories">
-                      All Categories
-                    </SelectItem>
-                    {categories.map((c) => (
-                      <SelectItem key={c} id={c} textValue={c}>
-                        {c}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {categories.length > 0 && (
+                    <Select
+                      label={<span className={SOFT_FILTER_LABEL}>Category</span>}
+                      selectedKey={categoryFilter}
+                      onSelectionChange={(key) => {
+                        if (key != null) setCategoryFilter(String(key));
+                      }}
+                      className="w-full"
+                      triggerClassName="w-full"
+                      popoverClassName="w-(--trigger-width)"
+                    >
+                      <SelectItem id="all" textValue="All Categories">
+                        All Categories
                       </SelectItem>
-                    ))}
-                  </Select>
-                )}
+                      {categories.map((c) => (
+                        <SelectItem key={c} id={c} textValue={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  )}
 
-                {accounts.length > 0 && (
-                  <Select
-                    label="Account"
-                    selectedKey={accountFilter}
-                    onSelectionChange={(key) => {
-                      if (key != null) setAccountFilter(String(key));
-                    }}
-                    className="w-full"
-                    triggerClassName="w-full"
-                    popoverClassName="w-(--trigger-width)"
-                  >
-                    <SelectItem id="all" textValue="All Accounts">
-                      All Accounts
-                    </SelectItem>
-                    {accounts.map((acc) => (
-                      <SelectItem key={acc.id} id={acc.id} textValue={acc.name}>
-                        {acc.name}
+                  {accounts.length > 0 && (
+                    <Select
+                      label={<span className={SOFT_FILTER_LABEL}>Account</span>}
+                      selectedKey={accountFilter}
+                      onSelectionChange={(key) => {
+                        if (key != null) setAccountFilter(String(key));
+                      }}
+                      className="w-full"
+                      triggerClassName="w-full"
+                      popoverClassName="w-(--trigger-width)"
+                    >
+                      <SelectItem id="all" textValue="All Accounts">
+                        All Accounts
                       </SelectItem>
-                    ))}
-                  </Select>
-                )}
+                      {accounts.map((acc) => (
+                        <SelectItem key={acc.id} id={acc.id} textValue={acc.name}>
+                          {acc.name}
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  )}
+                </div>
               </div>
             </DrawerBody>
             <DrawerFooter>
@@ -568,58 +847,32 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {dailyGroups.map((group) => (
             <section
               key={group.date}
-              className="td-row-settle rounded-3xl border border-separator-border bg-background-primary-default shadow-card overflow-hidden"
+              className="td-row-settle space-y-2.5"
             >
-              {/* Crisp Sticky Date Header */}
-              <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-separator-border bg-background-secondary-default px-4 py-2.5 sm:px-5">
-                <div className="flex items-center gap-2 text-body-semibold text-text-primary">
-                  <Calendar className="size-4 text-accent-500 shrink-0" aria-hidden />
-                  <span>{group.formattedHeader}</span>
-                </div>
-
-                {/* Tabular Expenses / Income Pills */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {group.expense > 0 && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/20 bg-rose-500/10 px-2.5 py-0.5 text-caption-1-medium text-rose-700 dark:text-rose-300 tabular-nums">
-                      <span className="opacity-80">Expenses</span>
-                      <span className="font-mono font-semibold">
-                        -{formatCurrency(group.expense, currency)}
-                      </span>
-                    </span>
-                  )}
-
-                  {group.income > 0 && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-caption-1-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      <span className="opacity-80">Income</span>
-                      <span className="font-mono font-semibold">
-                        +{formatCurrency(group.income, currency)}
-                      </span>
-                    </span>
-                  )}
-
-                  {group.expense === 0 && group.income === 0 && (
-                    <span className="rounded-full border border-separator-border bg-background-primary-default px-2.5 py-0.5 text-caption-1-medium text-text-tertiary tabular-nums">
-                      Net: {formatCurrency(0, currency)}
-                    </span>
-                  )}
-                </div>
+              {/* Subtle Centered Small Separator Line */}
+              <div className="flex items-center justify-center py-0.5">
+                <span
+                  aria-hidden
+                  className="h-[2px] w-12 rounded-full bg-separator-border"
+                />
               </div>
 
-              {/* Daily Transaction Rows */}
-              <div className="divide-y divide-separator-border">
+              {/* Compact Transaction Cards (Details + Edit/Delete revealed on click) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {group.items.map((tx) => {
                   const isIncome = tx.type === 'income';
                   const categoryStyle = getCategoryStyle(tx.category);
                   const CategoryIcon = categoryStyle.icon;
+                  const isExpanded = expandedTxId === tx.id;
 
                   const accountName =
                     tx.accountName ||
                     (tx.accountId ? accountMap.get(tx.accountId)?.name : null) ||
-                    'Cash';
+                    'Cash Wallet';
                   const accountChip = getAccountChipStyle(accountName);
                   const AccountIcon = accountChip.icon;
                   const cleanBillTitle =
@@ -627,117 +880,134 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                       ? tx.description.replace(/^Bill Payment:\s*/i, '').trim()
                       : null;
                   const title = tx.payee || cleanBillTitle || tx.category;
-                  const subtitleNote = cleanBillTitle ? 'Bill Payment' : tx.description;
+                  const subtitleNote = cleanBillTitle ? 'Recurring bill payment' : tx.description;
 
                   return (
-                    <div
+                    <article
                       key={tx.id}
-                      className="group flex items-center justify-between gap-2.5 px-3.5 py-3 sm:px-5 sm:py-3.5 transition-colors duration-150 hover:bg-background-secondary-default/60"
+                      onClick={() => setExpandedTxId((prev) => (prev === tx.id ? null : tx.id))}
+                      className="td-card-interactive group rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default px-3.5 py-2.5 shadow-card hover:border-border-button-hover cursor-pointer"
                     >
-                      {/* Left: Pastel Category Circle + Title + Single-line Category Chip + Account Pill */}
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <div
-                          className={cx(
-                            'flex size-10 shrink-0 items-center justify-center rounded-full border transition-transform duration-150 group-hover:scale-105',
-                            categoryStyle.lightBg,
-                            categoryStyle.darkBg
-                          )}
-                          title={tx.category}
-                        >
-                          <CategoryIcon className="size-4.5" aria-hidden />
+                      {/* Default Compact Row: Left = Icon + Title + Category | Right = Amount + Wallet */}
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={cx(
+                              'flex size-9 shrink-0 items-center justify-center rounded-full border',
+                              categoryStyle.lightBg,
+                              categoryStyle.darkBg
+                            )}
+                            title={tx.category}
+                          >
+                            <CategoryIcon className="size-4" aria-hidden />
+                          </div>
+
+                          <div className="min-w-0">
+                            <h3 className="truncate text-body-semibold text-text-primary capitalize leading-tight">
+                              {title}
+                            </h3>
+                            {tx.category && (
+                              <div className="mt-0.5 text-[11px] font-medium text-text-secondary truncate max-w-44">
+                                {tx.category}
+                              </div>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="truncate text-body-semibold text-text-primary capitalize">
-                              {title}
-                            </span>
+                        <div className="text-right shrink-0">
+                          <div
+                            className={cx(
+                              'font-mono text-body-semibold tabular-nums leading-tight',
+                              isIncome
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            )}
+                          >
+                            {isIncome ? '+' : '-'}
+                            {formatCurrency(tx.amount, currency)}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-text-tertiary truncate max-w-28">
+                            {accountChip.label}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Expanded Details (Only shown when clicked) */}
+                      {isExpanded && (
+                        <div className="td-section-collapse mt-2.5 pt-2.5 border-t border-separator-border space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={cx(
+                                  'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium',
+                                  accountChip.badgeClass
+                                )}
+                              >
+                                <AccountIcon className="size-3 shrink-0" aria-hidden />
+                                <span>{accountChip.label}</span>
+                              </span>
+
+                              {tx.isSpecial === 1 && (
+                                <span className="inline-flex shrink-0 items-center rounded-full border border-indigo-500/20 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                                  Capital
+                                </span>
+                              )}
+                            </div>
 
                             {tx.category && (
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   setCategoryFilter((prev) =>
                                     prev === tx.category ? 'all' : tx.category
-                                  )
-                                }
+                                  );
+                                }}
                                 title={`Filter by ${tx.category}`}
-                                className={cx(
-                                  'td-pressable inline-flex max-w-[132px] shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer',
-                                  categoryFilter === tx.category
-                                    ? 'border-accent-500/40 bg-accent-500/10 text-accent-600 dark:text-accent-300'
-                                    : 'border-separator-border bg-background-secondary-default text-text-secondary hover:text-text-primary'
-                                )}
+                                className="text-[11px] font-medium text-accent-600 dark:text-accent-400 hover:underline cursor-pointer"
                               >
-                                <span className="truncate">{tx.category}</span>
+                                Filter: {tx.category}
+                              </button>
+                            )}
+                          </div>
+
+                          {subtitleNote && (
+                            <div className="text-[11px] text-text-secondary break-words">
+                              {subtitleNote}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                            {onEditTransaction && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onEditTransaction(tx);
+                                }}
+                                title="Edit transaction"
+                                aria-label={`Edit ${title} transaction`}
+                                className="td-pressable inline-flex h-7 items-center gap-1 rounded-lg border border-separator-border bg-background-secondary-default px-2.5 text-[11px] font-medium text-text-primary hover:bg-background-secondary-hover transition-colors cursor-pointer"
+                              >
+                                <Pencil className="size-3" aria-hidden />
+                                <span>Edit</span>
                               </button>
                             )}
 
-                            {tx.isSpecial === 1 && (
-                              <span className="inline-flex shrink-0 items-center rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
-                                Capital
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Subline: Account Pill + Optional Note */}
-                          <div className="mt-1 flex items-center gap-1.5 min-w-0">
-                            <span
-                              className={cx(
-                                'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
-                                accountChip.badgeClass
-                              )}
-                              title={`Account: ${accountChip.label}`}
+                            <button
+                              type="button"
+                              onClick={(e) => handleDelete(tx.id, e)}
+                              title="Delete transaction"
+                              aria-label={`Delete ${title} transaction`}
+                              className="td-pressable inline-flex h-7 items-center gap-1 rounded-lg border border-rose-500/20 bg-rose-500/8 px-2.5 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer"
                             >
-                              <AccountIcon className="size-3 shrink-0" aria-hidden />
-                              <span>{accountChip.label}</span>
-                            </span>
-
-                            {subtitleNote && (
-                              <>
-                                <span className="text-text-tertiary shrink-0" aria-hidden>
-                                  ·
-                                </span>
-                                <span className="truncate text-caption-1-regular text-text-secondary">
-                                  {subtitleNote}
-                                </span>
-                              </>
-                            )}
+                              <RiDeleteBin6Line className="size-3" aria-hidden />
+                              <span>Delete</span>
+                            </button>
                           </div>
                         </div>
-                      </div>
-
-                      {/* Right: Tabular Signed Amount & Subtle Hover-Reveal Delete */}
-                      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-                        <span
-                          className={cx(
-                            'font-mono text-body-semibold sm:text-headline-semibold tabular-nums',
-                            isIncome
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          )}
-                        >
-                          {isIncome ? '+' : '-'}
-                          {formatCurrency(tx.amount, currency)}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={(e) => handleDelete(tx.id, e)}
-                          title="Delete transaction"
-                          aria-label={`Delete ${title} transaction`}
-                          className={cx(
-                            'td-pressable flex size-8 items-center justify-center rounded-xl text-text-tertiary cursor-pointer',
-                            'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100',
-                            'transition-[opacity,color,background-color] duration-150',
-                            'hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400',
-                            'outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring'
-                          )}
-                        >
-                          <RiDeleteBin6Line className="size-4" aria-hidden />
-                        </button>
-                      </div>
-                    </div>
+                      )}
+                    </article>
                   );
                 })}
               </div>

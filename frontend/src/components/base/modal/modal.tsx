@@ -66,35 +66,41 @@ type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean
 export type ModalSize = "sm" | "md" | "lg" | "xl";
 
 const styles = sortCx({
-  overlay: "group/modal fixed inset-x-0 top-0 z-100 flex h-(--visual-viewport-height) items-center justify-center p-4 sm:p-6",
+  overlay:
+    "group/modal fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) items-end justify-center p-0 transition-[height,top] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] sm:items-center sm:p-6",
+  overlayCenter:
+    "group/modal fixed inset-x-0 top-(--visual-viewport-offset-top,0px) z-100 flex h-(--visual-viewport-height,100dvh) items-center justify-center p-4 transition-[height,top] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] sm:p-6",
   backdrop: [
-    "absolute inset-0 bg-black/70",
-    "transition-opacity duration-300 ease-out",
+    "absolute inset-0 bg-black/45 sm:bg-black/65",
+    "transition-opacity duration-200 ease-out",
     "group-data-[entering]/modal:opacity-0 group-data-[exiting]/modal:opacity-0",
   ].join(" "),
   modal: [
+    "relative flex max-h-[92%] w-full flex-col outline-none sm:max-h-full",
+    "transform-gpu transition-[translate,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+    "motion-safe:max-sm:data-[entering]:translate-y-full motion-safe:max-sm:data-[exiting]:translate-y-full",
+    "sm:data-[entering]:opacity-0 sm:data-[exiting]:opacity-0",
+  ].join(" "),
+  modalCenter: [
     "relative flex max-h-full w-full flex-col outline-none",
-    "transform-gpu transition-[opacity,scale,filter] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+    "transition-opacity duration-150 ease-out",
     "data-[entering]:opacity-0 data-[exiting]:opacity-0",
-    "motion-safe:data-[entering]:scale-[0.85] motion-safe:data-[entering]:blur-[4px]",
-    "motion-safe:data-[exiting]:scale-[0.85] motion-safe:data-[exiting]:blur-[4px]",
   ].join(" "),
   dialog: [
     // overflow-CLIP, not hidden: a hidden box is still programmatically
     // scrollable, so focusing a field clipped by the body's scroller could
     // scroll the whole panel instead (see Settings Modal).
-    // 16px all round (the header, body and footer carry the matching px-4),
-    // and 8px between the three: content starts 12px under the title's line.
-    "flex min-h-0 flex-col gap-2 overflow-clip py-4 outline-none",
-    // Settings Modal's surface: page white in light mode, and in dark mode a
-    // ground darker than the inputs and menus it holds, so they keep an edge.
-    "rounded-3xl border border-separator-border bg-background-full shadow-xs",
+    "flex min-h-0 flex-col gap-1.5 overflow-clip outline-none sm:gap-2 sm:py-4",
+    "bg-background-full shadow-[0_-10px_36px_rgba(0,0,0,0.16)] sm:shadow-xs",
   ].join(" "),
+  dialogSheet:
+    "rounded-t-[26px] rounded-b-none border-t border-separator-border pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:rounded-3xl sm:border",
+  dialogCard: "rounded-3xl border border-separator-border py-4",
   size: {
-    sm: "max-w-[400px]",
-    md: "max-w-[480px]",
-    lg: "max-w-[640px]",
-    xl: "max-w-[800px]",
+    sm: "sm:max-w-[400px]",
+    md: "sm:max-w-[480px]",
+    lg: "sm:max-w-[640px]",
+    xl: "sm:max-w-[800px]",
   },
   icon: {
     default: "bg-background-tertiary-default text-foreground-icon-secondary",
@@ -144,6 +150,8 @@ export function ModalTrigger({ children, ...props }: ModalTriggerProps) {
 export interface ModalProps extends Omit<ModalOverlayProps, "children" | "className" | "style"> {
   /** Panel width: 400, 480 (default), 640, or 800px. */
   size?: ModalSize;
+  /** `sheet` (default) docks edge-to-edge to the mobile bottom bezel; `center` stays centered. */
+  mobileLayout?: "sheet" | "center";
   /** `alertdialog` for confirmations that interrupt the user; see AlertDialog. */
   role?: "dialog" | "alertdialog";
   /** Accessible name when the content has no ModalHeader title. */
@@ -157,6 +165,7 @@ export interface ModalProps extends Omit<ModalOverlayProps, "children" | "classN
 
 export function Modal({
   size = "md",
+  mobileLayout = "sheet",
   role,
   "aria-label": ariaLabel,
   className,
@@ -166,12 +175,23 @@ export function Modal({
   ...props
 }: ModalProps) {
   const direction = useDirection();
+  const isSheet = mobileLayout === "sheet";
 
   return (
-    <AriaModalOverlay {...props} dir={direction} isDismissable={isDismissable} className={cx(styles.overlay, overlayClassName)}>
+    <AriaModalOverlay
+      {...props}
+      dir={direction}
+      isDismissable={isDismissable}
+      className={cx(isSheet ? styles.overlay : styles.overlayCenter, overlayClassName)}
+    >
       <div aria-hidden className={styles.backdrop} />
-      <AriaModal className={cx(styles.modal, styles.size[size])}>
-        <ModalDialog role={role} aria-label={ariaLabel} className={className}>
+      <AriaModal className={cx(isSheet ? styles.modal : styles.modalCenter, styles.size[size])}>
+        <ModalDialog
+          role={role}
+          aria-label={ariaLabel}
+          showHandle={isSheet}
+          className={cx(isSheet ? styles.dialogSheet : styles.dialogCard, className)}
+        >
           {children}
         </ModalDialog>
       </AriaModal>
@@ -182,6 +202,7 @@ export function Modal({
 export interface ModalDialogProps {
   role?: "dialog" | "alertdialog";
   "aria-label"?: string;
+  showHandle?: boolean;
   /** Classes merged onto the panel surface. */
   className?: string;
   children: ReactNode | ((renderProps: DialogRenderProps) => ReactNode);
@@ -192,7 +213,13 @@ export interface ModalDialogProps {
  * ModalHeader title names it and the description is wired to
  * aria-describedby. Render it inside a React Aria Modal.
  */
-export function ModalDialog({ role, "aria-label": ariaLabel, className, children }: ModalDialogProps) {
+export function ModalDialog({
+  role,
+  "aria-label": ariaLabel,
+  showHandle = false,
+  className,
+  children,
+}: ModalDialogProps) {
   const descriptionId = useId();
   const [described, setDescribed] = useState(false);
 
@@ -205,6 +232,12 @@ export function ModalDialog({ role, "aria-label": ariaLabel, className, children
     >
       {(renderProps) => (
         <ModalContext.Provider value={{ descriptionId, setDescribed }}>
+          {showHandle && (
+            <div
+              aria-hidden
+              className="mx-auto mb-0.5 h-1 w-9 shrink-0 rounded-full bg-separator-border sm:hidden"
+            />
+          )}
           {typeof children === "function" ? children(renderProps) : children}
         </ModalContext.Provider>
       )}
@@ -226,6 +259,7 @@ export interface ModalHeaderProps {
   showCloseButton?: boolean;
   closeLabel?: string;
   className?: string;
+  titleClassName?: string;
   /** Extra content under the description, e.g. tabs or a step indicator. */
   children?: ReactNode;
 }
@@ -238,6 +272,7 @@ export function ModalHeader({
   showCloseButton = true,
   closeLabel = "Close",
   className,
+  titleClassName,
   children,
 }: ModalHeaderProps) {
   const context = useContext(ModalContext);
@@ -255,25 +290,25 @@ export function ModalHeader({
     <div className={cx("flex shrink-0 items-start gap-3 px-4", className)}>
       <div className="flex min-w-0 flex-1 flex-col">
         {Icon ? (
-          <span className={cx("mb-3 flex size-10 shrink-0 items-center justify-center rounded-full", styles.icon[tone])}>
-            <Icon className="size-5" aria-hidden />
+          <span className={cx("mb-2.5 flex size-9 shrink-0 items-center justify-center rounded-full", styles.icon[tone])}>
+            <Icon className="size-4.5" aria-hidden />
           </span>
         ) : null}
-        {/* A label, not a headline: Body 1/Medium in a 28px row (py-1), so
-            what the panel holds leads. The row is also what the 24px close
-            button centres on, and its bottom 4px spaces the description. */}
-        <AriaHeading slot="title" className="py-1 text-body-medium text-text-primary">
+        <AriaHeading
+          slot="title"
+          className={cx("py-0.5 text-body-medium text-text-secondary/80", titleClassName)}
+        >
           {title}
         </AriaHeading>
         {hasDescription ? (
-          <p id={context?.descriptionId} className="text-body-regular text-text-secondary">
+          <p id={context?.descriptionId} className="text-caption-1-regular text-text-tertiary">
             {description}
           </p>
         ) : null}
         {children}
       </div>
       {showCloseButton ? (
-        <CloseButton size="sm" aria-label={closeLabel} onClick={close} className="mt-0.5 -me-1 shrink-0" />
+        <CloseButton size="sm" aria-label={closeLabel} onClick={close} className="-me-1 shrink-0" />
       ) : null}
     </div>
   );
@@ -319,10 +354,7 @@ export function ModalFooter({ className, children }: { className?: string; child
   return (
     <div
       className={cx(
-        // Stacked full-width on phones (primary action on top), a trailing
-        // row from sm up. 8px extra over the dialog's gap-2 sets the actions
-        // 16px from the content, the panel's own inset.
-        "mt-2 flex shrink-0 flex-col-reverse gap-2 px-4 sm:flex-row sm:items-center sm:justify-end",
+        "mt-1.5 flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-4 [&>*:not(.mr-auto)]:max-sm:flex-1 sm:flex-nowrap",
         className,
       )}
     >
@@ -385,7 +417,7 @@ export function AlertDialog({
   const [pending, setPending] = useState(false);
 
   return (
-    <Modal {...props} size={size} role="alertdialog" isDismissable={isDismissable && !pending} isKeyboardDismissDisabled={pending}>
+    <Modal {...props} size={size} mobileLayout="center" role="alertdialog" isDismissable={isDismissable && !pending} isKeyboardDismissDisabled={pending}>
       {({ close }) => {
         const confirm = async () => {
           if (pending) return;

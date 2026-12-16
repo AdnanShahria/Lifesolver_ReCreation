@@ -157,6 +157,7 @@ budgetsRoute.put('/budgets/:id', async (c) => {
     if (parsed.data.targetAmount !== undefined) updates.targetAmount = parsed.data.targetAmount;
     if (parsed.data.category) updates.category = parsed.data.category;
     if (parsed.data.period) updates.period = parsed.data.period;
+    if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
 
     await db.update(budgetsTable).set(updates).where(eq(budgetsTable.id, id));
 

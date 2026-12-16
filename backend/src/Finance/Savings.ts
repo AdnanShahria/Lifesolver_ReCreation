@@ -298,6 +298,52 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
   }
 });
 
+// ── PUT /savings/:id ──────────────────────────────────────────────
+const updateSavingsSchema = createSavingsSchema.partial();
+
+savingsRoute.put('/savings/:id', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const body = await c.req.json();
+    const parsed = updateSavingsSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid savings pot updates', 'VALIDATION_ERROR', 400);
+    }
+
+    const db = getDb(c.env);
+    const pot = await db
+      .select()
+      .from(budgetsTable)
+      .where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId), eq(budgetsTable.type, 'savings')))
+      .get();
+
+    if (!pot) {
+      return jsonError(c, 'Savings pot not found', 'NOT_FOUND', 404);
+    }
+
+    const updates: Partial<typeof budgetsTable.$inferInsert> = {};
+    if (parsed.data.name !== undefined) updates.name = parsed.data.name;
+    if (parsed.data.targetAmount !== undefined) updates.targetAmount = parsed.data.targetAmount;
+    if (parsed.data.category !== undefined) updates.category = parsed.data.category;
+    if (parsed.data.deadlineDate !== undefined) updates.deadlineDate = parsed.data.deadlineDate;
+    if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
+
+    await db.update(budgetsTable).set(updates).where(eq(budgetsTable.id, id));
+
+    const updatedPot = await db
+      .select()
+      .from(budgetsTable)
+      .where(eq(budgetsTable.id, id))
+      .get();
+
+    return jsonOk(c, { pot: updatedPot, message: 'Savings pot updated successfully' });
+  } catch (error: any) {
+    console.error('Update savings error:', error);
+    return jsonError(c, error?.message || 'Failed to update savings pot', 'UPDATE_ERROR', 500);
+  }
+});
+
 // ── DELETE /savings/:id ───────────────────────────────────────────
 savingsRoute.delete('/savings/:id', async (c) => {
   try {

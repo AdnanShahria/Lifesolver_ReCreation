@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   RiAddLine,
   RiFilter3Line,
+  RiMenuLine,
   RiSearchLine,
   RiSettings3Line,
 } from '@remixicon/react';
@@ -14,14 +15,17 @@ export interface FinanceActionDockProps {
   ledgerSubMode?: 'regular' | 'special';
   onChangeLedgerSubMode?: (mode: 'regular' | 'special') => void;
   ledgerFilterActive?: boolean;
+  onOpenMobileSidebar?: () => void;
   onOpenSearch: () => void;
   onAddTransaction: () => void;
+  onAddWallet?: () => void;
   onOpenLedgerFilters: () => void;
   onOpenBudgetSettings: () => void;
   onAddBudget: () => void;
   onAddSavingsPot: () => void;
   onAddBill: () => void;
   onAddLoan: () => void;
+  onAddCategory?: () => void;
 }
 
 interface DockButtonConfig {
@@ -44,14 +48,17 @@ export const FinanceActionDock: React.FC<FinanceActionDockProps> = ({
   ledgerSubMode = 'regular',
   onChangeLedgerSubMode,
   ledgerFilterActive = false,
+  onOpenMobileSidebar,
   onOpenSearch,
   onAddTransaction,
+  onAddWallet,
   onOpenLedgerFilters,
   onOpenBudgetSettings,
   onAddBudget,
   onAddSavingsPot,
   onAddBill,
   onAddLoan,
+  onAddCategory,
 }) => {
   const actions: DockButtonConfig[] = (() => {
     switch (activeTab) {
@@ -98,6 +105,28 @@ export const FinanceActionDock: React.FC<FinanceActionDockProps> = ({
             variant: 'primary',
             primaryColorClass: 'bg-emerald-600 hover:bg-emerald-500 text-white',
           },
+        ];
+      case 'wallets':
+        return [
+          {
+            id: 'wallets-search',
+            label: 'Search Wallets & Finance',
+            icon: RiSearchLine,
+            onClick: onOpenSearch,
+            variant: 'secondary',
+          },
+          ...(onAddWallet
+            ? [
+                {
+                  id: 'wallets-add',
+                  label: 'New wallet',
+                  icon: RiAddLine,
+                  onClick: onAddWallet,
+                  variant: 'primary' as const,
+                  primaryColorClass: 'bg-blue-600 hover:bg-blue-500 text-white',
+                },
+              ]
+            : []),
         ];
       case 'budgets':
         return [
@@ -178,6 +207,28 @@ export const FinanceActionDock: React.FC<FinanceActionDockProps> = ({
             primaryColorClass: 'bg-indigo-600 hover:bg-indigo-500 text-white',
           },
         ];
+      case 'categories':
+        return [
+          {
+            id: 'categories-search',
+            label: 'Search Finance',
+            icon: RiSearchLine,
+            onClick: onOpenSearch,
+            variant: 'secondary',
+          },
+          ...(onAddCategory
+            ? [
+                {
+                  id: 'categories-add',
+                  label: 'New category',
+                  icon: RiAddLine,
+                  onClick: onAddCategory,
+                  variant: 'primary' as const,
+                  primaryColorClass: 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white',
+                },
+              ]
+            : []),
+        ];
       case 'analytics':
         return [
           {
@@ -194,82 +245,98 @@ export const FinanceActionDock: React.FC<FinanceActionDockProps> = ({
   })();
 
   return (
-    <AnimatePresence mode="wait">
-      {actions.length > 0 && (
-        <motion.div
-          key={activeTab}
-          initial={{ opacity: 0, y: 12, scale: 0.94 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 10, scale: 0.94 }}
-          transition={{ type: 'spring', stiffness: 440, damping: 32 }}
-          className="fixed bottom-[68px] left-1/2 -translate-x-1/2 z-30 md:bottom-5 max-w-[calc(100vw-20px)] pointer-events-auto"
+    <div className="fixed bottom-17 inset-x-3 z-30 flex items-center justify-between gap-2 pointer-events-none md:bottom-5 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:justify-center">
+      {/* ── Far-Left: Mobile/Tablet Finance Views Sidebar Button ── */}
+      {onOpenMobileSidebar && (
+        <button
+          type="button"
+          onClick={onOpenMobileSidebar}
+          aria-label="Open Finance Views Menu"
+          title="Finance Views"
+          className="lg:hidden pointer-events-auto inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-white/75 dark:border-white/15 bg-white/74 dark:bg-zinc-900/74 backdrop-blur-2xl ring-1 ring-black/6 dark:ring-white/10 text-text-primary shadow-[0_10px_28px_rgba(15,23,42,0.14)] td-pressable cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
         >
-          <div
-            role="toolbar"
-            aria-label="Quick actions"
-            className="inline-flex items-center gap-1.5 rounded-full border border-border-button-default bg-background-primary-default/94 p-1.5 shadow-sidebar backdrop-blur-xl"
-          >
-            {/* Bottom Secondary Ledger Mode Switcher (Regular | Capital) */}
-            {activeTab === 'ledger' && onChangeLedgerSubMode && (
-              <div className="inline-flex items-center rounded-full border border-separator-border bg-background-secondary-default p-0.5 mr-0.5">
-                <button
-                  type="button"
-                  onClick={() => onChangeLedgerSubMode('regular')}
-                  className={cx(
-                    'h-8 px-3 rounded-full text-caption-1-semibold transition-colors cursor-pointer',
-                    ledgerSubMode === 'regular'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-text-secondary hover:text-text-primary'
-                  )}
-                >
-                  Regular
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeLedgerSubMode('special')}
-                  className={cx(
-                    'h-8 px-3 rounded-full text-caption-1-semibold transition-colors cursor-pointer',
-                    ledgerSubMode === 'special'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-text-secondary hover:text-text-primary'
-                  )}
-                >
-                  Capital
-                </button>
-              </div>
-            )}
-
-            {actions.map((action) => {
-              const Icon = action.icon;
-              const isPrimary = action.variant === 'primary';
-              return (
-                <button
-                  key={action.id}
-                  type="button"
-                  onClick={action.onClick}
-                  aria-label={action.label}
-                  title={action.label}
-                  className={cx(
-                    'relative inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 td-pressable cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring',
-                    isPrimary
-                      ? action.primaryColorClass ||
-                          'bg-button-primary text-text-white hover:bg-button-primary-hover shadow-xs'
-                      : 'bg-background-secondary-default text-text-primary hover:bg-background-secondary-hover border border-separator-border'
-                  )}
-                >
-                  <Icon className="size-4" aria-hidden />
-                  {action.dot && (
-                    <span
-                      className="absolute top-1 right-1 size-2 rounded-full bg-accent-500 ring-2 ring-background-primary-default"
-                      aria-hidden
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </motion.div>
+          <RiMenuLine className="size-4.5" aria-hidden />
+        </button>
       )}
-    </AnimatePresence>
+
+      {/* ── Far-Right (Mobile/Tablet) / Centered (Desktop): Secondary Glass Action Dock ── */}
+      <AnimatePresence mode="wait">
+        {actions.length > 0 && (
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ duration: 0.12, ease: 'easeOut' }}
+            className="pointer-events-auto ml-auto lg:ml-0 max-w-full min-w-0"
+          >
+            <div
+              role="toolbar"
+              aria-label="Quick actions"
+              className="inline-flex max-w-full items-center gap-1 sm:gap-1.5 rounded-full border border-white/75 dark:border-white/15 bg-white/74 dark:bg-zinc-900/74 p-1 sm:p-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.14)] ring-1 ring-black/6 dark:ring-white/10 backdrop-blur-2xl overflow-x-auto scrollbar-none"
+            >
+              {/* Secondary Ledger Mode Switcher (Regular | Capital) */}
+              {activeTab === 'ledger' && onChangeLedgerSubMode && (
+                <div className="inline-flex items-center rounded-full border border-separator-border bg-background-secondary-default p-0.5 mr-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onChangeLedgerSubMode('regular')}
+                    className={cx(
+                      'h-7.5 sm:h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-caption-1-semibold transition-colors cursor-pointer whitespace-nowrap',
+                      ledgerSubMode === 'regular'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-text-secondary hover:text-text-primary'
+                    )}
+                  >
+                    Regular
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLedgerSubMode('special')}
+                    className={cx(
+                      'h-7.5 sm:h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-caption-1-semibold transition-colors cursor-pointer whitespace-nowrap',
+                      ledgerSubMode === 'special'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-text-secondary hover:text-text-primary'
+                    )}
+                  >
+                    Capital
+                  </button>
+                </div>
+              )}
+
+              {actions.map((action) => {
+                const Icon = action.icon;
+                const isPrimary = action.variant === 'primary';
+                return (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={action.onClick}
+                    aria-label={action.label}
+                    title={action.label}
+                    className={cx(
+                      'relative inline-flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 td-pressable cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring',
+                      isPrimary
+                        ? action.primaryColorClass ||
+                            'bg-button-primary text-text-white hover:bg-button-primary-hover shadow-xs'
+                        : 'bg-white/60 dark:bg-white/8 text-text-primary hover:bg-white/90 dark:hover:bg-white/14 border border-black/8 dark:border-white/12'
+                    )}
+                  >
+                    <Icon className="size-3.5 sm:size-4" aria-hidden />
+                    {action.dot && (
+                      <span
+                        className="absolute top-1 right-1 size-2 rounded-full bg-accent-500 ring-2 ring-background-primary-default"
+                        aria-hidden
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 };

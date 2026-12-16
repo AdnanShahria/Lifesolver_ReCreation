@@ -221,8 +221,8 @@ export function MonthPanel({
       className={cx(
         bare
           ? "w-[296px] shrink-0"
-          : "w-[326px] shrink-0 rounded-2xl bg-background-primary-default p-[15px] shadow-xs",
-        fullWidth && "w-auto min-w-[280px] flex-1 shrink",
+          : "w-[326px] shrink-0 rounded-2xl bg-background-primary-default p-3 sm:p-[15px] shadow-xs",
+        fullWidth && "w-full min-w-0 flex-1 shrink",
       )}
     >
       <div className="flex flex-col gap-5">

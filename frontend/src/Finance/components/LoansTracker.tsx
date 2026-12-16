@@ -6,6 +6,7 @@ import {
   Trash2,
   Calendar,
   Phone,
+  Pencil,
 } from 'lucide-react';
 import {
   SegmentedControl,
@@ -21,6 +22,7 @@ interface LoansTrackerProps {
   isLoading: boolean;
   currency: string;
   onOpenCreateLoanModal: () => void;
+  onEditLoan?: (loan: Loan) => void;
   onOpenRepayModal: (loan: Loan) => void;
 }
 
@@ -35,6 +37,7 @@ export const LoansTracker: React.FC<LoansTrackerProps> = ({
   loansData,
   isLoading,
   currency,
+  onEditLoan,
   onOpenRepayModal,
 }) => {
   const deleteLoanMutation = useDeleteLoan();
@@ -155,13 +158,14 @@ export const LoansTracker: React.FC<LoansTrackerProps> = ({
                 : 'Zero borrowed debt. Completely debt-free.'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {visibleLoans.map((loan) => (
                 <LoanCard
                   key={loan.id}
                   loan={loan}
                   currency={currency}
                   isDeleting={deleteLoanMutation.isPending}
+                  onEdit={onEditLoan ? () => onEditLoan(loan) : undefined}
                   onRepay={() => onOpenRepayModal(loan)}
                   onDelete={() => handleDelete(loan.id, loan.personName)}
                 />
@@ -180,12 +184,13 @@ interface LoanCardProps {
   loan: Loan;
   currency: string;
   isDeleting?: boolean;
+  onEdit?: () => void;
   onRepay: () => void;
   onDelete: () => void;
 }
 
 const LoanCard: React.FC<LoanCardProps> = React.memo(
-  ({ loan, currency, isDeleting = false, onRepay, onDelete }) => {
+  ({ loan, currency, isDeleting = false, onEdit, onRepay, onDelete }) => {
     const isSettled = loan.status === 'settled';
     const isOverdue = loan.status === 'overdue';
     const isGiven = loan.type === 'given';
@@ -269,16 +274,30 @@ const LoanCard: React.FC<LoanCardProps> = React.memo(
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onDelete}
-            disabled={isDeleting}
-            aria-label={`Delete loan for ${loan.personName}`}
-            title={`Delete loan for ${loan.personName}`}
-            className="min-h-[32px] min-w-[32px] rounded-xl flex items-center justify-center text-text-tertiary hover:text-status-rose-text hover:bg-status-rose-background transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                aria-label={`Edit loan for ${loan.personName}`}
+                title={`Edit loan for ${loan.personName}`}
+                className="min-h-8 min-w-8 rounded-xl flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer shrink-0"
+              >
+                <Pencil className="size-3.5" aria-hidden />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onDelete}
+              disabled={isDeleting}
+              aria-label={`Delete loan for ${loan.personName}`}
+              title={`Delete loan for ${loan.personName}`}
+              className="min-h-8 min-w-8 rounded-xl flex items-center justify-center text-text-tertiary hover:text-status-rose-text hover:bg-status-rose-background transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
         </div>
 
         {loan.notes && (
@@ -336,7 +355,7 @@ const LoanCard: React.FC<LoanCardProps> = React.memo(
             <button
               type="button"
               onClick={onRepay}
-              className="td-pressable w-full min-h-[38px] px-4 py-1.5 rounded-xl bg-background-secondary-default hover:bg-background-secondary-hover border border-border-button-default text-text-primary text-caption-1-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="td-pressable w-full min-h-9.5 px-4 py-1.5 rounded-xl bg-background-secondary-default hover:bg-background-secondary-hover border border-border-button-default text-text-primary text-caption-1-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <HandCoins className="size-3.5 text-accent-600 dark:text-accent-400 shrink-0" />
               <span>Record Repayment</span>

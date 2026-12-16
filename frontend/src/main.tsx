@@ -10,6 +10,9 @@ import { DirectionProvider } from './components/foundations/direction/direction'
 import { Toaster } from './components/base/toast/toast';
 import App from './App';
 import './index.css';
+import { setupVisualViewportSync } from './utils/visual-viewport';
+
+setupVisualViewportSync();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   XCircle,
   PieChart,
+  Pencil,
 } from 'lucide-react';
 import { RiAddLine, RiDeleteBin6Line } from '@remixicon/react';
 import { Button } from '@/components/base/buttons/button';
@@ -22,7 +23,7 @@ import {
 import { Switch } from '@/components/base/switch/switch';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
-import type { BudgetsResponse } from '../types';
+import type { Budget, BudgetsResponse } from '../types';
 import { formatCurrency, useDeleteBudget } from '../hooks/useFinance';
 
 export interface BudgetsPanelProps {
@@ -30,6 +31,7 @@ export interface BudgetsPanelProps {
   isLoading: boolean;
   currency: string;
   onOpenCreateBudgetModal: () => void;
+  onEditBudget?: (budget: Budget) => void;
   isSettingsOpen?: boolean;
   onCloseSettings?: () => void;
 }
@@ -42,6 +44,7 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
   isLoading,
   currency,
   onOpenCreateBudgetModal,
+  onEditBudget,
   isSettingsOpen = false,
   onCloseSettings,
 }) => {
@@ -128,9 +131,9 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* ── Single-Row Split Cell: Ring Left + Key-Value Breakdown Right ── */}
-      <section className="rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* ── Left 5 Cols on Laptop: Ring + Key-Value Breakdown ── */}
+      <section className="lg:col-span-5 rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card">
         <div className="grid grid-cols-[auto_1fr] items-center gap-4 sm:gap-7">
           {/* Left: Compact Radial Ring */}
           <div className="relative flex size-28 sm:size-32 shrink-0 items-center justify-center">
@@ -201,14 +204,15 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
         </div>
       </section>
 
-      {/* ── Category Guardrails Grid ── */}
+      {/* ── Right 7 Cols on Laptop: Category Guardrails Grid ── */}
+      <div className="lg:col-span-7">
       {isLoading ? (
         <div className="rounded-3xl border border-separator-border bg-background-primary-default p-8 text-center shadow-card">
           <p className="text-body-2-regular text-text-secondary">Loading budget guardrails...</p>
         </div>
       ) : budgets.length === 0 ? (
         <div className="rounded-3xl border border-separator-border bg-background-primary-default px-5 py-7 text-center shadow-card space-y-2.5">
-          <div className="mx-auto flex size-10 items-center justify-center rounded-2xl border border-separator-border bg-background-secondary-default text-accent-500">
+          <div className="mx-auto flex size-10 items-center justify-center rounded-2xl border border-separator-border bg-background-secondary-default text-amber-500">
             <PieChart className="size-4.5" aria-hidden />
           </div>
           <div className="text-body-semibold text-text-primary">
@@ -227,7 +231,7 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
             {budgets.map((b) => {
               const isExceeded = b.status === 'exceeded';
               const isWarning = b.status === 'warning';
@@ -285,6 +289,18 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
                         )}
                         <span>{isExceeded ? 'Over' : isWarning ? 'Near limit' : 'On track'}</span>
                       </span>
+
+                      {onEditBudget && (
+                        <button
+                          type="button"
+                          onClick={() => onEditBudget(b)}
+                          title="Edit budget"
+                          aria-label={`Edit ${b.name} budget`}
+                          className="td-pressable flex size-7 items-center justify-center rounded-lg text-text-tertiary hover:bg-background-secondary-default hover:text-text-primary transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                        >
+                          <Pencil className="size-3.5" aria-hidden />
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -362,6 +378,7 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* ── Budget Settings Drawer (opened from Bottom Action Dock) ── */}
       <Drawer

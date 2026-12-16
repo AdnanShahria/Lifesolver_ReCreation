@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
+  Pencil,
 } from 'lucide-react';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
@@ -19,6 +20,7 @@ interface SavingsPotsProps {
   isLoading: boolean;
   currency: string;
   onOpenCreateSavingsModal: () => void;
+  onEditSavingsPot?: (pot: SavingsPot) => void;
   onOpenActionModal: (pot: SavingsPot, action: 'deposit' | 'withdraw') => void;
 }
 
@@ -26,6 +28,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
   savingsData,
   isLoading,
   currency,
+  onEditSavingsPot,
   onOpenActionModal,
 }) => {
   const [expandedPotId, setExpandedPotId] = useState<string | null>(null);
@@ -49,46 +52,53 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* ── Compact Savings Summary Strip (no duplicate header or buttons) ── */}
-      <section className="rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card space-y-3">
-        <div className="flex items-end justify-between gap-3">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* ── Compact Satin Emerald/Teal Summary Card (Left 4 cols on Laptop) ── */}
+      <section className="lg:col-span-4 rounded-3xl border border-teal-500/20 bg-linear-to-br from-teal-500/10 via-background-primary-default to-emerald-500/6 p-5 shadow-card space-y-4">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-caption-1-medium text-text-secondary">
+            <div className="flex items-center gap-2 text-caption-1-medium text-teal-700 dark:text-teal-300">
+              <span className="inline-flex size-6 items-center justify-center rounded-lg bg-teal-500/15">
+                <PiggyBank className="size-3.5" aria-hidden />
+              </span>
               <span>Total Saved</span>
-              {activeCount > 0 && (
-                <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                  {activeCount} {activeCount === 1 ? 'pot' : 'pots'}
-                </span>
-              )}
             </div>
-            <div className="mt-0.5 font-mono text-title-1-bold text-text-primary tabular-nums tracking-tight">
+            <div className="mt-2 font-mono text-title-1-bold text-text-primary tabular-nums tracking-tight">
               <FlipCounter value={formatCurrency(totalSaved, currency)} />
             </div>
           </div>
 
-          <div className="text-right tabular-nums shrink-0">
-            <div className="text-caption-1-regular text-text-secondary">
-              Target{' '}
-              <span className="font-mono font-semibold text-text-primary">
-                {formatCurrency(totalTarget, currency)}
-              </span>
-            </div>
-            <div className="mt-0.5 font-mono text-caption-1-semibold text-emerald-600 dark:text-emerald-400">
-              {overallProgress}% reached
-            </div>
-          </div>
+          {activeCount > 0 && (
+            <span className="rounded-full border border-teal-500/25 bg-teal-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0">
+              {activeCount} {activeCount === 1 ? 'pot' : 'pots'}
+            </span>
+          )}
         </div>
 
-        <div className="h-1.5 w-full rounded-full bg-background-tertiary-default overflow-hidden">
-          <div
-            className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out"
-            style={{ width: `${overallProgress}%` }}
-          />
+        <div className="space-y-2">
+          <div className="h-2 w-full rounded-full bg-background-tertiary-default overflow-hidden">
+            <div
+              className="h-full rounded-full bg-linear-to-r from-teal-500 to-emerald-500 transition-[width] duration-500 ease-out"
+              style={{ width: `${overallProgress}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between text-caption-1-regular text-text-secondary tabular-nums">
+            <span>
+              Target{' '}
+              <strong className="font-mono text-text-primary">
+                {formatCurrency(totalTarget, currency)}
+              </strong>
+            </span>
+            <span className="font-mono font-semibold text-teal-600 dark:text-teal-400">
+              {overallProgress}% reached
+            </span>
+          </div>
         </div>
       </section>
 
-      {/* ── Savings Pots Grid ── */}
+      {/* ── Savings Pots Grid (Right 8 cols on Laptop) ── */}
+      <div className="lg:col-span-8">
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {[0, 1].map((idx) => (
@@ -152,16 +162,30 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(pot.id, pot.name)}
-                    disabled={deletePotMutation.isPending}
-                    aria-label={`Delete ${pot.name}`}
-                    title={`Delete ${pot.name}`}
-                    className="min-h-[32px] min-w-[32px] rounded-xl flex items-center justify-center text-text-tertiary hover:text-status-rose-text hover:bg-status-rose-background transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onEditSavingsPot && (
+                      <button
+                        type="button"
+                        onClick={() => onEditSavingsPot(pot)}
+                        aria-label={`Edit ${pot.name}`}
+                        title={`Edit ${pot.name}`}
+                        className="min-h-8 min-w-8 rounded-xl flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer shrink-0"
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(pot.id, pot.name)}
+                      disabled={deletePotMutation.isPending}
+                      aria-label={`Delete ${pot.name}`}
+                      title={`Delete ${pot.name}`}
+                      className="min-h-8 min-w-8 rounded-xl flex items-center justify-center text-text-tertiary hover:text-status-rose-text hover:bg-status-rose-background transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -203,7 +227,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenActionModal(pot, 'deposit')}
-                      className="td-pressable min-h-[36px] px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-text-white text-caption-1-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                      className="td-pressable min-h-9 px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-text-white text-caption-1-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
                     >
                       <ArrowDownLeft className="size-3.5 shrink-0" />
                       <span>Deposit</span>
@@ -213,7 +237,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
                       type="button"
                       onClick={() => onOpenActionModal(pot, 'withdraw')}
                       disabled={pot.currentAmount <= 0}
-                      className="td-pressable min-h-[36px] px-3 py-1 rounded-full bg-background-secondary-default hover:bg-background-secondary-hover disabled:opacity-45 disabled:cursor-not-allowed text-text-primary border border-border-button-default text-caption-1-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      className="td-pressable min-h-9 px-3 py-1 rounded-full bg-background-secondary-default hover:bg-background-secondary-hover disabled:opacity-45 disabled:cursor-not-allowed text-text-primary border border-border-button-default text-caption-1-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <ArrowUpRight className="size-3.5 shrink-0" />
                       <span>Withdraw</span>
@@ -225,7 +249,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
                       type="button"
                       onClick={() => toggleExpand(pot.id)}
                       aria-expanded={isExpanded}
-                      className="min-h-[36px] px-2.5 py-1 rounded-full text-caption-1-medium text-text-secondary hover:text-text-primary hover:bg-background-secondary-default inline-flex items-center gap-1 transition-colors cursor-pointer tabular-nums"
+                      className="min-h-9 px-2.5 py-1 rounded-full text-caption-1-medium text-text-secondary hover:text-text-primary hover:bg-background-secondary-default inline-flex items-center gap-1 transition-colors cursor-pointer tabular-nums"
                     >
                       <span>{pot.transactions.length} logs</span>
                       {isExpanded ? (
@@ -286,6 +310,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 };

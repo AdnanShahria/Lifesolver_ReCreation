@@ -41,6 +41,7 @@ export interface AccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   accountToEdit?: FinancialAccount | null;
+  initialSection?: 'details' | 'style';
   onSuccess?: () => void;
 }
 
@@ -103,10 +104,13 @@ export const AVAILABLE_ICONS = [
   'ShieldCheck',
 ];
 
+const SOFT_FIELD_LABEL = 'text-caption-1-medium text-text-tertiary/75 font-medium';
+
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   onClose,
   accountToEdit,
+  initialSection = 'details',
   onSuccess,
 }) => {
   const formId = useId();
@@ -144,7 +148,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setActiveSection('details');
+      setActiveSection(initialSection);
       if (accountToEdit) {
         setName(accountToEdit.name || '');
         setType(accountToEdit.type || 'bank');
@@ -182,7 +186,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setConfirmDelete(false);
       setFormError(null);
     }
-  }, [isOpen, accountToEdit]);
+  }, [isOpen, accountToEdit, initialSection]);
 
   const handleSelectSubtype = (sub: AccountSubtype | null) => {
     setSubtype(sub);
@@ -315,8 +319,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       isDismissable={!isSaving}
     >
       <ModalHeader
-        title={isEditing ? 'Edit Financial Account' : 'Create Financial Account'}
-        description="Compact setup with custom icon, currency, and card artwork."
+        title={isEditing ? 'Edit Wallet / Card' : 'Create Wallet / Card'}
+        titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>
@@ -389,9 +393,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
           <form id={formId} onSubmit={handleSubmit} className="space-y-3.5">
             {activeSection === 'details' ? (
-              <div className="td-section-collapse space-y-3.5">
+              <div className="td-section-collapse space-y-3">
                 <Input
-                  label="Account name"
+                  label={<span className={SOFT_FIELD_LABEL}>Account name</span>}
                   placeholder="e.g. bKash Personal, Chase, PayPal"
                   value={name}
                   onChange={setName}
@@ -399,7 +403,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 />
 
                 <div className="space-y-1.5">
-                  <div className="text-caption-1-semibold text-text-primary">
+                  <div className={SOFT_FIELD_LABEL}>
                     Quick service preset
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
@@ -428,14 +432,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2.5">
                   <Select
-                    label="Account type"
+                    label={<span className={SOFT_FIELD_LABEL}>Account type</span>}
                     selectedKey={type}
                     onSelectionChange={(key) => {
                       if (key) setType(String(key) as AccountType);
                     }}
-                    triggerClassName="w-full"
+                    triggerClassName="w-full h-9"
                     popoverClassName="w-(--trigger-width)"
                   >
                     {ACCOUNT_TYPES.map((t) => (
@@ -446,12 +450,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </Select>
 
                   <Select
-                    label="Currency"
+                    label={<span className={SOFT_FIELD_LABEL}>Currency</span>}
                     selectedKey={currencyMode}
                     onSelectionChange={(key) => {
                       if (key) setCurrencyMode(String(key));
                     }}
-                    triggerClassName="w-full"
+                    triggerClassName="w-full h-9"
                     popoverClassName="w-(--trigger-width)"
                   >
                     {CURRENCY_OPTIONS.map((c) => (
@@ -467,7 +471,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                 {currencyMode === 'CUSTOM' && (
                   <Input
-                    label="Custom currency code"
+                    label={<span className={SOFT_FIELD_LABEL}>Custom currency code</span>}
                     placeholder="e.g. XYZ, AED, SAR, CAD"
                     value={customCurrencyCode}
                     onChange={(v) => setCustomCurrencyCode(v.toUpperCase().slice(0, 6))}
@@ -475,9 +479,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   />
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2.5">
                   <Input
-                    label={isEditing ? 'Current balance' : 'Initial balance'}
+                    label={<span className={SOFT_FIELD_LABEL}>{isEditing ? 'Current balance' : 'Initial balance'}</span>}
                     type="number"
                     inputMode="decimal"
                     placeholder="0.00"
@@ -487,7 +491,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     isRequired
                   />
                   <Input
-                    label="Credit limit (optional)"
+                    label={<span className={SOFT_FIELD_LABEL}>Credit limit (optional)</span>}
                     type="number"
                     inputMode="decimal"
                     placeholder="5000"
@@ -513,7 +517,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 {/* Personal Icon Upload + Presets */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-caption-1-semibold text-text-primary">
+                    <span className={SOFT_FIELD_LABEL}>
                       Personal Icon
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -572,7 +576,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                 {/* Color Tone */}
                 <div className="space-y-2">
-                  <div className="text-caption-1-semibold text-text-primary">Card Color Tone</div>
+                  <div className={SOFT_FIELD_LABEL}>Card Color Tone</div>
                   <div className="grid grid-cols-4 gap-2">
                     {APPLE_COLOR_PALETTE.map((pal) => {
                       const selected = color.toLowerCase() === pal.hex.toLowerCase();
@@ -604,7 +608,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 {/* Custom Card Background Design Upload */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-caption-1-semibold text-text-primary">
+                    <span className={SOFT_FIELD_LABEL}>
                       Custom Card Background Image
                     </span>
                     {customCardImageDataUrl && (

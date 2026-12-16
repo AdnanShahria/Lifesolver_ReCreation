@@ -25,6 +25,13 @@ import {
   DrawerFooter,
   DrawerHeader,
 } from '@/components/base/drawer/drawer';
+import { Input } from '@/components/base/input/input';
+import {
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+} from '@/components/base/modal/modal';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import type { FinancialAccount } from '../types';
 import { formatCurrency, useAdjustAccountBalance } from '../hooks/useFinance';
@@ -254,47 +261,47 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
       {/* ── Header Row ── */}
       <div className="flex items-center justify-between px-1">
         <h2 className="text-sm font-semibold text-text-primary tracking-tight">
-          My accounts ({activeAccounts.length})
+          My wallets ({activeAccounts.length})
         </h2>
 
         <button
           type="button"
           onClick={onAddNewAccount}
-          className="inline-flex items-center gap-1.5 min-h-8.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-background-primary-default hover:bg-background-secondary-default text-text-primary border border-separator-border shadow-card transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-8.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-background-primary-default hover:bg-background-secondary-default text-text-primary border border-black/10 dark:border-white/12 shadow-card transition-colors cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
           <span>Add</span>
         </button>
       </div>
 
-      {/* ── Stacked Vertical Card Deck ── */}
-      <div className="rounded-3xl p-2.5 bg-background-primary-default border border-separator-border">
-        {isLoading && activeAccounts.length === 0 ? (
-          <div
-            className="w-full rounded-2xl bg-background-secondary-default animate-pulse"
-            style={{ height: FRONT_CARD_HEIGHT }}
-          />
-        ) : activeAccounts.length === 0 ? (
-          <div
-            className="w-full rounded-2xl border border-dashed border-separator-border bg-background-secondary-default/50 flex flex-col items-center justify-center text-center p-6"
-            style={{ minHeight: FRONT_CARD_HEIGHT }}
+      {/* ── Stacked Vertical Card Deck (flush, no white outer border box) ── */}
+      {isLoading && activeAccounts.length === 0 ? (
+        <div
+          className="w-full rounded-2xl bg-background-secondary-default animate-pulse"
+          style={{ height: FRONT_CARD_HEIGHT }}
+        />
+      ) : activeAccounts.length === 0 ? (
+        <div
+          className="w-full rounded-2xl border border-dashed border-separator-border bg-background-secondary-default/50 flex flex-col items-center justify-center text-center p-6"
+          style={{ minHeight: FRONT_CARD_HEIGHT }}
+        >
+          <p className="text-sm font-semibold text-text-primary">No active wallets yet</p>
+          <p className="text-xs text-text-secondary mt-1">
+            Add your bank, credit card, mobile wallet, or cash vault to get started.
+          </p>
+          <button
+            type="button"
+            onClick={onAddNewAccount}
+            className="mt-3 inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-zinc-950 transition-colors cursor-pointer"
           >
-            <p className="text-sm font-semibold text-text-primary">No active accounts yet</p>
-            <p className="text-xs text-text-secondary mt-1">
-              Add your bank, mobile wallet, or cash vault to get started.
-            </p>
-            <button
-              type="button"
-              onClick={onAddNewAccount}
-              className="mt-3 inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-zinc-950 transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Add Account</span>
-            </button>
-          </div>
-        ) : (
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>Add Wallet</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2">
           <div
-            className="relative w-full overflow-hidden rounded-2xl"
+            className="relative w-full overflow-hidden rounded-2xl shadow-card"
             style={{ height: stackHeight }}
           >
             {deckAccounts.map((account, index) => {
@@ -482,20 +489,20 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
               );
             })}
           </div>
-        )}
 
-        {hiddenCount > 0 && (
-          <div className="mt-2.5 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setShowAllAccounts((prev) => !prev)}
-              className="min-h-8 px-3 py-1 rounded-full text-xs font-semibold text-text-secondary hover:text-text-primary bg-background-secondary-default hover:bg-background-secondary-hover border border-separator-border transition-colors cursor-pointer"
-            >
-              {showAllAccounts ? 'Show fewer' : `+${hiddenCount} more`}
-            </button>
-          </div>
-        )}
-      </div>
+          {hiddenCount > 0 && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllAccounts((prev) => !prev)}
+                className="min-h-8 px-3 py-1 rounded-full text-xs font-semibold text-text-secondary hover:text-text-primary bg-background-primary-default hover:bg-background-secondary-hover border border-separator-border transition-colors cursor-pointer"
+              >
+                {showAllAccounts ? 'Show fewer' : `+${hiddenCount} more`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Account Card Details Sheet (Opened by tapping front card) ── */}
       <Drawer
@@ -633,115 +640,82 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
         }
       </Drawer>
 
-      {/* ── Quick Add Funds Inline Modal ── */}
-      {quickFundsAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-black/50"
-            onClick={() => setQuickFundsAccount(null)}
-          />
+      {/* ── Quick Add Funds Sheet Modal ── */}
+      <Modal
+        isOpen={Boolean(quickFundsAccount)}
+        onOpenChange={(open) => {
+          if (!open) setQuickFundsAccount(null);
+        }}
+        size="sm"
+        isDismissable={!isSubmittingFunds}
+      >
+        {quickFundsAccount && (
+          <>
+            <ModalHeader
+              title={`Add Funds · ${quickFundsAccount.name}`}
+              titleClassName="text-text-secondary/80"
+            />
+            <ModalBody>
+              <form id="quick-funds-form" onSubmit={handleQuickFundsSubmit} className="space-y-3 py-0.5">
+                {fundsError && (
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{fundsError}</span>
+                  </div>
+                )}
 
-          <div
-            className="relative w-full max-w-sm bg-background-full border border-separator-border rounded-3xl p-6 shadow-2xl z-10"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-separator-border">
-              <div className="flex items-center space-x-2.5">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-text-white overflow-hidden"
-                  style={{
-                    backgroundColor: quickFundsAccount.color || '#8b5cf6',
-                    color: '#ffffff',
-                  }}
-                >
-                  {renderCardAvatar(quickFundsAccount, 'w-4 h-4')}
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-text-primary">Add Funds</h3>
-                  <p className="text-[11px] text-text-secondary truncate max-w-45">
-                    {quickFundsAccount.name}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setQuickFundsAccount(null)}
-                className="min-h-11 min-w-11 rounded-full flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickFundsSubmit} className="mt-4 space-y-4">
-              {fundsError && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{fundsError}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-caption-1-semibold text-text-primary mb-1.5">
-                  Amount to Deposit ({quickFundsAccount.currency})
-                </label>
-                <input
+                <Input
+                  label={<span className="text-caption-1-medium text-text-tertiary/75 font-medium">Amount ({quickFundsAccount.currency})</span>}
                   type="number"
-                  step="any"
+                  inputMode="decimal"
                   autoFocus
-                  required
+                  isRequired
                   value={fundsAmount}
-                  onChange={(e) => setFundsAmount(e.target.value)}
+                  onChange={setFundsAmount}
                   placeholder="e.g. 500"
-                  className="w-full text-lg font-bold font-mono px-4 py-3 rounded-2xl bg-background-secondary-default border border-separator-border text-text-primary focus:outline-none focus:ring-2 focus:ring-border-focus-ring"
+                  inputClassName="font-mono text-lg font-bold tabular-nums"
                 />
-              </div>
 
-              <div>
-                <label className="block text-caption-1-semibold text-text-primary mb-1.5">
-                  Reason / Note
-                </label>
-                <input
-                  type="text"
+                <Input
+                  label={<span className="text-caption-1-medium text-text-tertiary/75 font-medium">Reason / Note</span>}
                   value={fundsReason}
-                  onChange={(e) => setFundsReason(e.target.value)}
+                  onChange={setFundsReason}
                   placeholder="e.g. Bank deposit, Salary split"
-                  className="w-full text-xs px-4 py-2.5 rounded-xl bg-background-secondary-default border border-separator-border text-text-primary focus:outline-none focus:ring-2 focus:ring-border-focus-ring"
                 />
-              </div>
 
-              {parseFloat(fundsAmount) > 0 && (
-                <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
-                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
-                    Updated Balance Preview:
+                {parseFloat(fundsAmount) > 0 && (
+                  <div className="p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs flex items-center justify-between">
+                    <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                      Updated balance
+                    </span>
+                    <span className="font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-200">
+                      {formatCurrency(
+                        quickFundsAccount.currentBalance + (parseFloat(fundsAmount) || 0),
+                        quickFundsAccount.currency
+                      )}
+                    </span>
                   </div>
-                  <div className="font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-200 mt-0.5">
-                    {formatCurrency(
-                      quickFundsAccount.currentBalance + (parseFloat(fundsAmount) || 0),
-                      quickFundsAccount.currency
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end space-x-2 pt-2">
-                <Button variant="secondary" onClick={() => setQuickFundsAccount(null)}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  leadingIcon={Check}
-                  disabled={isSubmittingFunds}
-                  className="text-text-white"
-                >
-                  {isSubmittingFunds ? 'Depositing...' : 'Confirm Deposit'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                )}
+              </form>
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="secondary" onClick={() => setQuickFundsAccount(null)} disabled={isSubmittingFunds}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="quick-funds-form"
+                variant="primary"
+                leadingIcon={Check}
+                disabled={isSubmittingFunds}
+                className="text-text-white"
+              >
+                {isSubmittingFunds ? 'Depositing...' : 'Confirm Deposit'}
+              </Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
     </div>
   );
 };

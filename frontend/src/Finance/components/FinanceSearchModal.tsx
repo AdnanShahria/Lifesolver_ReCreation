@@ -49,7 +49,7 @@ type SearchScope = 'all' | 'ledger' | 'accounts' | 'budgets' | 'savings' | 'bill
 
 const SCOPE_LABELS: Array<{ id: SearchScope; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'ledger', label: 'Ledger' },
+  { id: 'ledger', label: 'Activity' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'budgets', label: 'Budgets' },
   { id: 'savings', label: 'Pots' },
@@ -58,6 +58,7 @@ const SCOPE_LABELS: Array<{ id: SearchScope; label: string }> = [
 ];
 
 function mapTabToScope(tab?: FinanceTab): SearchScope {
+  if (tab === 'wallets') return 'accounts';
   if (tab === 'ledger' || tab === 'budgets' || tab === 'savings' || tab === 'bills' || tab === 'loans') {
     return tab;
   }
@@ -157,7 +158,7 @@ export const FinanceSearchModal: React.FC<FinanceSearchModalProps> = ({
     >
       <ModalHeader
         title="Search Finance"
-        description="Find transactions, accounts, budgets, pots, bills, or loans."
+        titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>

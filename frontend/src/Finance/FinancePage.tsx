@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTheme } from '../_core/ThemeContext';
 
@@ -15,7 +15,7 @@ import {
   DEFAULT_ACCOUNTS
 } from './hooks/useFinance';
 
-import type { SavingsPot, Loan, FinancialAccount } from './types';
+import type { SavingsPot, Loan, FinancialAccount, Transaction, Budget, Bill } from './types';
 
 import { Sidebar } from '../_core/Sidebar';
 import { FinanceSidebar, type FinanceTab } from './components/FinanceSidebar';
@@ -24,11 +24,13 @@ import { FinanceActionDock } from './components/FinanceActionDock';
 import { FinanceSearchModal } from './components/FinanceSearchModal';
 import { FinanceOverviewDemo } from './components/FinanceOverviewDemo';
 import { AccountsCarousel } from './components/AccountsCarousel';
+import { WalletsPanel } from './components/WalletsPanel';
 import { LedgerTable } from './components/LedgerTable';
 import { BudgetsPanel } from './components/BudgetsPanel';
 import { SavingsPots } from './components/SavingsPots';
 import { BillsList } from './components/BillsList';
 import { LoansTracker } from './components/LoansTracker';
+import { CategoriesPanel } from './components/CategoriesPanel';
 import { FinanceAnalytics } from './components/FinanceAnalytics';
 
 import { TransactionModal } from './components/modals/TransactionModal';
@@ -46,9 +48,9 @@ export const FinancePage: React.FC = () => {
 
   // Tab state (query param sync: ?tab=...) - defaults to 'overview' (the demo design)
   const activeTab = (searchParams.get('tab') as FinanceTab) || 'overview';
-  const setActiveTab = (tab: FinanceTab) => {
+  const setActiveTab = useCallback((tab: FinanceTab) => {
     setSearchParams({ tab });
-  };
+  }, [setSearchParams]);
 
   // Global theme synchronization (White / Light mode default)
   const { theme, isDark, toggleTheme } = useTheme();
@@ -81,66 +83,285 @@ export const FinancePage: React.FC = () => {
   const { data: loansData, isLoading: isLoansLoading } = useLoans({
     enabled: activeTab === 'loans'
   });
+  const { data: allLedgerData, isLoading: isAllLedgerLoading } = useLedger(
+    { isSpecial: 'all', limit: 100 },
+    { enabled: activeTab === 'categories' }
+  );
   const { data: analyticsData, isLoading: isAnalyticsLoading } = useFinanceAnalytics({ enabled: isBootstrapped });
 
   // Modal states
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [accountToEdit, setAccountToEdit] = useState<FinancialAccount | null>(null);
+  const [accountEditSection, setAccountEditSection] = useState<'details' | 'style'>('details');
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferSourceAccountId, setTransferSourceAccountId] = useState<string | null>(null);
 
   const [transactionModalOpen, setTransactionModalOpen] = useState(false);
   const [transactionModalType, setTransactionModalType] = useState<'income' | 'expense'>('expense');
   const [transactionModalIsSpecial, setTransactionModalIsSpecial] = useState(0);
+  const [transactionToEdit, setTransactionToEdit] = useState<Transaction | null>(null);
 
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
+  const [budgetToEdit, setBudgetToEdit] = useState<Budget | null>(null);
   const [budgetSettingsOpen, setBudgetSettingsOpen] = useState(false);
   const [ledgerFilterDrawerOpen, setLedgerFilterDrawerOpen] = useState(false);
   const [ledgerHasFilters, setLedgerHasFilters] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [savingsModalOpen, setSavingsModalOpen] = useState(false);
+  const [potToEdit, setPotToEdit] = useState<SavingsPot | null>(null);
   
   const [savingsActionModalOpen, setSavingsActionModalOpen] = useState(false);
   const [selectedSavingsPot, setSelectedSavingsPot] = useState<SavingsPot | null>(null);
   const [savingsActionType, setSavingsActionType] = useState<'deposit' | 'withdraw'>('deposit');
 
   const [billModalOpen, setBillModalOpen] = useState(false);
+  const [billToEdit, setBillToEdit] = useState<Bill | null>(null);
   const [loanModalOpen, setLoanModalOpen] = useState(false);
+  const [loanToEdit, setLoanToEdit] = useState<Loan | null>(null);
+  const [categoryCreateModalOpen, setCategoryCreateModalOpen] = useState(false);
 
   const [repaymentModalOpen, setRepaymentModalOpen] = useState(false);
   const [selectedLoan, setSelectedLoan] = useState<Loan | null>(null);
 
-  const handleAddNewAccount = () => {
+  const handleAddNewAccount = useCallback(() => {
     setAccountToEdit(null);
+    setAccountEditSection('details');
     setAccountModalOpen(true);
-  };
+  }, []);
 
-  const handleEditAccount = (acc: FinancialAccount) => {
+  const handleEditAccount = useCallback((acc: FinancialAccount, section: 'details' | 'style' = 'details') => {
     setAccountToEdit(acc);
+    setAccountEditSection(section);
     setAccountModalOpen(true);
-  };
+  }, []);
 
-  const handleOpenTransfer = (sourceAcc?: FinancialAccount) => {
+  const handleOpenTransfer = useCallback((sourceAcc?: FinancialAccount) => {
     setTransferSourceAccountId(sourceAcc ? sourceAcc.id : null);
     setTransferModalOpen(true);
-  };
+  }, []);
 
-  const handleOpenTransaction = (type: 'income' | 'expense', isSpecial = 0) => {
+  const handleOpenTransaction = useCallback((type: 'income' | 'expense', isSpecial = 0) => {
+    setTransactionToEdit(null);
     setTransactionModalType(type);
     setTransactionModalIsSpecial(isSpecial);
     setTransactionModalOpen(true);
-  };
+  }, []);
 
-  const handleOpenSavingsAction = (pot: SavingsPot, action: 'deposit' | 'withdraw') => {
+  const handleEditTransaction = useCallback((tx: Transaction) => {
+    setTransactionToEdit(tx);
+    setTransactionModalType(tx.type);
+    setTransactionModalIsSpecial(tx.isSpecial ?? 0);
+    setTransactionModalOpen(true);
+  }, []);
+
+  const handleEditBudget = useCallback((budget: Budget) => {
+    setBudgetToEdit(budget);
+    setBudgetModalOpen(true);
+  }, []);
+
+  const handleEditSavingsPot = useCallback((pot: SavingsPot) => {
+    setPotToEdit(pot);
+    setSavingsModalOpen(true);
+  }, []);
+
+  const handleEditBill = useCallback((bill: Bill) => {
+    setBillToEdit(bill);
+    setBillModalOpen(true);
+  }, []);
+
+  const handleEditLoan = useCallback((loan: Loan) => {
+    setLoanToEdit(loan);
+    setLoanModalOpen(true);
+  }, []);
+
+  const handleOpenSavingsAction = useCallback((pot: SavingsPot, action: 'deposit' | 'withdraw') => {
     setSelectedSavingsPot(pot);
     setSavingsActionType(action);
     setSavingsActionModalOpen(true);
-  };
+  }, []);
 
-  const handleOpenRepay = (loan: Loan) => {
+  const handleOpenRepay = useCallback((loan: Loan) => {
     setSelectedLoan(loan);
     setRepaymentModalOpen(true);
-  };
+  }, []);
+
+  // Memoize active tab viewport so opening/closing modals never re-renders background tables/charts
+  const activeTabViewport = useMemo(() => {
+    if (activeTab === 'overview') {
+      return (
+        <FinanceOverviewDemo
+          accountsSlot={
+            <AccountsCarousel
+              accounts={accounts}
+              selectedAccountId={selectedAccountId}
+              onSelectAccount={setSelectedAccountId}
+              onAddNewAccount={handleAddNewAccount}
+              onEditAccount={handleEditAccount}
+              onTransfer={handleOpenTransfer}
+              isLoading={isAccountsLoading}
+            />
+          }
+          summary={ledgerData?.summary}
+          transactions={ledgerData?.transactions ?? []}
+          budgetsData={budgetsData}
+          savingsData={savingsData}
+          analyticsData={analyticsData}
+          currency={currency}
+          theme={theme}
+          onOpenTransactionModal={handleOpenTransaction}
+          onEditTransaction={handleEditTransaction}
+          onSwitchTab={setActiveTab}
+        />
+      );
+    }
+    if (activeTab === 'ledger') {
+      return (
+        <div className="space-y-4">
+          <LedgerTable
+            transactions={ledgerData?.transactions ?? []}
+            isLoading={isLedgerLoading}
+            currency={currency}
+            isSpecialMode={ledgerSubMode === 'special'}
+            onOpenCreateModal={() => handleOpenTransaction('expense', ledgerSubMode === 'special' ? 1 : 0)}
+            onEditTransaction={handleEditTransaction}
+            isFilterDrawerOpen={ledgerFilterDrawerOpen}
+            onFilterDrawerOpenChange={setLedgerFilterDrawerOpen}
+            onActiveFiltersChange={setLedgerHasFilters}
+          />
+        </div>
+      );
+    }
+    if (activeTab === 'wallets') {
+      return (
+        <WalletsPanel
+          accounts={accounts}
+          isLoading={isAccountsLoading}
+          currency={currency}
+          onAddNewWallet={handleAddNewAccount}
+          onEditWallet={handleEditAccount}
+          onTransfer={handleOpenTransfer}
+        />
+      );
+    }
+    if (activeTab === 'budgets') {
+      return (
+        <BudgetsPanel
+          budgetsData={budgetsData}
+          isLoading={isBudgetsLoading}
+          currency={currency}
+          onOpenCreateBudgetModal={() => {
+            setBudgetToEdit(null);
+            setBudgetModalOpen(true);
+          }}
+          onEditBudget={handleEditBudget}
+          isSettingsOpen={budgetSettingsOpen}
+          onCloseSettings={() => setBudgetSettingsOpen(false)}
+        />
+      );
+    }
+    if (activeTab === 'savings') {
+      return (
+        <SavingsPots
+          savingsData={savingsData}
+          isLoading={isSavingsLoading}
+          currency={currency}
+          onOpenCreateSavingsModal={() => {
+            setPotToEdit(null);
+            setSavingsModalOpen(true);
+          }}
+          onEditSavingsPot={handleEditSavingsPot}
+          onOpenActionModal={handleOpenSavingsAction}
+        />
+      );
+    }
+    if (activeTab === 'bills') {
+      return (
+        <BillsList
+          billsData={billsData}
+          isLoading={isBillsLoading}
+          currency={currency}
+          onOpenCreateBillModal={() => {
+            setBillToEdit(null);
+            setBillModalOpen(true);
+          }}
+          onEditBill={handleEditBill}
+        />
+      );
+    }
+    if (activeTab === 'loans') {
+      return (
+        <LoansTracker
+          loansData={loansData}
+          isLoading={isLoansLoading}
+          currency={currency}
+          onOpenCreateLoanModal={() => {
+            setLoanToEdit(null);
+            setLoanModalOpen(true);
+          }}
+          onEditLoan={handleEditLoan}
+          onOpenRepayModal={handleOpenRepay}
+        />
+      );
+    }
+    if (activeTab === 'categories') {
+      return (
+        <CategoriesPanel
+          transactions={allLedgerData?.transactions ?? ledgerData?.transactions ?? []}
+          isLoading={isAllLedgerLoading && isLedgerLoading}
+          currency={currency}
+          isCreateModalOpen={categoryCreateModalOpen}
+          onCreateModalOpenChange={setCategoryCreateModalOpen}
+        />
+      );
+    }
+    if (activeTab === 'analytics') {
+      return (
+        <FinanceAnalytics
+          analyticsData={analyticsData}
+          isLoading={isAnalyticsLoading}
+          currency={currency}
+        />
+      );
+    }
+    return null;
+  }, [
+    activeTab,
+    accounts,
+    selectedAccountId,
+    isAccountsLoading,
+    ledgerData,
+    isLedgerLoading,
+    budgetsData,
+    isBudgetsLoading,
+    savingsData,
+    isSavingsLoading,
+    billsData,
+    isBillsLoading,
+    loansData,
+    isLoansLoading,
+    allLedgerData,
+    isAllLedgerLoading,
+    analyticsData,
+    isAnalyticsLoading,
+    currency,
+    theme,
+    ledgerSubMode,
+    ledgerFilterDrawerOpen,
+    budgetSettingsOpen,
+    categoryCreateModalOpen,
+    handleAddNewAccount,
+    handleEditAccount,
+    handleOpenTransfer,
+    handleOpenTransaction,
+    handleEditTransaction,
+    handleEditBudget,
+    handleEditSavingsPot,
+    handleEditBill,
+    handleEditLoan,
+    handleOpenSavingsAction,
+    handleOpenRepay,
+    setActiveTab,
+  ]);
 
   // Counts for badge notifications (sourced immediately from bootstrap, updated when tab fetches)
   const overdueBillsCount = billsData?.summary?.overdueCount ?? bootstrapData?.counts?.overdueBillsCount ?? 0;
@@ -148,7 +369,7 @@ export const FinancePage: React.FC = () => {
 
   return (
     <div className={`h-screen w-screen overflow-hidden flex font-sans ${
-      isDark ? 'bg-[#07080e] text-zinc-100' : 'bg-[#f4f7fb] text-zinc-900'
+      isDark ? 'bg-[#06070c] text-zinc-100' : 'bg-[#e9eef5] text-zinc-900'
     }`}>
       {/* ── Column 1: Global LifeSolver App Rail ── */}
       <Sidebar
@@ -168,116 +389,19 @@ export const FinancePage: React.FC = () => {
       />
 
       {/* ── Column 3: Main Viewport Area ── */}
-      <main className="flex-1 min-w-0 px-4 pb-32 sm:px-8 sm:pb-20 overflow-y-auto h-screen">
-        <div className="max-w-6xl mx-auto space-y-5">
+      <main className="flex-1 min-w-0 px-2.5 pb-32 sm:px-8 sm:pb-24 overflow-y-auto h-screen">
+        <div className="max-w-7xl mx-auto space-y-3.5 sm:space-y-5 pt-2">
 
-          {/* ── Single-Row Sliding Top Navigation (no duplicate page titles) ── */}
+          {/* ── Single-Row Sliding Top Navigation (no outer white box, no top-left sidebar toggle) ── */}
           <FinanceTopNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}
-            onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
             overdueBillsCount={overdueBillsCount}
             activeLoansCount={activeLoansCount}
           />
 
-          {/* ── Active Tab Viewport ── */}
-          <div>
-            {/* 1. Overview */}
-            {activeTab === 'overview' && (
-              <div className="space-y-6">
-                <AccountsCarousel
-                  accounts={accounts}
-                  selectedAccountId={selectedAccountId}
-                  onSelectAccount={setSelectedAccountId}
-                  onAddNewAccount={handleAddNewAccount}
-                  onEditAccount={handleEditAccount}
-                  onTransfer={handleOpenTransfer}
-                  isLoading={isAccountsLoading}
-                />
-
-                <FinanceOverviewDemo
-                  summary={ledgerData?.summary}
-                  transactions={ledgerData?.transactions ?? []}
-                  budgetsData={budgetsData}
-                  savingsData={savingsData}
-                  analyticsData={analyticsData}
-                  currency={currency}
-                  theme={theme}
-                  onOpenTransactionModal={handleOpenTransaction}
-                  onSwitchTab={setActiveTab}
-                />
-              </div>
-            )}
-
-            {/* 2. Transactions */}
-            {activeTab === 'ledger' && (
-              <div className="space-y-4">
-                <LedgerTable
-                  transactions={ledgerData?.transactions ?? []}
-                  isLoading={isLedgerLoading}
-                  currency={currency}
-                  isSpecialMode={ledgerSubMode === 'special'}
-                  onOpenCreateModal={() => handleOpenTransaction('expense', ledgerSubMode === 'special' ? 1 : 0)}
-                  isFilterDrawerOpen={ledgerFilterDrawerOpen}
-                  onFilterDrawerOpenChange={setLedgerFilterDrawerOpen}
-                  onActiveFiltersChange={setLedgerHasFilters}
-                />
-              </div>
-            )}
-
-            {/* 3. Spending Budgets */}
-            {activeTab === 'budgets' && (
-              <BudgetsPanel
-                budgetsData={budgetsData}
-                isLoading={isBudgetsLoading}
-                currency={currency}
-                onOpenCreateBudgetModal={() => setBudgetModalOpen(true)}
-                isSettingsOpen={budgetSettingsOpen}
-                onCloseSettings={() => setBudgetSettingsOpen(false)}
-              />
-            )}
-
-            {/* 4. Savings Pots */}
-            {activeTab === 'savings' && (
-              <SavingsPots
-                savingsData={savingsData}
-                isLoading={isSavingsLoading}
-                currency={currency}
-                onOpenCreateSavingsModal={() => setSavingsModalOpen(true)}
-                onOpenActionModal={handleOpenSavingsAction}
-              />
-            )}
-
-            {/* 5. Bills & Subscriptions */}
-            {activeTab === 'bills' && (
-              <BillsList
-                billsData={billsData}
-                isLoading={isBillsLoading}
-                currency={currency}
-                onOpenCreateBillModal={() => setBillModalOpen(true)}
-              />
-            )}
-
-            {/* 6. Loans & Debt Tracker */}
-            {activeTab === 'loans' && (
-              <LoansTracker
-                loansData={loansData}
-                isLoading={isLoansLoading}
-                currency={currency}
-                onOpenCreateLoanModal={() => setLoanModalOpen(true)}
-                onOpenRepayModal={handleOpenRepay}
-              />
-            )}
-
-            {/* 7. Deep Analytics */}
-            {activeTab === 'analytics' && (
-              <FinanceAnalytics
-                analyticsData={analyticsData}
-                isLoading={isAnalyticsLoading}
-                currency={currency}
-              />
-            )}
-          </div>
+          {/* ── Active Tab Viewport (memoized against modal state) ── */}
+          <div>{activeTabViewport}</div>
 
         </div>
       </main>
@@ -288,103 +412,162 @@ export const FinancePage: React.FC = () => {
         ledgerSubMode={ledgerSubMode}
         onChangeLedgerSubMode={setLedgerSubMode}
         ledgerFilterActive={ledgerHasFilters}
+        onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         onOpenSearch={() => setSearchModalOpen(true)}
         onAddTransaction={() =>
           handleOpenTransaction('expense', activeTab === 'ledger' && ledgerSubMode === 'special' ? 1 : 0)
         }
+        onAddWallet={handleAddNewAccount}
         onOpenLedgerFilters={() => setLedgerFilterDrawerOpen(true)}
         onOpenBudgetSettings={() => setBudgetSettingsOpen(true)}
-        onAddBudget={() => setBudgetModalOpen(true)}
-        onAddSavingsPot={() => setSavingsModalOpen(true)}
-        onAddBill={() => setBillModalOpen(true)}
-        onAddLoan={() => setLoanModalOpen(true)}
-      />
-
-      {/* ── Universal Finance Search (with distinct per-type cards) ── */}
-      <FinanceSearchModal
-        isOpen={searchModalOpen}
-        onClose={() => setSearchModalOpen(false)}
-        defaultScope={activeTab}
-        currency={currency}
-        accounts={accounts}
-        transactions={ledgerData?.transactions ?? []}
-        budgets={budgetsData?.budgets ?? []}
-        pots={savingsData?.savings ?? []}
-        bills={billsData?.bills ?? []}
-        loans={loansData?.loans ?? []}
-        onSelectTab={setActiveTab}
-        onInspectAccount={handleEditAccount}
-        onRepayLoan={handleOpenRepay}
-        onDepositPot={(pot) => handleOpenSavingsAction(pot, 'deposit')}
-      />
-
-      {/* ── Action Modals ── */}
-      <AccountModal
-        isOpen={accountModalOpen}
-        onClose={() => {
-          setAccountModalOpen(false);
-          setAccountToEdit(null);
+        onAddBudget={() => {
+          setBudgetToEdit(null);
+          setBudgetModalOpen(true);
         }}
-        accountToEdit={accountToEdit}
-      />
-
-      <TransferModal
-        isOpen={transferModalOpen}
-        onClose={() => {
-          setTransferModalOpen(false);
-          setTransferSourceAccountId(null);
+        onAddSavingsPot={() => {
+          setPotToEdit(null);
+          setSavingsModalOpen(true);
         }}
-        accounts={accounts}
-        defaultSourceAccountId={transferSourceAccountId}
-      />
-
-      <TransactionModal
-        isOpen={transactionModalOpen}
-        onClose={() => setTransactionModalOpen(false)}
-        defaultType={transactionModalType}
-        defaultIsSpecial={transactionModalIsSpecial}
-      />
-
-      <BudgetModal
-        isOpen={budgetModalOpen}
-        onClose={() => setBudgetModalOpen(false)}
-      />
-
-      <SavingsModal
-        isOpen={savingsModalOpen}
-        onClose={() => setSavingsModalOpen(false)}
-      />
-
-      <SavingsActionModal
-        isOpen={savingsActionModalOpen}
-        onClose={() => {
-          setSavingsActionModalOpen(false);
-          setSelectedSavingsPot(null);
+        onAddBill={() => {
+          setBillToEdit(null);
+          setBillModalOpen(true);
         }}
-        pot={selectedSavingsPot}
-        action={savingsActionType}
-        currency={currency}
-      />
-
-      <BillModal
-        isOpen={billModalOpen}
-        onClose={() => setBillModalOpen(false)}
-      />
-
-      <LoanModal
-        isOpen={loanModalOpen}
-        onClose={() => setLoanModalOpen(false)}
-      />
-
-      <RepaymentModal
-        isOpen={repaymentModalOpen}
-        onClose={() => {
-          setRepaymentModalOpen(false);
-          setSelectedLoan(null);
+        onAddLoan={() => {
+          setLoanToEdit(null);
+          setLoanModalOpen(true);
         }}
-        loan={selectedLoan}
-        currency={currency}
+        onAddCategory={() => setCategoryCreateModalOpen(true)}
       />
+
+      {/* ── Universal Finance Search (only mounted when open) ── */}
+      {searchModalOpen && (
+        <FinanceSearchModal
+          isOpen
+          onClose={() => setSearchModalOpen(false)}
+          defaultScope={activeTab}
+          currency={currency}
+          accounts={accounts}
+          transactions={ledgerData?.transactions ?? []}
+          budgets={budgetsData?.budgets ?? []}
+          pots={savingsData?.savings ?? []}
+          bills={billsData?.bills ?? []}
+          loans={loansData?.loans ?? []}
+          onSelectTab={setActiveTab}
+          onInspectAccount={handleEditAccount}
+          onRepayLoan={handleOpenRepay}
+          onDepositPot={(pot) => handleOpenSavingsAction(pot, 'deposit')}
+        />
+      )}
+
+      {/* ── Action Modals (mounted on demand for zero-lag opening) ── */}
+      {accountModalOpen && (
+        <AccountModal
+          isOpen
+          onClose={() => {
+            setAccountModalOpen(false);
+            setAccountToEdit(null);
+            setAccountEditSection('details');
+          }}
+          accountToEdit={accountToEdit}
+          initialSection={accountEditSection}
+        />
+      )}
+
+      {transferModalOpen && (
+        <TransferModal
+          isOpen
+          onClose={() => {
+            setTransferModalOpen(false);
+            setTransferSourceAccountId(null);
+          }}
+          accounts={accounts}
+          defaultSourceAccountId={transferSourceAccountId}
+        />
+      )}
+
+      {transactionModalOpen && (
+        <TransactionModal
+          isOpen
+          onClose={() => {
+            setTransactionModalOpen(false);
+            setTransactionToEdit(null);
+          }}
+          defaultType={transactionModalType}
+          defaultIsSpecial={transactionModalIsSpecial}
+          transactionToEdit={transactionToEdit}
+          accountsProp={accounts}
+          transactionsProp={ledgerData?.transactions ?? []}
+        />
+      )}
+
+      {budgetModalOpen && (
+        <BudgetModal
+          isOpen
+          onClose={() => {
+            setBudgetModalOpen(false);
+            setBudgetToEdit(null);
+          }}
+          budgetToEdit={budgetToEdit}
+        />
+      )}
+
+      {savingsModalOpen && (
+        <SavingsModal
+          isOpen
+          onClose={() => {
+            setSavingsModalOpen(false);
+            setPotToEdit(null);
+          }}
+          potToEdit={potToEdit}
+        />
+      )}
+
+      {savingsActionModalOpen && (
+        <SavingsActionModal
+          isOpen
+          onClose={() => {
+            setSavingsActionModalOpen(false);
+            setSelectedSavingsPot(null);
+          }}
+          pot={selectedSavingsPot}
+          action={savingsActionType}
+          currency={currency}
+        />
+      )}
+
+      {billModalOpen && (
+        <BillModal
+          isOpen
+          onClose={() => {
+            setBillModalOpen(false);
+            setBillToEdit(null);
+          }}
+          billToEdit={billToEdit}
+        />
+      )}
+
+      {loanModalOpen && (
+        <LoanModal
+          isOpen
+          onClose={() => {
+            setLoanModalOpen(false);
+            setLoanToEdit(null);
+          }}
+          loanToEdit={loanToEdit}
+        />
+      )}
+
+      {repaymentModalOpen && (
+        <RepaymentModal
+          isOpen
+          onClose={() => {
+            setRepaymentModalOpen(false);
+            setSelectedLoan(null);
+          }}
+          loan={selectedLoan}
+          currency={currency}
+        />
+      )}
 
     </div>
   );

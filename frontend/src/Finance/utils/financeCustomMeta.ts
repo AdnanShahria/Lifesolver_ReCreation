@@ -12,12 +12,35 @@ export interface BudgetExtendedMeta {
   notes?: string;
 }
 
+export interface BillMonthlyPayment {
+  id: string;
+  monthKey: string; // e.g. '2026-12'
+  monthLabel: string; // e.g. 'Dec 2026'
+  paidDate: string; // YYYY-MM-DD
+  amountPaid: number;
+  discountApplied?: number;
+  note?: string;
+}
+
+export interface BillPriceRevision {
+  date: string;
+  amount: number;
+  note?: string;
+}
+
 export interface BillExtendedMeta {
   accountId?: string;
   accountName?: string;
   accountColor?: string;
   reminderDays?: number;
   notes?: string;
+  // Advanced Deal / Subscription Tracking
+  startedAt?: string; // YYYY-MM-DD
+  durationMonths?: number; // total planned months (e.g. 12)
+  baseAmount?: number; // original list price before discount
+  discountAmount?: number; // discount saved per cycle
+  priceHistory?: BillPriceRevision[];
+  monthlyPayments?: BillMonthlyPayment[];
 }
 
 export interface LoanExtendedMeta {
@@ -82,8 +105,12 @@ export function getBillExtendedMeta(idOrName: string): BillExtendedMeta {
 
 export function saveBillExtendedMeta(idOrName: string, meta: BillExtendedMeta) {
   const store = readStore<BillExtendedMeta>(BILL_META_KEY);
-  store[idOrName.toLowerCase().trim()] = meta;
+  const key = idOrName.toLowerCase().trim();
+  store[key] = { ...store[key], ...meta };
   writeStore(BILL_META_KEY, store);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('lifesolver-finance-meta-updated'));
+  }
 }
 
 export function getLoanExtendedMeta(idOrPerson: string): LoanExtendedMeta {

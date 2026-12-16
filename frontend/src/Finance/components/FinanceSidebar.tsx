@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import {
   Sparkles,
   Wallet,
+  WalletCards,
   Target,
   PiggyBank,
   CreditCard,
   HandCoins,
+  Tags,
   BarChart3,
   PanelLeftClose,
   PanelLeftOpen,
@@ -16,10 +18,12 @@ import { cx } from '@/utils/cx';
 export type FinanceTab =
   | 'overview'
   | 'ledger'
+  | 'wallets'
   | 'budgets'
   | 'savings'
   | 'bills'
   | 'loans'
+  | 'categories'
   | 'analytics';
 
 export interface FinanceSidebarProps {
@@ -41,13 +45,15 @@ interface NavItemConfig {
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
-  { id: 'overview', label: 'Overview', icon: Sparkles, iconColor: 'text-cyan-500' },
-  { id: 'ledger', label: 'Transactions', icon: Wallet, iconColor: 'text-emerald-500' },
-  { id: 'budgets', label: 'Spending Budget', icon: Target, iconColor: 'text-amber-500' },
-  { id: 'savings', label: 'Savings Pots', icon: PiggyBank, iconColor: 'text-violet-500' },
-  { id: 'bills', label: 'Expenses & Bills', icon: CreditCard, iconColor: 'text-rose-500' },
-  { id: 'loans', label: 'Loans & Portfolio', icon: HandCoins, iconColor: 'text-indigo-500' },
-  { id: 'analytics', label: 'Analytics', icon: BarChart3, iconColor: 'text-sky-500' }
+  { id: 'overview', label: 'Overview', icon: Sparkles, iconColor: 'text-sky-500' },
+  { id: 'ledger', label: 'Activity', icon: Wallet, iconColor: 'text-emerald-500' },
+  { id: 'budgets', label: 'Budget', icon: Target, iconColor: 'text-amber-500' },
+  { id: 'savings', label: 'Pots', icon: PiggyBank, iconColor: 'text-teal-500' },
+  { id: 'bills', label: 'Bills', icon: CreditCard, iconColor: 'text-rose-500' },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3, iconColor: 'text-violet-500' },
+  { id: 'categories', label: 'Categories', icon: Tags, iconColor: 'text-fuchsia-500' },
+  { id: 'wallets', label: 'Wallets', icon: WalletCards, iconColor: 'text-blue-500' },
+  { id: 'loans', label: 'Loans', icon: HandCoins, iconColor: 'text-indigo-500' }
 ];
 
 export const FinanceSidebar: React.FC<FinanceSidebarProps> = ({

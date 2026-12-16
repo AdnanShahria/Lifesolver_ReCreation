@@ -95,6 +95,9 @@ body {
 html {
   color-scheme: light;
   background-color: var(--color-background-full);
+  --visual-viewport-height: 100dvh;
+  --visual-viewport-offset-top: 0px;
+  --keyboard-inset-height: 0px;
 }
 html.dark {
   color-scheme: dark;

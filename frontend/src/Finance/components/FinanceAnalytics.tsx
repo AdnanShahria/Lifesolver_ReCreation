@@ -19,6 +19,10 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { ButtonGroup, ButtonGroupItem } from '@/components/base/buttons/button-group';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/base/segmented-control/segmented-control';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
@@ -267,40 +271,60 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
   const categoryCountLabel =
     donutSlices.length === 1 ? '1 category' : `${donutSlices.length} categories`;
 
+  const cashflowTotals = useMemo(() => {
+    const totalInflow = cashflow.reduce((sum, p) => sum + (p.income || 0), 0);
+    const totalOutflow = cashflow.reduce((sum, p) => sum + (p.expense || 0), 0);
+    return {
+      totalInflow,
+      totalOutflow,
+      netFlow: totalInflow - totalOutflow,
+    };
+  }, [cashflow]);
+
   return (
     <div className="space-y-4">
-      {/* ── Single-Row Compact Period Bar (Select + ButtonGroup) ── */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-separator-border bg-background-primary-default px-3 py-2 shadow-card">
-        <Select
+      {/* ── Unified Period Bar: Single-Row Granularity Switcher + Stepper ── */}
+      <div className="flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-separator-border bg-background-primary-default px-2 py-1.5 sm:px-3 sm:py-2 shadow-card">
+        <SegmentedControl
           aria-label="Analytics period granularity"
-          selectedKey={periodMode}
-          onSelectionChange={(key) => {
-            if (key) handleModeChange(String(key) as 'month' | 'year' | 'all');
+          selectedKeys={[periodMode]}
+          onSelectionChange={(keys) => {
+            const next = Array.from(keys)[0] as 'month' | 'year' | 'all' | undefined;
+            if (next) handleModeChange(next);
           }}
-          size="sm"
-          triggerClassName="min-w-[96px]"
+          className="shrink-0"
         >
-          <SelectItem id="month" textValue="Month">
+          <SegmentedControlItem
+            id="month"
+            className="px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs"
+          >
             Month
-          </SelectItem>
-          <SelectItem id="year" textValue="Year">
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            id="year"
+            className="px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs"
+          >
             Year
-          </SelectItem>
-          <SelectItem id="all" textValue="All">
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            id="all"
+            className="px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs"
+          >
             All
-          </SelectItem>
-        </Select>
+          </SegmentedControlItem>
+        </SegmentedControl>
 
-        <ButtonGroup size="small" aria-label="Switch period">
+        <ButtonGroup size="small" aria-label="Switch period" className="shrink-0">
           <ButtonGroupItem
             iconOnly
             leadingIcon={RiArrowLeftSLine}
             aria-label="Previous period"
             onClick={handlePrevPeriod}
             disabled={activePeriodIndex <= 0}
+            className="h-7 w-7 sm:h-7.5 sm:w-7.5"
           />
           <ButtonGroupItem
-            className="px-3 font-mono text-caption-1-semibold text-text-primary cursor-default hover:bg-background-primary-default"
+            className="h-7 px-2 sm:h-7.5 sm:px-3 font-mono text-[11px] sm:text-caption-1-semibold text-text-primary cursor-default hover:bg-background-primary-default whitespace-nowrap"
             tabIndex={-1}
           >
             {activePeriod}
@@ -311,6 +335,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
             aria-label="Next period"
             onClick={handleNextPeriod}
             disabled={activePeriodIndex >= periods.length - 1}
+            className="h-7 w-7 sm:h-7.5 sm:w-7.5"
           />
         </ButtonGroup>
       </div>
@@ -468,7 +493,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                 </svg>
 
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
-                  <span className="max-w-[78px] truncate text-[10px] font-medium text-text-secondary">
+                  <span className="max-w-19.5 truncate text-[10px] font-medium text-text-secondary">
                     {activeCategory ? activeCategory.category : 'Total'}
                   </span>
                   <span className="font-mono text-body-semibold text-text-primary tabular-nums">
@@ -544,7 +569,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                 if (key) setCategoryView(String(key) as 'all' | 'top3' | 'top5');
               }}
               size="sm"
-              triggerClassName="min-w-[96px]"
+              triggerClassName="min-w-24"
             >
               <SelectItem id="top3" textValue="Top 3">
                 Top 3
@@ -640,11 +665,21 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
 
       {/* ── Month-over-Month Cashflow Bar Chart ── */}
       <section className="space-y-3 rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-body-semibold text-text-primary">
-            <BarChart3 className="size-4 text-accent-500" aria-hidden />
-            <span>Monthly Cashflow</span>
-          </h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="flex items-center gap-2 text-body-semibold text-text-primary">
+              <BarChart3 className="size-4 text-accent-500" aria-hidden />
+              <span>Monthly Cashflow</span>
+            </h3>
+            <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+                In {formatCurrency(cashflowTotals.totalInflow, currency)}
+              </span>
+              <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-700 dark:text-rose-300">
+                Out {formatCurrency(cashflowTotals.totalOutflow, currency)}
+              </span>
+            </div>
+          </div>
 
           <div className="flex items-center gap-3 text-caption-1-medium">
             <div className="flex items-center gap-1.5">
@@ -672,7 +707,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
               <BarChart
                 data={cashflow}
                 margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
-                barCategoryGap="28%"
+                barCategoryGap="24%"
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
@@ -697,8 +732,8 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                   cursor={{ fill: 'var(--color-background-secondary-default)', opacity: 0.6 }}
                   content={<CashflowTooltip currency={currency} />}
                 />
-                <Bar dataKey="income" name="Inflow" fill="#10b981" radius={[5, 5, 0, 0]} />
-                <Bar dataKey="expense" name="Outflow" fill="#f43f5e" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="income" name="Inflow" fill="#10b981" maxBarSize={36} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="expense" name="Outflow" fill="#f43f5e" maxBarSize={36} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
