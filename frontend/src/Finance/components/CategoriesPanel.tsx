@@ -19,6 +19,7 @@ import {
 } from '@/components/base/modal/modal';
 import { SearchField } from '@/components/base/search-field/search-field';
 import { toast } from '@/components/base/toast/toast';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { cx } from '@/utils/cx';
 import type { Transaction } from '../types';
 import { formatCurrency, useRenameCategory } from '../hooks/useFinance';
@@ -237,8 +238,11 @@ export const CategoriesPanel: React.FC<CategoriesPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* ── Compact 3-Column Summary Strip ── */}
-      <section className="rounded-3xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+      {/* ── Compact 3-Column Glass Summary Strip ── */}
+      <SpotlightCard
+        spotlightColor="rgba(217, 70, 239, 0.12)"
+        className="finance-glass-card rounded-3xl border bg-linear-to-br from-fuchsia-500/[0.04] via-transparent to-emerald-500/[0.03] overflow-hidden"
+      >
         <div className="grid grid-cols-3 divide-x divide-separator-border">
           <div className="min-w-0 px-3 py-3 sm:px-4">
             <div className="flex items-center gap-1 text-[11px] font-medium text-text-secondary">
@@ -281,10 +285,10 @@ export const CategoriesPanel: React.FC<CategoriesPanelProps> = ({
             </div>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       {/* ── Filter, Search & Add Category Toolbar ── */}
-      <div className="space-y-2 rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default p-2.5 shadow-card sm:flex sm:items-center sm:justify-between sm:space-y-0 sm:gap-2">
+      <div className="space-y-2 finance-glass-card rounded-2xl border p-2.5 sm:flex sm:items-center sm:justify-between sm:space-y-0 sm:gap-2">
         <div className="flex items-center gap-1 rounded-xl bg-background-secondary-default p-1">
           {([
             { id: 'all', label: `All (${rows.length})` },
@@ -361,7 +365,7 @@ export const CategoriesPanel: React.FC<CategoriesPanelProps> = ({
             return (
               <article
                 key={row.item.name}
-                className="td-card-interactive rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default p-4 shadow-card hover:border-border-button-hover flex flex-col justify-between gap-3"
+                className="td-card-interactive finance-glass-card rounded-2xl border p-4 hover:border-border-button-hover flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">

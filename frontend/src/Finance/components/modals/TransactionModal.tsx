@@ -697,10 +697,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           className={cx(
             buttonStyles.base,
             buttonStyles.size.medium,
-            'gap-1.5 px-5 text-text-white shadow-xs cursor-pointer',
+            'gap-1.5 px-5 text-text-white cursor-pointer',
             type === 'income'
-              ? 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800'
-              : 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800',
+              ? 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-[0_6px_18px_-4px_rgba(16,185,129,0.42),inset_0_1px_0_rgba(255,255,255,0.28)]'
+              : 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 shadow-[0_6px_18px_-4px_rgba(244,63,94,0.42),inset_0_1px_0_rgba(255,255,255,0.28)]',
             'disabled:opacity-50',
           )}
         >

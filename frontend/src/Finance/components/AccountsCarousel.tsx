@@ -267,7 +267,7 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
         <button
           type="button"
           onClick={onAddNewAccount}
-          className="inline-flex items-center gap-1.5 min-h-8.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-background-primary-default hover:bg-background-secondary-default text-text-primary border border-black/10 dark:border-white/12 shadow-card transition-colors cursor-pointer"
+          className="td-pressable finance-glass-pill inline-flex items-center gap-1.5 min-h-8.5 px-3 py-1.5 rounded-full text-xs font-semibold text-text-primary border border-border-button-default cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
           <span>Add</span>
@@ -359,13 +359,19 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
                   }}
                 >
                   {!visualMeta.customCardImageDataUrl && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute -bottom-4 -right-3 text-text-white opacity-10 pointer-events-none select-none"
-                      style={{ color: '#ffffff' }}
-                    >
-                      {renderAccountIcon(account.icon, 'w-28 h-28 stroke-[1.3]')}
-                    </div>
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-linear-to-br from-white/16 via-transparent to-black/15"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute -bottom-4 -right-3 text-text-white opacity-10 pointer-events-none select-none"
+                        style={{ color: '#ffffff' }}
+                      >
+                        {renderAccountIcon(account.icon, 'w-28 h-28 stroke-[1.3]')}
+                      </div>
+                    </>
                   )}
 
                   {!isFront ? (
@@ -428,7 +434,7 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
                             }}
                             title="Cycle accounts"
                             aria-label="Cycle accounts"
-                            className="min-h-8 min-w-8 px-2 rounded-full bg-white/20 hover:bg-white/30 border border-white/25 text-text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                            className="min-h-8 min-w-8 px-2 rounded-full bg-white/18 hover:bg-white/28 backdrop-blur-md border border-white/25 text-text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                             style={{ color: '#ffffff' }}
                           >
                             <ChevronsUpDown className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -452,7 +458,7 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
                             type="button"
                             onClick={() => handleOpenAddFunds(account)}
                             title="Add funds to this account"
-                            className="min-h-9 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 hover:bg-white/30 border border-white/25 text-text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-9 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/18 hover:bg-white/28 backdrop-blur-md border border-white/25 text-text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
                             style={{ color: '#ffffff' }}
                           >
                             <Plus className="w-3 h-3 stroke-[2.5]" />
@@ -463,7 +469,7 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
                             type="button"
                             onClick={() => onTransfer(account)}
                             title="Transfer from this account"
-                            className="min-h-9 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 hover:bg-white/30 border border-white/25 text-text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-9 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/18 hover:bg-white/28 backdrop-blur-md border border-white/25 text-text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
                             style={{ color: '#ffffff' }}
                           >
                             <ArrowRightLeft className="w-3 h-3 stroke-[2.2]" />
@@ -475,7 +481,7 @@ export const AccountsCarousel: React.FC<AccountsCarouselProps> = ({
                             onClick={() => onEditAccount(account)}
                             title="Edit account"
                             aria-label={`Edit ${account.name}`}
-                            className="min-h-9 min-w-9 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/20 hover:bg-white/30 border border-white/25 text-text-white inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-9 min-w-9 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/18 hover:bg-white/28 backdrop-blur-md border border-white/25 text-text-white inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
                             style={{ color: '#ffffff' }}
                           >
                             <Pencil className="w-3 h-3 stroke-[2.2]" />

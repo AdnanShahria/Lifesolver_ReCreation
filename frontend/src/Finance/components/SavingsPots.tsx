@@ -10,6 +10,7 @@ import {
   Sparkles,
   Pencil,
 } from 'lucide-react';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
 import type { SavingsPot, SavingsResponse } from '../types';
@@ -53,8 +54,11 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* ── Compact Satin Emerald/Teal Summary Card (Left 4 cols on Laptop) ── */}
-      <section className="lg:col-span-4 rounded-3xl border border-teal-500/20 bg-linear-to-br from-teal-500/10 via-background-primary-default to-emerald-500/6 p-5 shadow-card space-y-4">
+      {/* ── Compact Satin Emerald/Teal Glass Summary Card (Left 4 cols on Laptop) ── */}
+      <SpotlightCard
+        spotlightColor="rgba(20, 184, 166, 0.16)"
+        className="lg:col-span-4 finance-glass-card rounded-3xl border border-teal-500/20 bg-linear-to-br from-teal-500/10 via-transparent to-emerald-500/6 p-5 space-y-4"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-caption-1-medium text-teal-700 dark:text-teal-300">
@@ -95,7 +99,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
             </span>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       {/* ── Savings Pots Grid (Right 8 cols on Laptop) ── */}
       <div className="lg:col-span-8">
@@ -116,7 +120,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
           ))}
         </div>
       ) : pots.length === 0 ? (
-        <div className="rounded-3xl border border-separator-border bg-background-primary-default px-5 py-7 text-center shadow-card space-y-2.5">
+        <div className="finance-glass-card rounded-3xl border px-5 py-7 text-center space-y-2.5">
           <div className="mx-auto size-10 rounded-2xl bg-background-secondary-default border border-separator-border flex items-center justify-center text-emerald-600 dark:text-emerald-400">
             <PiggyBank className="size-4.5" aria-hidden />
           </div>
@@ -135,7 +139,7 @@ export const SavingsPots: React.FC<SavingsPotsProps> = ({
             return (
               <article
                 key={pot.id}
-                className="td-card-interactive rounded-2xl border border-separator-border bg-background-primary-default p-4 shadow-card hover:border-border-button-hover flex flex-col justify-between gap-3.5"
+                className="td-card-interactive finance-glass-card rounded-2xl border p-4 hover:border-border-button-hover flex flex-col justify-between gap-3.5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">

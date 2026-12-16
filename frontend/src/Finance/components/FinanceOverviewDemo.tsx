@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { DatePicker } from '@/components/base/date-picker/date-picker';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
 import type {
@@ -157,7 +158,7 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
                 onClick={() => setIsDatePickerOpen((prev) => !prev)}
                 aria-label="Select date"
                 aria-expanded={isDatePickerOpen}
-                className="td-pressable h-8.5 px-3.5 rounded-full border border-border-button-default bg-background-primary-default hover:bg-background-secondary-default text-xs font-semibold text-text-primary flex items-center gap-1.5 cursor-pointer shadow-xs"
+                className="td-pressable finance-glass-pill h-8.5 px-3.5 rounded-full border border-border-button-default text-xs font-semibold text-text-primary flex items-center gap-1.5 cursor-pointer"
               >
                 <Calendar className="size-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                 <span>{dateLabel}</span>
@@ -183,7 +184,7 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
                 onClick={() => onSwitchTab('analytics')}
                 title="Analytics"
                 aria-label="Open Analytics"
-                className="td-pressable size-8.5 rounded-full border border-border-button-default bg-background-primary-default hover:bg-background-secondary-default text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer shadow-xs"
+                className="td-pressable finance-glass-pill size-8.5 rounded-full border border-border-button-default text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer"
               >
                 <SlidersHorizontal className="size-3.5" />
               </button>
@@ -200,8 +201,11 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
             </div>
           </div>
 
-          {/* Merged 3-Part KPI Card: Income | Spent | Balance */}
-          <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+          {/* Merged 3-Part KPI Card: Income | Spent | Balance (Frosted Ambient Glass + Spotlight) */}
+          <SpotlightCard
+            spotlightColor="rgba(16, 185, 129, 0.14)"
+            className="finance-glass-card rounded-2xl border bg-linear-to-br from-emerald-500/[0.04] via-transparent to-sky-500/[0.04]"
+          >
             <div className="grid grid-cols-3 divide-x divide-separator-border">
               <div className="min-w-0 px-3 py-3 sm:px-4 flex flex-col justify-between">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -266,10 +270,13 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
                 </div>
               </div>
             </div>
-          </div>
+          </SpotlightCard>
 
-          {/* Merged 2-Part Card: Budget | Savings */}
-          <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+          {/* Merged 2-Part Card: Budget | Savings (Frosted Ambient Glass + Spotlight) */}
+          <SpotlightCard
+            spotlightColor="rgba(245, 158, 11, 0.14)"
+            className="finance-glass-card rounded-2xl border bg-linear-to-br from-amber-500/[0.04] via-transparent to-teal-500/[0.04]"
+          >
             <div className="grid grid-cols-2 divide-x divide-separator-border">
               <button
                 type="button"
@@ -346,10 +353,10 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
                 </div>
               </button>
             </div>
-          </div>
+          </SpotlightCard>
 
           {goals.length > 0 && (
-            <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default p-3.5 shadow-card">
+            <div className="finance-glass-card rounded-2xl border p-3.5">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-caption-1-semibold text-text-secondary">Active Goals</span>
                 <span className="font-mono text-[10px] font-semibold text-text-tertiary">
@@ -397,7 +404,7 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
         </div>
 
         {recentTransactions.length === 0 ? (
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default py-10 text-center shadow-card space-y-2">
+          <div className="finance-glass-card rounded-3xl border py-10 text-center space-y-2">
             <Wallet className="size-7 text-text-tertiary mx-auto" />
             <p className="text-caption-1-regular text-text-secondary">No transactions recorded yet</p>
             <button
@@ -426,7 +433,7 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
                 <article
                   key={tx.id}
                   onClick={() => setExpandedTxId((prev) => (prev === tx.id ? null : tx.id))}
-                  className="td-card-interactive rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default px-3.5 py-2.5 shadow-card hover:border-border-button-hover cursor-pointer"
+                  className="td-card-interactive finance-glass-card rounded-2xl border px-3.5 py-2.5 hover:border-border-button-hover cursor-pointer"
                 >
                   {/* Compact Default Row: Left = Icon + Title + Category | Right = Amount + Wallet */}
                   <div className="flex items-center justify-between gap-2.5">

@@ -24,6 +24,7 @@ import {
   SegmentedControlItem,
 } from '@/components/base/segmented-control/segmented-control';
 import { Select, SelectItem } from '@/components/base/select/select';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
 import type { FinanceAnalyticsResponse, CategoryBreakdown } from '../types';
@@ -284,7 +285,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
   return (
     <div className="space-y-4">
       {/* ── Unified Period Bar: Single-Row Granularity Switcher + Stepper ── */}
-      <div className="flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-separator-border bg-background-primary-default px-2 py-1.5 sm:px-3 sm:py-2 shadow-card">
+      <div className="flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 finance-glass-card rounded-2xl border px-2 py-1.5 sm:px-3 sm:py-2">
         <SegmentedControl
           aria-label="Analytics period granularity"
           selectedKeys={[periodMode]}
@@ -340,8 +341,11 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
         </ButtonGroup>
       </div>
 
-      {/* ── Compact 3-Column Velocity Strip (1 Row, zero scroll bloat) ── */}
-      <div className="rounded-3xl border border-separator-border bg-background-primary-default shadow-card overflow-hidden">
+      {/* ── Compact 3-Column Velocity Strip (Frosted Glass + Spotlight) ── */}
+      <SpotlightCard
+        spotlightColor="rgba(139, 92, 246, 0.14)"
+        className="finance-glass-card rounded-3xl border bg-linear-to-br from-emerald-500/[0.04] via-transparent to-violet-500/[0.04] overflow-hidden"
+      >
         <div className="grid grid-cols-3 divide-x divide-separator-border">
           <div className="min-w-0 px-3 py-3 sm:px-4">
             <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-text-secondary">
@@ -390,12 +394,12 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      </SpotlightCard>
 
       {/* ── Spending Distribution & Top Categories ── */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Compact Spending Distribution Card (Left 5 Cols) */}
-        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card lg:col-span-5 space-y-4">
+        <section className="finance-glass-card rounded-3xl border p-4 sm:p-5 lg:col-span-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-body-semibold text-text-primary">
               <PieIcon className="size-4 text-accent-500" aria-hidden />

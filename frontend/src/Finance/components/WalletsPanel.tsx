@@ -8,6 +8,7 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import type { FinancialAccount } from '../types';
 import { formatCurrency, useDeleteAccount } from '../hooks/useFinance';
@@ -82,8 +83,11 @@ export const WalletsPanel: React.FC<WalletsPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* ── Solid Premium Summary Strip ── */}
-      <section className="rounded-3xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+      {/* ── Glass Summary Strip ── */}
+      <SpotlightCard
+        spotlightColor="rgba(14, 165, 233, 0.14)"
+        className="finance-glass-card rounded-3xl border bg-linear-to-br from-sky-500/[0.04] via-transparent to-indigo-500/[0.04] overflow-hidden"
+      >
         <div className="grid grid-cols-3 divide-x divide-separator-border">
           <div className="min-w-0 px-3 py-3 sm:px-4">
             <div className="flex items-center gap-1 text-[11px] font-medium text-text-secondary">
@@ -115,7 +119,7 @@ export const WalletsPanel: React.FC<WalletsPanelProps> = ({
             </div>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       {/* ── Wallets & Credit Cards Grid ── */}
       {isLoading && activeWallets.length === 0 ? (
@@ -159,7 +163,7 @@ export const WalletsPanel: React.FC<WalletsPanelProps> = ({
             return (
               <article
                 key={acc.id}
-                className="rounded-3xl border border-black/10 dark:border-white/12 bg-background-primary-default p-3.5 shadow-card space-y-3"
+                className="td-card-interactive finance-glass-card rounded-3xl border p-3.5 space-y-3"
               >
                 <div
                   className="hisab-card relative overflow-hidden rounded-2xl p-4 text-white border border-white/20 shadow-md"

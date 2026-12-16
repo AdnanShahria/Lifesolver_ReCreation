@@ -352,11 +352,15 @@
     border-color var(--button-transition-ms) ease,
     box-shadow var(--button-transition-ms) ease,
     color var(--button-transition-ms) ease,
-    transform 420ms cubic-bezier(0.4, 0, 0.2, 1);
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
+    transform: translateY(-0.5px);
+  }
 
   &:active:not(:disabled):not([aria-disabled="true"]) {
-    transform: scale(0.98);
-    transition-duration: 150ms, 150ms, 150ms, 150ms, 220ms;
+    transform: scale(0.965);
+    transition-duration: 120ms, 120ms, 120ms, 120ms, 160ms;
   }
 
   @media (prefers-reduced-motion: reduce) {

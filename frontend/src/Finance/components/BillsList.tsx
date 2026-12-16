@@ -24,6 +24,7 @@ import {
   ModalHeader,
 } from '@/components/base/modal/modal';
 import { toast } from '@/components/base/toast/toast';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { cx } from '@/utils/cx';
 import type { Bill, BillsResponse } from '../types';
 import { formatCurrency, useDeleteBill, usePayBill } from '../hooks/useFinance';
@@ -259,8 +260,11 @@ export const BillsList: React.FC<BillsListProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* ── Compact 3-Column Metric Strip ── */}
-      <section className="rounded-3xl border border-black/10 dark:border-white/12 bg-background-primary-default shadow-card overflow-hidden">
+      {/* ── Compact 3-Column Glass Metric Strip ── */}
+      <SpotlightCard
+        spotlightColor="rgba(244, 63, 94, 0.12)"
+        className="finance-glass-card rounded-3xl border bg-linear-to-br from-rose-500/[0.04] via-transparent to-emerald-500/[0.03] overflow-hidden"
+      >
         <div className="grid grid-cols-3 divide-x divide-separator-border">
           <div className="min-w-0 px-3 py-3 sm:px-5 sm:py-4">
             <div className="text-[11px] font-medium text-text-secondary truncate">
@@ -289,7 +293,7 @@ export const BillsList: React.FC<BillsListProps> = ({
             </div>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       {/* ── Category Filter Bar for Deals / Bills ── */}
       {billCategories.length > 0 && (
@@ -358,7 +362,7 @@ export const BillsList: React.FC<BillsListProps> = ({
           ))}
         </div>
       ) : visibleBills.length === 0 ? (
-        <div className="rounded-3xl border border-black/10 dark:border-white/12 bg-background-primary-default px-5 py-7 text-center shadow-card space-y-2.5">
+        <div className="finance-glass-card rounded-3xl border px-5 py-7 text-center space-y-2.5">
           <div className="mx-auto size-10 rounded-2xl bg-background-secondary-default border border-separator-border flex items-center justify-center text-rose-500">
             <Repeat className="size-4.5" aria-hidden />
           </div>
@@ -411,10 +415,10 @@ export const BillsList: React.FC<BillsListProps> = ({
               <article
                 key={bill.id}
                 className={cx(
-                  'rounded-2xl border bg-background-primary-default p-4 sm:p-5 shadow-card transition-[border-color,box-shadow] flex flex-col justify-between gap-3.5',
+                  'td-card-interactive finance-glass-card rounded-2xl border p-4 sm:p-5 transition-[border-color,box-shadow] flex flex-col justify-between gap-3.5',
                   isOverdue
                     ? 'border-rose-500/45'
-                    : 'border-black/10 dark:border-white/12 hover:border-border-button-hover',
+                    : 'hover:border-border-button-hover',
                 )}
               >
                 <div className="space-y-3">

@@ -21,6 +21,7 @@ import {
   SegmentedControlItem,
 } from '@/components/base/segmented-control/segmented-control';
 import { Switch } from '@/components/base/switch/switch';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
 import type { Budget, BudgetsResponse } from '../types';
@@ -132,8 +133,11 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* ── Left 5 Cols on Laptop: Ring + Key-Value Breakdown ── */}
-      <section className="lg:col-span-5 rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card">
+      {/* ── Left 5 Cols on Laptop: Frosted Glass Ring + Key-Value Breakdown ── */}
+      <SpotlightCard
+        spotlightColor="rgba(245, 158, 11, 0.14)"
+        className="lg:col-span-5 finance-glass-card rounded-3xl border bg-linear-to-br from-amber-500/[0.04] via-transparent to-emerald-500/[0.03] p-4 sm:p-5"
+      >
         <div className="grid grid-cols-[auto_1fr] items-center gap-4 sm:gap-7">
           {/* Left: Compact Radial Ring */}
           <div className="relative flex size-28 sm:size-32 shrink-0 items-center justify-center">
@@ -202,16 +206,16 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
             </div>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       {/* ── Right 7 Cols on Laptop: Category Guardrails Grid ── */}
       <div className="lg:col-span-7">
       {isLoading ? (
-        <div className="rounded-3xl border border-separator-border bg-background-primary-default p-8 text-center shadow-card">
+        <div className="finance-glass-card rounded-3xl border p-8 text-center">
           <p className="text-body-2-regular text-text-secondary">Loading budget guardrails...</p>
         </div>
       ) : budgets.length === 0 ? (
-        <div className="rounded-3xl border border-separator-border bg-background-primary-default px-5 py-7 text-center shadow-card space-y-2.5">
+        <div className="finance-glass-card rounded-3xl border px-5 py-7 text-center space-y-2.5">
           <div className="mx-auto flex size-10 items-center justify-center rounded-2xl border border-separator-border bg-background-secondary-default text-amber-500">
             <PieChart className="size-4.5" aria-hidden />
           </div>
@@ -241,12 +245,12 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
                 <article
                   key={b.id}
                   className={cx(
-                    'td-card-interactive rounded-2xl border bg-background-primary-default p-4 shadow-card',
+                    'td-card-interactive finance-glass-card rounded-2xl border p-4',
                     isExceeded
                       ? 'border-rose-500/40'
                       : isWarning
                         ? 'border-amber-500/40'
-                        : 'border-separator-border hover:border-border-button-hover'
+                        : 'hover:border-border-button-hover'
                   )}
                 >
                   <div className="flex items-start justify-between gap-2.5">

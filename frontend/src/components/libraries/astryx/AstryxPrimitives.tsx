@@ -20,12 +20,11 @@ export const AstryxSurface: React.FC<AstryxSurfaceProps> = ({
     <div
       className={cx(
         "rounded-2xl border transition-colors duration-200",
-        variant === "glass" &&
-          "border-border-button-default bg-background-primary-default/80 backdrop-blur-xl shadow-dropdown",
+        variant === "glass" && "finance-glass-card",
         variant === "elevated" &&
-          "border-border-button-default bg-background-primary-default shadow-card",
+          "border-border-button-default bg-background-primary-default/88 backdrop-blur-md shadow-card",
         variant === "inset" &&
-          "border-separator-border bg-background-secondary-default",
+          "border-separator-border bg-background-secondary-default/80 backdrop-blur-sm",
         className,
       )}
       {...props}

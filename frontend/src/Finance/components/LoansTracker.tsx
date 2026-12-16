@@ -12,6 +12,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@/components/base/segmented-control/segmented-control';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { cx } from '@/utils/cx';
 import type { Loan, LoansResponse } from '../types';
@@ -68,8 +69,11 @@ export const LoansTracker: React.FC<LoansTrackerProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* ── Compact Single-Strip 3-Metric Summary (no duplicate header/buttons) ── */}
-      <section className="rounded-3xl border border-separator-border bg-background-primary-default shadow-card overflow-hidden">
+      {/* ── Compact Single-Strip 3-Metric Glass Summary ── */}
+      <SpotlightCard
+        spotlightColor="rgba(99, 102, 241, 0.14)"
+        className="finance-glass-card rounded-3xl border bg-linear-to-br from-emerald-500/[0.03] via-transparent to-rose-500/[0.03] overflow-hidden"
+      >
         <div className="grid grid-cols-3 divide-x divide-separator-border">
           <div className="min-w-0 px-3.5 py-3 sm:px-5 sm:py-4">
             <div className="text-caption-1-medium text-text-secondary">Lent</div>
@@ -103,7 +107,7 @@ export const LoansTracker: React.FC<LoansTrackerProps> = ({
             </div>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       {/* ── Portfolio Content ── */}
       {isLoading ? (
@@ -123,7 +127,7 @@ export const LoansTracker: React.FC<LoansTrackerProps> = ({
           ))}
         </div>
       ) : loans.length === 0 ? (
-        <div className="rounded-3xl border border-separator-border bg-background-primary-default px-5 py-7 text-center shadow-card space-y-2.5">
+        <div className="finance-glass-card rounded-3xl border px-5 py-7 text-center space-y-2.5">
           <div className="mx-auto size-10 rounded-2xl bg-background-secondary-default border border-separator-border flex items-center justify-center text-indigo-500">
             <HandCoins className="size-4.5" aria-hidden />
           </div>
@@ -199,12 +203,12 @@ const LoanCard: React.FC<LoanCardProps> = React.memo(
     return (
       <article
         className={cx(
-          'td-card-interactive rounded-2xl border bg-background-primary-default p-4 shadow-card space-y-3',
+          'td-card-interactive finance-glass-card rounded-2xl border p-4 space-y-3',
           isSettled
-            ? 'border-separator-border opacity-80'
+            ? 'opacity-80'
             : isOverdue
               ? 'border-rose-500/40'
-              : 'border-separator-border hover:border-border-button-hover'
+              : 'hover:border-border-button-hover'
         )}
       >
         <div className="flex items-start justify-between gap-3">

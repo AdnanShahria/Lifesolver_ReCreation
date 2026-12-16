@@ -86,7 +86,7 @@ const accountTypes = [
 
 const createAccountSchema = z.object({
   name: z.string().trim().min(1, 'Account name is required'),
-  type: z.enum(accountTypes, { errorMap: () => ({ message: 'Invalid account type' }) }),
+  type: z.enum(accountTypes, { error: 'Invalid account type' }),
   subtype: z.string().trim().optional().nullable(),
   currency: z.string().trim().min(1, 'Currency is required').default('USD'),
   initialBalance: z.number().default(0),
@@ -109,7 +109,7 @@ const updateAccountSchema = z.object({
 });
 
 const adjustBalanceSchema = z.object({
-  newBalance: z.number({ required_error: 'New balance is required' }),
+  newBalance: z.number({ error: 'New balance is required' }),
   reason: z.string().trim().optional(),
   logTransaction: z.boolean().optional().default(true)
 });

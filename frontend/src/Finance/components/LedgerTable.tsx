@@ -545,7 +545,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
       />
 
       {/* ── Desktop Search & Filter Bar (Mobile uses Bottom Action Dock) ── */}
-      <div className="hidden sm:flex items-center gap-2 rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default p-2 shadow-card">
+      <div className="hidden sm:flex items-center gap-2 finance-glass-card rounded-2xl border p-2">
         <SearchField
           aria-label="Search transactions"
           placeholder="Search payee, category, account..."
@@ -819,11 +819,11 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
 
       {/* ── Daily Grouped Transaction Stream ── */}
       {isLoading ? (
-        <div className="rounded-3xl border border-separator-border bg-background-primary-default p-12 text-center shadow-card">
+        <div className="finance-glass-card rounded-3xl border p-12 text-center">
           <p className="text-body-regular text-text-secondary">Loading daily financial ledger...</p>
         </div>
       ) : dailyGroups.length === 0 ? (
-        <div className="rounded-3xl border border-separator-border bg-background-primary-default p-12 text-center shadow-card space-y-3">
+        <div className="finance-glass-card rounded-3xl border p-12 text-center space-y-3">
           <div className="mx-auto flex size-12 items-center justify-center rounded-2xl border border-separator-border bg-background-secondary-default text-accent-500">
             <Layers className="size-5" aria-hidden />
           </div>
@@ -886,7 +886,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                     <article
                       key={tx.id}
                       onClick={() => setExpandedTxId((prev) => (prev === tx.id ? null : tx.id))}
-                      className="td-card-interactive group rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default px-3.5 py-2.5 shadow-card hover:border-border-button-hover cursor-pointer"
+                      className="td-card-interactive finance-glass-card group rounded-2xl border px-3.5 py-2.5 hover:border-border-button-hover cursor-pointer"
                     >
                       {/* Default Compact Row: Left = Icon + Title + Category | Right = Amount + Wallet */}
                       <div className="flex items-center justify-between gap-2.5">

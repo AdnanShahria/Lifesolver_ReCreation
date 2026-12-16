@@ -141,7 +141,7 @@ export const RollableCalendarStrip: React.FC<RollableCalendarStripProps> = ({
   return (
     <div
       className={cx(
-        'rounded-2xl border border-black/10 dark:border-white/12 bg-background-primary-default px-2.5 py-2 shadow-card space-y-1.5',
+        'finance-glass-card rounded-2xl border px-2.5 py-2 space-y-1.5',
         className
       )}
     >

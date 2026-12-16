@@ -48,15 +48,15 @@ const styles = sortCx({
   ].join(" "),
 
   size: {
-    medium: "h-9 rounded-2lg p-2 text-body-medium",
-    small: "h-8 rounded-lg px-2 py-1.5 text-body-medium",
-    xs: "h-6 rounded-sm px-2 text-caption-1-semibold",
+    medium: "h-10 rounded-full px-4 py-2 text-body-medium",
+    small: "h-8 rounded-full px-3 py-1.5 text-body-2-medium",
+    xs: "h-6.5 rounded-full px-2.5 text-caption-1-semibold",
   },
 
   iconOnlySize: {
-    medium: "",
+    medium: "size-10 p-0",
     small: "size-8 p-0",
-    xs: "size-6 p-0",
+    xs: "size-6.5 p-0",
   },
 
   icon: {
@@ -73,19 +73,22 @@ const styles = sortCx({
 
   variant: {
     primary: [
-      "bg-button-primary text-text-white shadow-xs",
+      "bg-button-primary text-text-white",
+      "shadow-[0_6px_18px_-4px_color-mix(in_srgb,var(--color-accent-600)_42%,transparent),inset_0_1px_0_rgba(255,255,255,0.28)]",
+      "hover:shadow-[0_8px_22px_-4px_color-mix(in_srgb,var(--color-accent-500)_52%,transparent),inset_0_1px_0_rgba(255,255,255,0.34)]",
       "disabled:text-button-primary-disabled-foreground disabled:shadow-none",
       "aria-disabled:text-button-primary-disabled-foreground aria-disabled:shadow-none",
     ].join(" "),
     danger: [
-      "bg-button-danger text-text-white shadow-xs",
+      "bg-button-danger text-text-white",
+      "shadow-[0_6px_18px_-4px_rgba(239,68,68,0.4),inset_0_1px_0_rgba(255,255,255,0.26)]",
       "disabled:text-foreground-disabled-danger disabled:shadow-none",
       "aria-disabled:text-foreground-disabled-danger aria-disabled:shadow-none",
     ].join(" "),
     secondary: [
-      "bg-background-primary-default text-text-primary",
-      "border border-border-button-default shadow-xs",
-      "hover:bg-background-primary-hover hover:border-border-button-hover",
+      "bg-background-secondary-default/78 backdrop-blur-md text-text-secondary",
+      "border border-separator-border shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
+      "hover:bg-background-secondary-hover/90 hover:text-text-primary hover:border-border-button-hover",
       "active:bg-background-primary-active active:border-border-button-active",
       "disabled:bg-background-primary-disabled disabled:border-border-button-default disabled:text-text-tertiary disabled:shadow-none",
       "aria-disabled:bg-background-primary-disabled aria-disabled:border-border-button-default aria-disabled:text-text-tertiary aria-disabled:shadow-none",

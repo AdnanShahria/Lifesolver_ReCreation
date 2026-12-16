@@ -91,7 +91,7 @@ const styles = sortCx({
     // scrollable, so focusing a field clipped by the body's scroller could
     // scroll the whole panel instead (see Settings Modal).
     "flex min-h-0 flex-col gap-1.5 overflow-clip outline-none sm:gap-2 sm:py-4",
-    "bg-background-full shadow-[0_-10px_36px_rgba(0,0,0,0.16)] sm:shadow-xs",
+    "bg-background-full/92 backdrop-blur-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_-12px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.1)] sm:shadow-xs",
   ].join(" "),
   dialogSheet:
     "rounded-t-[26px] rounded-b-none border-t border-separator-border pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:rounded-3xl sm:border",
