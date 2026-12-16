@@ -1,142 +1,225 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  BarChart3, 
-  TrendingUp, 
-  TrendingDown, 
-  PieChart as PieIcon, 
-  Sparkles,
+import {
+  BarChart3,
+  PieChart as PieIcon,
   ArrowUpRight,
   ArrowDownLeft,
   Percent,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  Layers,
-  ShoppingBag,
-  Utensils,
-  Coffee,
-  Heart,
-  Home,
-  Tv,
-  Zap,
-  Plane,
-  Briefcase,
-  DollarSign,
-  Tag
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import { 
-  ResponsiveContainer, 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  CartesianGrid 
+import { RiArrowLeftSLine, RiArrowRightSLine } from '@remixicon/react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
 } from 'recharts';
+import { ButtonGroup, ButtonGroupItem } from '@/components/base/buttons/button-group';
+import { Select, SelectItem } from '@/components/base/select/select';
+import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
+import { cx } from '@/utils/cx';
 import type { FinanceAnalyticsResponse, CategoryBreakdown } from '../types';
 import { formatCurrency } from '../hooks/useFinance';
 import { getCategoryStyle } from './LedgerTable';
 
-interface FinanceAnalyticsProps {
+export interface FinanceAnalyticsProps {
   analyticsData?: FinanceAnalyticsResponse;
   isLoading: boolean;
   currency: string;
 }
 
-// Pastel slice colors matching reference
 const SLICE_COLORS = [
-  '#f43f5e', // Rose (Shopping)
-  '#ec4899', // Pink (Beauty)
-  '#f97316', // Orange (Food)
-  '#06b6d4', // Cyan (Utilities)
-  '#8b5cf6', // Violet (Entertainment)
-  '#eab308', // Yellow (Pets)
-  '#10b981', // Emerald (Investments)
-  '#6366f1', // Indigo (Travel)
-  '#14b8a6', // Teal (Freelance)
-  '#64748b'  // Slate (Misc)
+  '#f43f5e',
+  '#ec4899',
+  '#f97316',
+  '#06b6d4',
+  '#8b5cf6',
+  '#eab308',
+  '#10b981',
+  '#6366f1',
+  '#14b8a6',
+  '#64748b',
 ];
 
-// Reference demo categories if user's month has 0 expenses yet
 const DEMO_CATEGORIES: CategoryBreakdown[] = [
-  { category: 'Shopping', currentAmount: 236.00, previousAmount: 180.00, changePercent: 31.1, percentageOfTotal: 37.94 },
-  { category: 'Beauty', currentAmount: 136.00, previousAmount: 110.00, changePercent: 23.6, percentageOfTotal: 21.86 },
-  { category: 'Food & Dining', currentAmount: 102.00, previousAmount: 140.00, changePercent: -27.1, percentageOfTotal: 16.40 },
-  { category: 'Transport', currentAmount: 75.00, previousAmount: 60.00, changePercent: 25.0, percentageOfTotal: 12.06 },
-  { category: 'Entertainment', currentAmount: 45.00, previousAmount: 50.00, changePercent: -10.0, percentageOfTotal: 7.23 },
-  { category: 'Pets', currentAmount: 28.00, previousAmount: 25.00, changePercent: 12.0, percentageOfTotal: 4.51 }
+  {
+    category: 'Shopping',
+    currentAmount: 236.0,
+    previousAmount: 180.0,
+    changePercent: 31.1,
+    percentageOfTotal: 37.94,
+  },
+  {
+    category: 'Beauty',
+    currentAmount: 136.0,
+    previousAmount: 110.0,
+    changePercent: 23.6,
+    percentageOfTotal: 21.86,
+  },
+  {
+    category: 'Food & Dining',
+    currentAmount: 102.0,
+    previousAmount: 140.0,
+    changePercent: -27.1,
+    percentageOfTotal: 16.4,
+  },
+  {
+    category: 'Transport',
+    currentAmount: 75.0,
+    previousAmount: 60.0,
+    changePercent: 25.0,
+    percentageOfTotal: 12.06,
+  },
+  {
+    category: 'Entertainment',
+    currentAmount: 45.0,
+    previousAmount: 50.0,
+    changePercent: -10.0,
+    percentageOfTotal: 7.23,
+  },
+  {
+    category: 'Pets',
+    currentAmount: 28.0,
+    previousAmount: 25.0,
+    changePercent: 12.0,
+    percentageOfTotal: 4.51,
+  },
 ];
+
+interface CashflowTooltipProps {
+  active?: boolean;
+  payload?: Array<{
+    name?: string;
+    value?: number | string;
+    color?: string;
+  }>;
+  label?: string;
+  currency: string;
+}
+
+const CashflowTooltip: React.FC<CashflowTooltipProps> = ({
+  active,
+  payload,
+  label,
+  currency,
+}) => {
+  if (!active || !payload || payload.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2 shadow-dropdown">
+      <div className="mb-1.5 text-caption-1-semibold text-text-primary">{label}</div>
+      <div className="space-y-1">
+        {payload.map((entry, idx) => (
+          <div
+            key={entry.name ?? idx}
+            className="flex items-center justify-between gap-4 text-caption-1-medium"
+          >
+            <span className="flex items-center gap-1.5 text-text-secondary">
+              <span
+                className="size-2 rounded-full shrink-0"
+                style={{ backgroundColor: entry.color }}
+              />
+              <span>{entry.name}</span>
+            </span>
+            <span className="font-mono font-semibold text-text-primary tabular-nums">
+              {formatCurrency(Number(entry.value || 0), currency)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
   analyticsData,
   isLoading,
-  currency
+  currency,
 }) => {
   const mom = analyticsData?.monthOverMonth;
   const cashflow = analyticsData?.cashflowHistory ?? [];
 
-  // Period View Filter ('month' | 'year' | 'all')
   const [periodMode, setPeriodMode] = useState<'month' | 'year' | 'all'>('month');
+  const [categoryView, setCategoryView] = useState<'all' | 'top3' | 'top5'>('top5');
+  const [isCategoriesOpen, setIsCategoriesOpen] = useState(true);
 
-  // Carousel of Periods
   const periods = useMemo(() => {
+    const now = new Date();
+    if (periodMode === 'year') {
+      return [now.getFullYear() - 2, now.getFullYear() - 1, now.getFullYear()].map(String);
+    }
+    if (periodMode === 'all') {
+      return ['All Time'];
+    }
     const list: string[] = [];
-    const date = new Date();
-    // Generate 6 months: past 4 months, current, next month
     for (let i = -4; i <= 1; i++) {
-      const d = new Date(date.getFullYear(), date.getMonth() + i, 1);
-      const label = d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-      list.push(label);
+      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      list.push(d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }));
     }
     return list;
-  }, []);
+  }, [periodMode]);
 
-  const [selectedPeriod, setSelectedPeriod] = useState<string>(() => {
-    return new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-  });
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(() =>
+    new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+  );
 
-  // Carousel scroll index
-  const [carouselIndex, setCarouselIndex] = useState(0);
+  const activePeriod = periods.includes(selectedPeriod)
+    ? selectedPeriod
+    : periodMode === 'month'
+      ? periods[periods.length - 2] ?? periods[0]
+      : periods[periods.length - 1] ?? periods[0];
+
+  const handleModeChange = (nextMode: 'month' | 'year' | 'all') => {
+    setPeriodMode(nextMode);
+    const now = new Date();
+    if (nextMode === 'month') {
+      setSelectedPeriod(now.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }));
+    } else if (nextMode === 'year') {
+      setSelectedPeriod(String(now.getFullYear()));
+    } else {
+      setSelectedPeriod('All Time');
+    }
+  };
+
+  const activePeriodIndex = periods.indexOf(activePeriod);
 
   const handlePrevPeriod = () => {
-    const currentIndex = periods.indexOf(selectedPeriod);
-    if (currentIndex > 0) {
-      setSelectedPeriod(periods[currentIndex - 1]);
+    if (activePeriodIndex > 0) {
+      setSelectedPeriod(periods[activePeriodIndex - 1]);
     }
   };
 
   const handleNextPeriod = () => {
-    const currentIndex = periods.indexOf(selectedPeriod);
-    if (currentIndex < periods.length - 1) {
-      setSelectedPeriod(periods[currentIndex + 1]);
+    if (activePeriodIndex < periods.length - 1) {
+      setSelectedPeriod(periods[activePeriodIndex + 1]);
     }
   };
 
-  // Categories for Donut & Top Lists
   const rawCategories = analyticsData?.categoryBreakdown ?? [];
   const categories: CategoryBreakdown[] = useMemo(() => {
     if (rawCategories.length > 0) return rawCategories;
     return DEMO_CATEGORIES;
   }, [rawCategories]);
 
-  // Compute total spend
-  const totalSpend = useMemo(() => {
-    return categories.reduce((sum, c) => sum + c.currentAmount, 0);
-  }, [categories]);
+  const totalSpend = useMemo(
+    () => categories.reduce((sum, c) => sum + c.currentAmount, 0),
+    [categories]
+  );
 
-  // Ranked "Top lists" sorted descending by percentage / amount
-  const rankedCategories = useMemo(() => {
-    return [...categories].sort((a, b) => b.currentAmount - a.currentAmount);
-  }, [categories]);
+  const rankedCategories = useMemo(
+    () => [...categories].sort((a, b) => b.currentAmount - a.currentAmount),
+    [categories]
+  );
 
-  // Interactive Slice State: hover or click
   const [activeSliceIndex, setActiveSliceIndex] = useState<number | null>(null);
 
-  // SVG Donut Calculations
-  const radius = 72;
-  const circumference = 2 * Math.PI * radius; // ~452.389
+  const radius = 50;
+  const circumference = 2 * Math.PI * radius;
 
-  // Calculate slice angles / stroke dashes
   const donutSlices = useMemo(() => {
     let accumulatedAngle = 0;
 
@@ -149,435 +232,478 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
       return {
         category: cat.category,
         amount: cat.currentAmount,
-        percent: Number(percent.toFixed(2)),
+        percent: Number(percent.toFixed(1)),
         color: SLICE_COLORS[idx % SLICE_COLORS.length],
         strokeLength,
-        strokeDashoffset
+        strokeDashoffset,
       };
     });
   }, [rankedCategories, totalSpend, circumference]);
 
-  const activeCategory = activeSliceIndex !== null ? donutSlices[activeSliceIndex] : null;
+  const rankedItems = useMemo(() => {
+    const limit =
+      categoryView === 'top3'
+        ? 3
+        : categoryView === 'top5'
+          ? 5
+          : rankedCategories.length;
+
+    return rankedCategories.slice(0, limit).map((cat, index) => {
+      const percent = totalSpend > 0 ? (cat.currentAmount / totalSpend) * 100 : 0;
+      const color = SLICE_COLORS[index % SLICE_COLORS.length];
+      const categoryStyle = getCategoryStyle(cat.category);
+      return {
+        cat,
+        percent,
+        color,
+        categoryStyle,
+        formattedAmount: formatCurrency(cat.currentAmount, currency),
+      };
+    });
+  }, [rankedCategories, categoryView, totalSpend, currency]);
+
+  const activeCategory =
+    activeSliceIndex !== null ? donutSlices[activeSliceIndex] : null;
+  const categoryCountLabel =
+    donutSlices.length === 1 ? '1 category' : `${donutSlices.length} categories`;
 
   return (
-    <div className="space-y-6">
-      {/* ── Period Selector & Horizontal Carousel ── */}
-      <div className="apple-glass rounded-2xl p-4 sm:p-5 border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 shadow-sm">
-        {/* Left: Mode Tabs (Month | Year | All) */}
-        <div className="flex items-center bg-zinc-100 dark:bg-zinc-950 p-1 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-xs self-start">
-          <button
-            onClick={() => setPeriodMode('month')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl font-bold transition-all ${
-              periodMode === 'month'
-                ? 'bg-violet-600 text-white shadow-md'
-                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
+    <div className="space-y-4">
+      {/* ── Single-Row Compact Period Bar (Select + ButtonGroup) ── */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-separator-border bg-background-primary-default px-3 py-2 shadow-card">
+        <Select
+          aria-label="Analytics period granularity"
+          selectedKey={periodMode}
+          onSelectionChange={(key) => {
+            if (key) handleModeChange(String(key) as 'month' | 'year' | 'all');
+          }}
+          size="sm"
+          triggerClassName="min-w-[96px]"
+        >
+          <SelectItem id="month" textValue="Month">
             Month
-          </button>
-          <button
-            onClick={() => setPeriodMode('year')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl font-bold transition-all ${
-              periodMode === 'year'
-                ? 'bg-violet-600 text-white shadow-md'
-                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
+          </SelectItem>
+          <SelectItem id="year" textValue="Year">
             Year
-          </button>
-          <button
-            onClick={() => setPeriodMode('all')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl font-bold transition-all ${
-              periodMode === 'all'
-                ? 'bg-violet-600 text-white shadow-md'
-                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
-            All-Time
-          </button>
-        </div>
+          </SelectItem>
+          <SelectItem id="all" textValue="All">
+            All
+          </SelectItem>
+        </Select>
 
-        {/* Right: Period Carousel with Prev / Next arrows */}
-        <div className="flex items-center space-x-2">
-          <button
+        <ButtonGroup size="small" aria-label="Switch period">
+          <ButtonGroupItem
+            iconOnly
+            leadingIcon={RiArrowLeftSLine}
+            aria-label="Previous period"
             onClick={handlePrevPeriod}
-            disabled={periods.indexOf(selectedPeriod) === 0}
-            className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors flex items-center justify-center"
-            title="Previous Period"
+            disabled={activePeriodIndex <= 0}
+          />
+          <ButtonGroupItem
+            className="px-3 font-mono text-caption-1-semibold text-text-primary cursor-default hover:bg-background-primary-default"
+            tabIndex={-1}
           >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+            {activePeriod}
+          </ButtonGroupItem>
+          <ButtonGroupItem
+            iconOnly
+            leadingIcon={RiArrowRightSLine}
+            aria-label="Next period"
+            onClick={handleNextPeriod}
+            disabled={activePeriodIndex >= periods.length - 1}
+          />
+        </ButtonGroup>
+      </div>
 
-          {/* Carousel Buttons */}
-          <div className="flex items-center space-x-1.5 overflow-x-auto py-1 scrollbar-none">
-            {periods.map((p) => {
-              const isSelected = p === selectedPeriod;
-              return (
-                <button
-                  key={p}
-                  onClick={() => setSelectedPeriod(p)}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                    isSelected
-                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-md font-bold'
-                      : 'bg-zinc-100 dark:bg-zinc-950/80 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  {p}
-                </button>
-              );
-            })}
+      {/* ── Compact 3-Column Velocity Strip (1 Row, zero scroll bloat) ── */}
+      <div className="rounded-3xl border border-separator-border bg-background-primary-default shadow-card overflow-hidden">
+        <div className="grid grid-cols-3 divide-x divide-separator-border">
+          <div className="min-w-0 px-3 py-3 sm:px-4">
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-text-secondary">
+              <span className="flex items-center gap-1 truncate">
+                <ArrowDownLeft className="size-3 text-emerald-500 shrink-0" aria-hidden />
+                <span>Income</span>
+              </span>
+              <span className="hidden sm:inline font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+                {(mom?.incomeMoMPercent ?? 0) >= 0 ? '+' : ''}
+                {mom?.incomeMoMPercent ?? 0}%
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-body-semibold sm:text-title-3-semibold text-text-primary tabular-nums truncate">
+              <FlipCounter value={formatCurrency(mom?.currentIncome ?? 0, currency)} />
+            </div>
           </div>
 
-          <button
-            onClick={handleNextPeriod}
-            disabled={periods.indexOf(selectedPeriod) === periods.length - 1}
-            className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors flex items-center justify-center"
-            title="Next Period"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          <div className="min-w-0 px-3 py-3 sm:px-4">
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-text-secondary">
+              <span className="flex items-center gap-1 truncate">
+                <ArrowUpRight className="size-3 text-rose-500 shrink-0" aria-hidden />
+                <span>Burn</span>
+              </span>
+              <span className="hidden sm:inline font-mono text-[10px] text-rose-600 dark:text-rose-400">
+                {(mom?.expenseMoMPercent ?? 0) >= 0 ? '+' : ''}
+                {mom?.expenseMoMPercent ?? 0}%
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-body-semibold sm:text-title-3-semibold text-text-primary tabular-nums truncate">
+              <FlipCounter value={formatCurrency(mom?.currentExpense ?? 0, currency)} />
+            </div>
+          </div>
+
+          <div className="min-w-0 px-3 py-3 sm:px-4">
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-text-secondary">
+              <span className="flex items-center gap-1 truncate">
+                <Percent className="size-3 text-accent-500 shrink-0" aria-hidden />
+                <span>Saved</span>
+              </span>
+              <span className="hidden sm:inline font-mono text-[10px] text-text-tertiary">
+                30%+ goal
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-body-semibold sm:text-title-3-semibold text-accent-600 dark:text-accent-400 tabular-nums truncate">
+              <FlipCounter value={`${mom?.netSavingsRate ?? 0}%`} />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* ── Money Manager Visual Layout: Donut Chart & Top lists Ranked Breakdown ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* ── Donut Spending Distribution SVG Chart (Left / 5 Cols) ── */}
-        <div className="lg:col-span-5 apple-glass rounded-3xl p-6 border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl flex flex-col items-center justify-center relative shadow-sm">
-          <div className="w-full flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-white flex items-center space-x-2">
-                <PieIcon className="w-4 h-4 text-violet-500" />
-                <span>Spending Distribution</span>
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Breakdown by expense categories
-              </p>
-            </div>
-
-            <span className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
-              {selectedPeriod}
+      {/* ── Spending Distribution & Top Categories ── */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Compact Spending Distribution Card (Left 5 Cols) */}
+        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card lg:col-span-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-body-semibold text-text-primary">
+              <PieIcon className="size-4 text-accent-500" aria-hidden />
+              <span>Spending Distribution</span>
+            </h3>
+            <span className="rounded-full border border-separator-border bg-background-secondary-default px-2.5 py-0.5 font-mono text-[11px] text-text-secondary tabular-nums">
+              {categoryCountLabel}
             </span>
           </div>
 
-          {/* SVG Donut Circle with centered amount and interactive slices */}
-          <div className="relative w-64 h-64 sm:w-72 sm:h-72 my-2 flex items-center justify-center">
-            <svg
-              className="w-full h-full -rotate-90 transform"
-              viewBox="0 0 200 200"
-            >
-              {/* Background Track Circle */}
-              <circle
-                cx="100"
-                cy="100"
-                r={radius}
-                className="stroke-zinc-100 dark:stroke-zinc-800/80"
-                strokeWidth="24"
-                fill="none"
-              />
+          {donutSlices.length <= 2 ? (
+            /* When 1-2 categories exist, use a crisp horizontal allocation bar instead of a giant empty ring */
+            <div className="space-y-3 pt-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-caption-1-medium text-text-secondary">Total Expenses</span>
+                <span className="font-mono text-title-2-bold text-text-primary tabular-nums">
+                  <FlipCounter value={formatCurrency(totalSpend, currency)} />
+                </span>
+              </div>
 
-              {/* Dynamic Slices */}
-              {donutSlices.map((slice, index) => {
-                const isActive = activeSliceIndex === index;
-                return (
-                  <circle
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-background-tertiary-default gap-0.5">
+                {donutSlices.map((slice) => (
+                  <div
                     key={slice.category}
-                    cx="100"
-                    cy="100"
-                    r={radius}
-                    fill="none"
-                    stroke={slice.color}
-                    strokeWidth={isActive ? 30 : 24}
-                    strokeDasharray={`${slice.strokeLength} ${circumference}`}
-                    strokeDashoffset={slice.strokeDashoffset}
-                    strokeLinecap="butt"
-                    className="cursor-pointer transition-all duration-300 hover:opacity-90"
+                    className="h-full first:rounded-l-full last:rounded-r-full transition-[width] duration-500"
                     style={{
-                      filter: isActive ? `drop-shadow(0 0 8px ${slice.color}80)` : 'none'
+                      width: `${Math.max(4, slice.percent)}%`,
+                      backgroundColor: slice.color,
                     }}
+                    title={`${slice.category}: ${slice.percent}%`}
+                  />
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {donutSlices.map((slice) => (
+                  <span
+                    key={slice.category}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-separator-border bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-primary"
+                  >
+                    <span
+                      className="size-2 rounded-full shrink-0"
+                      style={{ backgroundColor: slice.color }}
+                    />
+                    <span>{slice.category}</span>
+                    <span className="font-mono text-text-secondary tabular-nums">
+                      {slice.percent}%
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            /* 3+ categories: Compact horizontal Donut + interactive legend */
+            <div className="grid grid-cols-[auto_1fr] items-center gap-4">
+              <div className="relative flex size-32 sm:size-36 shrink-0 items-center justify-center">
+                <svg
+                  className="size-full -rotate-90 transform"
+                  viewBox="0 0 130 130"
+                  aria-label="Spending distribution donut chart"
+                >
+                  <circle
+                    cx="65"
+                    cy="65"
+                    r={radius}
+                    className="stroke-background-tertiary-default"
+                    strokeWidth="15"
+                    fill="none"
+                  />
+                  {donutSlices.map((slice, index) => {
+                    const isActive = activeSliceIndex === index;
+                    const isDimmed = activeSliceIndex !== null && !isActive;
+                    return (
+                      <circle
+                        key={slice.category}
+                        cx="65"
+                        cy="65"
+                        r={radius}
+                        fill="none"
+                        stroke={slice.color}
+                        strokeWidth={isActive ? 19 : 15}
+                        strokeDasharray={`${slice.strokeLength} ${circumference}`}
+                        strokeDashoffset={slice.strokeDashoffset}
+                        strokeLinecap="butt"
+                        className={cx(
+                          'cursor-pointer transition-[stroke-width,opacity] duration-200',
+                          isDimmed ? 'opacity-45' : 'opacity-100'
+                        )}
+                        onMouseEnter={() => setActiveSliceIndex(index)}
+                        onMouseLeave={() => setActiveSliceIndex(null)}
+                        onClick={() => setActiveSliceIndex(isActive ? null : index)}
+                      />
+                    );
+                  })}
+                </svg>
+
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+                  <span className="max-w-[78px] truncate text-[10px] font-medium text-text-secondary">
+                    {activeCategory ? activeCategory.category : 'Total'}
+                  </span>
+                  <span className="font-mono text-body-semibold text-text-primary tabular-nums">
+                    {formatCurrency(
+                      activeCategory ? activeCategory.amount : totalSpend,
+                      currency
+                    )}
+                  </span>
+                  {activeCategory && (
+                    <span className="font-mono text-[10px] text-accent-600 dark:text-accent-300">
+                      {activeCategory.percent}%
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="min-w-0 space-y-1.5">
+                {donutSlices.slice(0, 5).map((slice, i) => {
+                  const isSelected = activeSliceIndex === i;
+                  return (
+                    <button
+                      key={slice.category}
+                      type="button"
+                      onClick={() => setActiveSliceIndex(isSelected ? null : i)}
+                      onMouseEnter={() => setActiveSliceIndex(i)}
+                      onMouseLeave={() => setActiveSliceIndex(null)}
+                      className={cx(
+                        'flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1 text-left text-caption-1-medium transition-colors cursor-pointer',
+                        isSelected
+                          ? 'bg-accent-500/10 text-text-primary'
+                          : 'text-text-secondary hover:bg-background-secondary-default hover:text-text-primary'
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="size-2 rounded-full shrink-0"
+                          style={{ backgroundColor: slice.color }}
+                        />
+                        <span className="truncate">{slice.category}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-text-tertiary tabular-nums shrink-0">
+                        {slice.percent}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Top Categories Breakdown with Filter Dropdown & Collapsible List (Right 7 Cols) */}
+        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card lg:col-span-7 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCategoriesOpen((prev) => !prev)}
+              aria-expanded={isCategoriesOpen}
+              className="flex items-center gap-1.5 text-body-semibold text-text-primary cursor-pointer outline-none"
+            >
+              <span>Top Categories</span>
+              {isCategoriesOpen ? (
+                <ChevronUp className="size-4 text-text-tertiary" aria-hidden />
+              ) : (
+                <ChevronDown className="size-4 text-text-tertiary" aria-hidden />
+              )}
+            </button>
+
+            <Select
+              aria-label="Category breakdown limit"
+              selectedKey={categoryView}
+              onSelectionChange={(key) => {
+                if (key) setCategoryView(String(key) as 'all' | 'top3' | 'top5');
+              }}
+              size="sm"
+              triggerClassName="min-w-[96px]"
+            >
+              <SelectItem id="top3" textValue="Top 3">
+                Top 3
+              </SelectItem>
+              <SelectItem id="top5" textValue="Top 5">
+                Top 5
+              </SelectItem>
+              <SelectItem id="all" textValue="All">
+                All ({rankedCategories.length})
+              </SelectItem>
+            </Select>
+          </div>
+
+          {isCategoriesOpen && (
+            <div className="td-section-collapse divide-y divide-separator-border">
+              {rankedItems.map(({ cat, percent, color, categoryStyle, formattedAmount }, index) => {
+                const CategoryIcon = categoryStyle.icon;
+                const isHovered = activeSliceIndex === index;
+
+                return (
+                  <div
+                    key={cat.category}
+                    role="button"
+                    tabIndex={0}
                     onMouseEnter={() => setActiveSliceIndex(index)}
                     onMouseLeave={() => setActiveSliceIndex(null)}
-                    onClick={() => setActiveSliceIndex(activeSliceIndex === index ? null : index)}
-                  />
+                    onClick={() => setActiveSliceIndex(isHovered ? null : index)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveSliceIndex(isHovered ? null : index);
+                      }
+                    }}
+                    className={cx(
+                      'py-2.5 first:pt-1 last:pb-1 space-y-2 cursor-pointer transition-colors outline-none',
+                      isHovered && 'bg-accent-500/4 -mx-2 px-2 rounded-xl'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <div
+                          className={cx(
+                            'flex size-8 shrink-0 items-center justify-center rounded-full border',
+                            categoryStyle.lightBg,
+                            categoryStyle.darkBg
+                          )}
+                        >
+                          <CategoryIcon className="size-4" aria-hidden />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-body-medium text-text-primary">
+                            {cat.category}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] font-mono text-text-tertiary tabular-nums">
+                            <span>{percent.toFixed(1)}%</span>
+                            {cat.changePercent !== undefined && cat.changePercent !== 0 && (
+                              <span
+                                className={
+                                  cat.changePercent <= 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }
+                              >
+                                {cat.changePercent >= 0 ? '+' : ''}
+                                {cat.changePercent}% vs last mo
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 font-mono text-body-semibold text-text-primary tabular-nums">
+                        {formattedAmount}
+                      </div>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-background-tertiary-default">
+                      <div
+                        className="h-full rounded-full transition-[width] duration-500 ease-out"
+                        style={{
+                          width: `${Math.min(100, Math.max(3, percent))}%`,
+                          backgroundColor: color,
+                        }}
+                      />
+                    </div>
+                  </div>
                 );
               })}
-            </svg>
-
-            {/* Centered Total Spend / Active Slice Amount */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                {activeCategory ? activeCategory.category : 'Total Expenses'}
-              </span>
-              <span className="text-2xl sm:text-3xl font-extrabold font-mono text-zinc-900 dark:text-white tracking-tight mt-0.5">
-                {formatCurrency(activeCategory ? activeCategory.amount : totalSpend, currency)}
-              </span>
-              <span className={`text-xs font-semibold font-mono mt-0.5 px-2 py-0.5 rounded-full ${
-                activeCategory 
-                  ? 'bg-violet-500/10 text-violet-600 dark:text-violet-400' 
-                  : 'text-zinc-400 dark:text-zinc-500'
-              }`}>
-                {activeCategory ? `${activeCategory.percent}% of spend` : `${donutSlices.length} categories`}
-              </span>
             </div>
-          </div>
-
-          {/* Quick Legend Chips */}
-          <div className="w-full flex flex-wrap items-center justify-center gap-2 mt-4 pt-4 border-t border-zinc-100 dark:border-zinc-800/70">
-            {donutSlices.slice(0, 5).map((slice, i) => (
-              <button
-                key={slice.category}
-                onClick={() => setActiveSliceIndex(activeSliceIndex === i ? null : i)}
-                className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all ${
-                  activeSliceIndex === i
-                    ? 'border-violet-500 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 font-bold'
-                    : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
-                }`}
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: slice.color }}
-                />
-                <span className="truncate max-w-[100px]">{slice.category}</span>
-                <span className="font-mono text-zinc-400">{slice.percent}%</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* ── 'Top lists' Ranked Categories Breakdown (Right / 7 Cols) ── */}
-        <div className="lg:col-span-7 apple-glass rounded-3xl p-6 border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-white flex items-center space-x-2">
-                <Sparkles className="w-4 h-4 text-violet-500" />
-                <span>Top Lists</span>
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Ranked expense categories with proportional distribution
-              </p>
-            </div>
-
-            <span className="text-xs font-mono font-bold text-zinc-900 dark:text-white">
-              Total: {formatCurrency(totalSpend, currency)}
-            </span>
-          </div>
-
-          {/* Ranked List with Horizontal Proportional Progress Bars */}
-          <div className="space-y-4 pt-2">
-            {rankedCategories.map((cat, index) => {
-              const percent = totalSpend > 0 ? (cat.currentAmount / totalSpend) * 100 : 0;
-              const color = SLICE_COLORS[index % SLICE_COLORS.length];
-              const categoryStyle = getCategoryStyle(cat.category);
-              const CategoryIcon = categoryStyle.icon;
-              const isHovered = activeSliceIndex === index;
-
-              return (
-                <div
-                  key={cat.category}
-                  onMouseEnter={() => setActiveSliceIndex(index)}
-                  onMouseLeave={() => setActiveSliceIndex(null)}
-                  className={`p-3 rounded-2xl border transition-all cursor-pointer ${
-                    isHovered
-                      ? 'border-violet-500/50 bg-violet-500/5 shadow-sm'
-                      : 'border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300 dark:hover:border-zinc-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    {/* Left: Rank Badge + Category Icon + Name & Percentage ('Shopping 37.94%') */}
-                    <div className="flex items-center space-x-3 min-w-0">
-                      <span className="font-mono text-xs font-bold text-zinc-400 dark:text-zinc-500 w-4">
-                        #{index + 1}
-                      </span>
-
-                      <div
-                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${categoryStyle.lightBg} ${categoryStyle.darkBg}`}
-                      >
-                        <CategoryIcon className="w-4 h-4" />
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-baseline space-x-2">
-                          <span className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white truncate">
-                            {cat.category}
-                          </span>
-                          <span className="text-xs font-mono font-semibold text-zinc-500 dark:text-zinc-400">
-                            {percent.toFixed(2)}%
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right: Amount */}
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-xs sm:text-sm font-bold text-zinc-900 dark:text-white">
-                        {formatCurrency(cat.currentAmount, currency)}
-                      </div>
-                      {cat.changePercent !== undefined && cat.changePercent !== 0 && (
-                        <div className={`text-[10px] font-mono ${
-                          cat.changePercent <= 0 ? 'text-emerald-500' : 'text-rose-500'
-                        }`}>
-                          {cat.changePercent >= 0 ? '+' : ''}{cat.changePercent}% vs last mo
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Horizontal Proportional Progress Bar */}
-                  <div className="w-full h-2.5 rounded-full bg-zinc-100 dark:bg-zinc-800/80 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-700 ease-out"
-                      style={{
-                        width: `${Math.min(100, Math.max(2, percent))}%`,
-                        backgroundColor: color
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          )}
+        </section>
       </div>
 
-      {/* ── Month-over-Month Velocity Cards ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Income MoM */}
-        <div className="apple-glass rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-            <span className="font-semibold text-zinc-900 dark:text-white flex items-center space-x-1.5">
-              <ArrowDownLeft className="w-4 h-4 text-emerald-500" />
-              <span>Income Velocity</span>
-            </span>
-            <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-              (mom?.incomeMoMPercent ?? 0) >= 0 
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' 
-                : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-            }`}>
-              {(mom?.incomeMoMPercent ?? 0) >= 0 ? '+' : ''}{mom?.incomeMoMPercent ?? 0}% MoM
-            </span>
-          </div>
+      {/* ── Month-over-Month Cashflow Bar Chart ── */}
+      <section className="space-y-3 rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-body-semibold text-text-primary">
+            <BarChart3 className="size-4 text-accent-500" aria-hidden />
+            <span>Monthly Cashflow</span>
+          </h3>
 
-          <div className="mt-3 text-2xl font-bold font-mono text-zinc-900 dark:text-white tracking-tight">
-            {formatCurrency(mom?.currentIncome ?? 0, currency)}
-          </div>
-          <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            Prior month: {formatCurrency(mom?.previousIncome ?? 0, currency)}
-          </div>
-        </div>
-
-        {/* Expense MoM */}
-        <div className="apple-glass rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-            <span className="font-semibold text-zinc-900 dark:text-white flex items-center space-x-1.5">
-              <ArrowUpRight className="w-4 h-4 text-rose-500" />
-              <span>Burn Velocity</span>
-            </span>
-            <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-              (mom?.expenseMoMPercent ?? 0) <= 0 
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' 
-                : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-            }`}>
-              {(mom?.expenseMoMPercent ?? 0) >= 0 ? '+' : ''}{mom?.expenseMoMPercent ?? 0}% MoM
-            </span>
-          </div>
-
-          <div className="mt-3 text-2xl font-bold font-mono text-zinc-900 dark:text-white tracking-tight">
-            {formatCurrency(mom?.currentExpense ?? 0, currency)}
-          </div>
-          <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            Prior month: {formatCurrency(mom?.previousExpense ?? 0, currency)}
-          </div>
-        </div>
-
-        {/* Net Savings Rate */}
-        <div className="apple-glass rounded-2xl p-5 border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-            <span className="font-semibold text-zinc-900 dark:text-white flex items-center space-x-1.5">
-              <Percent className="w-4 h-4 text-violet-500" />
-              <span>Savings Efficiency</span>
-            </span>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
-              Target 30%+
-            </span>
-          </div>
-
-          <div className="mt-3 text-2xl font-bold font-mono text-violet-600 dark:text-violet-400 tracking-tight">
-            {mom?.netSavingsRate ?? 0}%
-          </div>
-          <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            Net retained: {formatCurrency(mom?.currentNet ?? 0, currency)}
-          </div>
-        </div>
-      </div>
-
-      {/* ── 6-Month Cashflow Trajectory Chart ── */}
-      <div className="apple-glass rounded-2xl p-6 border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-bold text-zinc-900 dark:text-white flex items-center space-x-2">
-              <BarChart3 className="w-4 h-4 text-violet-500" />
-              <span>6-Month Cashflow Trajectory</span>
-            </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Comparative analysis of monthly inflow versus operational burn rate
-            </p>
-          </div>
-
-          <div className="flex items-center space-x-4 text-xs font-mono">
-            <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded-sm bg-emerald-500" />
-              <span className="text-zinc-700 dark:text-zinc-300">Inflow</span>
+          <div className="flex items-center gap-3 text-caption-1-medium">
+            <div className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-emerald-500" />
+              <span className="text-text-secondary">Inflow</span>
             </div>
-            <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded-sm bg-rose-500" />
-              <span className="text-zinc-700 dark:text-zinc-300">Outflow</span>
+            <div className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-rose-500" />
+              <span className="text-text-secondary">Outflow</span>
             </div>
           </div>
         </div>
 
-        <div className="h-64 sm:h-72 w-full pt-4">
+        <div className="h-56 w-full sm:h-64">
           {isLoading ? (
-            <div className="h-full flex items-center justify-center text-xs text-zinc-500">
-              Loading timeline telemetry...
+            <div className="flex h-full items-center justify-center text-body-2-regular text-text-secondary">
+              Loading timeline...
             </div>
           ) : cashflow.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-zinc-500">
+            <div className="flex h-full items-center justify-center text-body-2-regular text-text-secondary">
               No historical entries found for the past 6 months.
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={cashflow} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="dark:stroke-zinc-800" vertical={false} />
-                <XAxis 
-                  dataKey="label" 
-                  stroke="#71717a" 
-                  fontSize={11} 
+              <BarChart
+                data={cashflow}
+                margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
+                barCategoryGap="28%"
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="var(--color-separator-border)"
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fill: 'var(--color-text-secondary)', fontSize: 11 }}
                   tickLine={false}
-                  axisLine={{ stroke: '#e4e4e7' }}
+                  axisLine={false}
                 />
-                <YAxis 
-                  stroke="#71717a" 
-                  fontSize={11} 
+                <YAxis
+                  tick={{ fill: 'var(--color-text-secondary)', fontSize: 11 }}
                   tickLine={false}
-                  axisLine={{ stroke: '#e4e4e7' }}
-                  tickFormatter={(val) => `${val >= 1000 ? `${(val / 1000).toFixed(0)}k` : val}`}
+                  axisLine={false}
+                  tickFormatter={(val) =>
+                    `${val >= 1000 ? `${(val / 1000).toFixed(0)}k` : val}`
+                  }
                 />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#18181b', 
-                    borderColor: '#3f3f46',
-                    borderRadius: '12px',
-                    fontSize: '12px',
-                    color: '#f4f4f5'
-                  }}
-                  formatter={(value: any) => [formatCurrency(Number(value || 0), currency)]}
+                <Tooltip
+                  cursor={{ fill: 'var(--color-background-secondary-default)', opacity: 0.6 }}
+                  content={<CashflowTooltip currency={currency} />}
                 />
-                <Bar dataKey="income" name="Inflow" fill="#10b981" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="expense" name="Outflow" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="income" name="Inflow" fill="#10b981" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="expense" name="Outflow" fill="#f43f5e" radius={[5, 5, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
         </div>
-      </div>
+      </section>
     </div>
   );
 };

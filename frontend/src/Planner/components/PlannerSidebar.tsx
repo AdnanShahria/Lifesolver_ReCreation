@@ -20,7 +20,10 @@ import {
   Mail,
   AlertCircle,
   Flag,
-  Pin
+  Pin,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Folders
 } from 'lucide-react';
 import type { SmartView, TaskList } from '../types';
 import {
@@ -53,6 +56,8 @@ interface PlannerSidebarProps {
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
   onOpenCreateTask?: () => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 const PRESET_COLORS = [
@@ -96,8 +101,37 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
   orbitmailFilter = false,
   onToggleOrbitMailFilter,
   isMobileOpen = false,
-  onCloseMobile
+  onCloseMobile,
+  isCollapsed: isCollapsedProp,
+  onToggleCollapse
 }) => {
+  const [internalExpanded, setInternalExpanded] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('lifesolver_planner_sidebar_expanded');
+      if (saved !== null) return saved === 'true';
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  });
+
+  const isCollapsed = isCollapsedProp ?? !internalExpanded;
+
+  const handleToggleCollapse = () => {
+    if (onToggleCollapse) {
+      onToggleCollapse();
+    } else {
+      setInternalExpanded((prev) => {
+        const next = !prev;
+        try {
+          localStorage.setItem('lifesolver_planner_sidebar_expanded', String(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    }
+  };
   const { data: stats } = usePlannerStats();
   const { data: lists = [] } = useTaskLists();
   const { data: folders = [] } = useTaskFolders();
@@ -210,10 +244,15 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       !selectedDate &&
       !orbitmailFilter;
 
+    const hasOverdueDot = view === 'today' && (stats?.overdueCount ?? 0) > 0;
+    const hasCountDot = (count !== undefined && count > 0) || hasOverdueDot;
+
     return (
       <button
         key={view}
         type="button"
+        title={label}
+        aria-label={label}
         onClick={() => {
           onSelectSmartView(view);
           onSelectListId(null);
@@ -222,22 +261,23 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           if (onCloseMobile) onCloseMobile();
         }}
         className={cx(
-          'td-pill-slide td-pressable w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium group select-none',
+          'td-pill-slide td-pressable relative w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium group select-none',
+          isCollapsed && 'lg:size-9 lg:mx-auto lg:justify-center lg:px-0 lg:py-0',
           isSelected
-            ? 'bg-background-primary-default text-text-primary shadow-card border border-border-button-default font-semibold'
+            ? 'bg-background-secondary-default text-text-primary shadow-card border border-border-button-default font-semibold'
             : 'text-text-secondary border border-transparent hover:text-text-primary hover:bg-background-secondary-default/70'
         )}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className={cx('flex items-center gap-2.5 min-w-0', isCollapsed && 'lg:gap-0')}>
           <Icon
             className={cx(
               'shrink-0 size-4 transition-colors',
               iconColor || (isSelected ? 'text-accent-500' : 'text-text-tertiary')
             )}
           />
-          <span className="truncate">{label}</span>
+          <span className={cx('truncate', isCollapsed && 'lg:hidden')}>{label}</span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className={cx('flex items-center gap-1.5 shrink-0', isCollapsed && 'lg:hidden')}>
           {extraBadge}
           {count !== undefined && count > 0 && (
             <span
@@ -250,6 +290,19 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
             </span>
           )}
         </div>
+        {isCollapsed && hasCountDot && (
+          <span
+            aria-hidden
+            className={cx(
+              'hidden lg:block absolute top-1.5 right-1.5 size-1.5 rounded-full',
+              hasOverdueDot
+                ? 'bg-rose-500'
+                : isSelected
+                ? 'bg-accent-500'
+                : 'bg-text-tertiary/70'
+            )}
+          />
+        )}
       </button>
     );
   };
@@ -324,10 +377,38 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
 
       <aside
         className={cx(
-          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col transition-transform duration-300 font-sans apple-sidebar-material text-text-primary lg:static lg:z-20 sm:w-64',
+          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col transition-[width,transform] duration-200 ease-out font-sans bg-background-primary-default border-r border-separator-border text-text-primary lg:static lg:z-20 sm:w-64',
+          isCollapsed ? 'lg:w-14' : 'lg:w-64',
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
+        {/* Desktop Collapse/Expand Header Row */}
+        <div
+          className={cx(
+            'hidden lg:flex items-center shrink-0 border-b border-separator-border h-12',
+            isCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+          )}
+        >
+          {!isCollapsed && (
+            <span className="text-sm font-bold tracking-tight text-text-primary truncate">
+              Planner
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleCollapse}
+            title={isCollapsed ? 'Expand Planner Sidebar' : 'Collapse Planner Sidebar'}
+            aria-label={isCollapsed ? 'Expand Planner Sidebar' : 'Collapse Planner Sidebar'}
+            className="p-1.5 rounded-lg text-text-tertiary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
+          >
+            {isCollapsed ? (
+              <PanelLeftOpen className="size-4" />
+            ) : (
+              <PanelLeftClose className="size-3.5" />
+            )}
+          </button>
+        </div>
+
         {/* Mobile Header Close */}
         <div className="lg:hidden flex items-center justify-between p-4 border-b border-separator-border bg-background-primary-default">
           <span className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">
@@ -343,9 +424,14 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-5 custom-scrollbar">
+        <div
+          className={cx(
+            'flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-5 custom-scrollbar',
+            isCollapsed && 'lg:px-2 lg:py-2.5 lg:space-y-2.5'
+          )}
+        >
           {/* ── Smart Views (TickTick Order) ── */}
-          <div className="space-y-0.5">
+          <div className={cx('space-y-0.5', isCollapsed && 'lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0')}>
             {renderSmartNavItem(
               'today',
               'Today',
@@ -398,6 +484,45 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
             )}
           </div>
 
+          {/* ── Collapsed Rail Quick Shortcuts (Expand to Lists/Folders or Calendar) ── */}
+          {isCollapsed && (
+            <div className="hidden lg:flex lg:flex-col lg:items-center lg:gap-1 pt-2.5 border-t border-separator-border">
+              <button
+                type="button"
+                title="Lists & Folders"
+                aria-label="Lists & Folders"
+                onClick={handleToggleCollapse}
+                className={cx(
+                  'td-pressable size-9 flex items-center justify-center rounded-xl transition-colors border',
+                  activeListId || activeTag
+                    ? 'bg-background-secondary-default text-accent-500 border-border-button-default shadow-card'
+                    : 'text-text-secondary border-transparent hover:text-text-primary hover:bg-background-secondary-default/70'
+                )}
+              >
+                <Folders className="size-4" />
+              </button>
+              <button
+                type="button"
+                title="Calendar & Filters"
+                aria-label="Calendar & Filters"
+                onClick={() => {
+                  setShowCalendar(true);
+                  handleToggleCollapse();
+                }}
+                className={cx(
+                  'td-pressable size-9 flex items-center justify-center rounded-xl transition-colors border',
+                  selectedDate || activeQuickFilter !== 'all' || orbitmailFilter
+                    ? 'bg-background-secondary-default text-accent-500 border-border-button-default shadow-card'
+                    : 'text-text-secondary border-transparent hover:text-text-primary hover:bg-background-secondary-default/70'
+                )}
+              >
+                <Calendar className="size-4" />
+              </button>
+            </div>
+          )}
+
+          {/* ── Expanded Lists, Tags & Filters ── */}
+          <div className={cx('space-y-5', isCollapsed && 'lg:hidden')}>
           {/* ── Lists & Folders ── */}
           <div className="space-y-1.5 pt-2 border-t border-separator-border">
             <div className="flex items-center justify-between px-2">
@@ -787,10 +912,16 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
               </div>
             )}
           </div>
+          </div>
         </div>
 
         {/* ── Bottom Utility Links (Completed, Won't Do, Trash) ── */}
-        <div className="p-3 pt-2 border-t border-separator-border space-y-0.5">
+        <div
+          className={cx(
+            'p-3 pt-2 border-t border-separator-border space-y-0.5',
+            isCollapsed && 'lg:px-2 lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0'
+          )}
+        >
           {renderSmartNavItem(
             'completed',
             'Completed',

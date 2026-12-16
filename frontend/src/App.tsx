@@ -7,6 +7,7 @@ import { AuthPage } from './Auth/AuthPage';
 import { FinancePage } from './Finance';
 import { PlannerPage } from './Planner/PlannerPage';
 import { SuperAdminPage } from './Admin';
+import { SettingsPage } from './Settings/SettingsPage';
 import { VerticalPlaceholderPage } from './_core/VerticalPlaceholderPage';
 
 function AppRoutes() {
@@ -93,7 +94,12 @@ function AppRoutes() {
           isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
         }
       />
-      <Route path="/settings" element={<VerticalPlaceholderPage />} />
+      <Route
+        path="/settings"
+        element={
+          isAuthenticated ? <SettingsPage /> : <Navigate to="/auth?mode=login" replace />
+        }
+      />
       <Route path="/support" element={<VerticalPlaceholderPage />} />
 
       {/* Fallback */}

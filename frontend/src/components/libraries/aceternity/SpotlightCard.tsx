@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { cx } from "@/utils/cx";
 
 export interface SpotlightCardProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -8,6 +8,7 @@ export interface SpotlightCardProps extends React.HTMLAttributes<HTMLDivElement>
 
 /**
  * Aceternity UI-inspired pointer-tracking radial spotlight surface.
+ * Updates CSS custom properties (--sx, --sy) via RAF without React state re-renders.
  */
 export const SpotlightCard: React.FC<SpotlightCardProps> = ({
   spotlightColor = "rgba(139, 92, 246, 0.16)",
@@ -18,18 +19,43 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
   ...props
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ x: number; y: number } | null>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = cardRef.current?.getBoundingClientRect();
-    if (rect) {
-      setCoords({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const card = cardRef.current;
+        const overlay = overlayRef.current;
+        if (!card || !overlay) return;
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty("--sx", `${clientX - rect.left}px`);
+        card.style.setProperty("--sy", `${clientY - rect.top}px`);
+        overlay.style.opacity = "1";
+      });
     }
     onMouseMove?.(e);
   };
 
   const handleLeave = (e: React.MouseEvent<HTMLDivElement>) => {
-    setCoords(null);
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (overlayRef.current) {
+      overlayRef.current.style.opacity = "0";
+    }
     onMouseLeave?.(e);
   };
 
@@ -42,13 +68,12 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
       {...props}
     >
       <div
+        ref={overlayRef}
         aria-hidden
         className="pointer-events-none absolute -inset-px rounded-[inherit] transition-opacity duration-300"
         style={{
-          opacity: coords ? 1 : 0,
-          background: coords
-            ? `radial-gradient(280px circle at ${coords.x}px ${coords.y}px, ${spotlightColor}, transparent 75%)`
-            : undefined,
+          opacity: 0,
+          background: `radial-gradient(280px circle at var(--sx, 50%) var(--sy, 50%), ${spotlightColor}, transparent 75%)`,
         }}
       />
       <div className="relative z-10 h-full">{children}</div>

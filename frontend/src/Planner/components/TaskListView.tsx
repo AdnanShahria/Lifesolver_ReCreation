@@ -280,16 +280,15 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
     });
   };
 
-  const renderTrashCard = (task: Task, index: number) => {
+  const renderTrashCard = (task: Task) => {
     const isSelected = selectedTaskId === task.id;
     return (
       <motion.div
         key={task.id}
-        layout
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.16, delay: Math.min(index * 0.02, 0.14) }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.12 }}
         onClick={() => onSelectTask(task.id)}
         className={cx(
           'group flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-3 rounded-2xl border cursor-pointer transition-colors',
@@ -345,7 +344,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
     );
   };
 
-  const renderTaskCard = (task: Task, index: number) => {
+  const renderTaskCard = (task: Task) => {
     const isSelected = selectedTaskId === task.id;
     const isBatchChecked = selectedBatchIds.includes(task.id);
     const isWontDo = task.wontDo || task.status === 'wont_do';
@@ -359,11 +358,10 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
     return (
       <motion.div
         key={task.id}
-        layout
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.18, delay: Math.min(index * 0.02, 0.16) }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.12 }}
         onClick={() => {
           if (isMultiSelectMode && onToggleBatchSelect) {
             onToggleBatchSelect(task.id);
@@ -396,7 +394,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                 onToggleBatchSelect(task.id);
               }}
               className={cx(
-                'mt-0.5 size-4 rounded-md border flex items-center justify-center shrink-0 transition-all',
+                'mt-0.5 size-4 rounded-md border flex items-center justify-center shrink-0 transition-colors',
                 isBatchChecked
                   ? 'bg-accent-600 border-accent-600 text-text-white shadow-2xs'
                   : 'border-border-button-hover bg-background-secondary-default hover:border-accent-500'
@@ -682,7 +680,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
         <div className="space-y-2">
           <AnimatePresence initial={false}>
-            {taskList.map((task, idx) => renderTaskCard(task, idx))}
+            {taskList.map((task) => renderTaskCard(task))}
           </AnimatePresence>
         </div>
       </div>
@@ -757,7 +755,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         ) : (
           <div className="space-y-2">
             <AnimatePresence initial={false}>
-              {trashedTasks.map((t, i) => renderTrashCard(t, i))}
+              {trashedTasks.map((t) => renderTrashCard(t))}
             </AnimatePresence>
           </div>
         )}
@@ -870,7 +868,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           </button>
 
           {!completedCollapsed && (
-            <div className="space-y-2">{completedTasks.map((t, i) => renderTaskCard(t, i))}</div>
+            <div className="space-y-2">{completedTasks.map((t) => renderTaskCard(t))}</div>
           )}
         </div>
       )}
@@ -895,7 +893,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           </button>
 
           {!wontDoCollapsed && (
-            <div className="space-y-2">{wontDoTasks.map((t, i) => renderTaskCard(t, i))}</div>
+            <div className="space-y-2">{wontDoTasks.map((t) => renderTaskCard(t))}</div>
           )}
         </div>
       )}

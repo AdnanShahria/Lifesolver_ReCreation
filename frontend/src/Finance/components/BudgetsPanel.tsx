@@ -1,59 +1,125 @@
-import React, { useState } from 'react';
-import { 
-  Target, 
-  AlertTriangle, 
-  CheckCircle2, 
-  XCircle, 
-  Plus, 
-  Trash2, 
-  PieChart, 
-  Calendar,
-  Settings,
-  Sliders,
-  Sparkles,
-  TrendingUp,
-  ShieldCheck,
-  ArrowUpRight
+import React, { useMemo, useState } from 'react';
+import {
+  Target,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  PieChart,
 } from 'lucide-react';
-import type { Budget, BudgetsResponse } from '../types';
+import { RiAddLine, RiDeleteBin6Line } from '@remixicon/react';
+import { Button } from '@/components/base/buttons/button';
+import {
+  Drawer,
+  DrawerBody,
+  DrawerFooter,
+  DrawerHeader,
+} from '@/components/base/drawer/drawer';
+import { ProgressTrack } from '@/components/base/progress/progress';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/base/segmented-control/segmented-control';
+import { Switch } from '@/components/base/switch/switch';
+import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
+import { cx } from '@/utils/cx';
+import type { BudgetsResponse } from '../types';
 import { formatCurrency, useDeleteBudget } from '../hooks/useFinance';
 
-interface BudgetsPanelProps {
+export interface BudgetsPanelProps {
   budgetsData?: BudgetsResponse;
   isLoading: boolean;
   currency: string;
   onOpenCreateBudgetModal: () => void;
+  isSettingsOpen?: boolean;
+  onCloseSettings?: () => void;
 }
+
+const THRESHOLD_STORAGE_KEY = 'lifesolver_budget_warn_threshold';
+const ALERTS_STORAGE_KEY = 'lifesolver_budget_alerts_enabled';
 
 export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
   budgetsData,
   isLoading,
   currency,
-  onOpenCreateBudgetModal
+  onOpenCreateBudgetModal,
+  isSettingsOpen = false,
+  onCloseSettings,
 }) => {
   const deleteBudgetMutation = useDeleteBudget();
   const budgets = budgetsData?.budgets ?? [];
   const overview = budgetsData?.overview;
 
-  // Monthly Budget Figures
-  // If user has not created budgets yet, supply reference figures from Money Manager screenshot:
-  // Target: 6,000.00, Expenses: 622.00, Balance: 5,378.00 (89.63% remaining)
-  const totalTarget = overview?.totalTarget && overview.totalTarget > 0 ? overview.totalTarget : 6000.00;
-  const totalSpent = overview?.totalSpent !== undefined && overview.totalSpent > 0 ? overview.totalSpent : 622.00;
-  const balanceRemaining = Math.max(0, totalTarget - totalSpent);
+  const [warnThreshold, setWarnThreshold] = useState<string>(() => {
+    if (typeof window === 'undefined') return '80';
+    return window.localStorage.getItem(THRESHOLD_STORAGE_KEY) || '80';
+  });
+  const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem(ALERTS_STORAGE_KEY) !== 'false';
+  });
 
-  // Remaining Balance % (e.g. 89.63%)
-  const rawBalancePercent = totalTarget > 0 ? (balanceRemaining / totalTarget) * 100 : 0;
-  const balancePercentFormatted = rawBalancePercent.toFixed(2);
+  const handleThresholdChange = (val: string) => {
+    setWarnThreshold(val);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(THRESHOLD_STORAGE_KEY, val);
+    }
+  };
 
-  // SVG Radial Ring Calculations
-  const radius = 54;
-  const circumference = 2 * Math.PI * radius; // ~339.292
-  const progressPercent = Math.min(100, Math.max(0, rawBalancePercent));
-  const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
+  const handleAlertsChange = (checked: boolean) => {
+    setAlertsEnabled(checked);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(ALERTS_STORAGE_KEY, String(checked));
+    }
+  };
 
-  // Ring status color
-  const ringColor = rawBalancePercent > 40 ? '#10b981' : rawBalancePercent > 15 ? '#f59e0b' : '#f43f5e';
+  const radius = 44;
+
+  const {
+    totalTarget,
+    totalSpent,
+    balanceRemaining,
+    balancePercentFormatted,
+    circumference,
+    strokeDashoffset,
+    ringColor,
+    allowanceLabel,
+    allowanceTone,
+  } = useMemo(() => {
+    const target =
+      overview?.totalTarget && overview.totalTarget > 0 ? overview.totalTarget : 6000.0;
+    const spent =
+      overview?.totalSpent !== undefined && overview.totalSpent > 0
+        ? overview.totalSpent
+        : 622.0;
+    const remaining = Math.max(0, target - spent);
+    const rawPct = target > 0 ? (remaining / target) * 100 : 0;
+    const circ = 2 * Math.PI * radius;
+    const progressPct = Math.min(100, Math.max(0, rawPct));
+    const dashoffset = circ - (progressPct / 100) * circ;
+    const warnBuffer = 100 - Number(warnThreshold || 80);
+    const color =
+      rawPct > 40 ? '#10b981' : rawPct > warnBuffer ? '#f59e0b' : '#f43f5e';
+    const label =
+      rawPct > 40 ? 'Safe' : rawPct > warnBuffer ? 'Near limit' : 'Low buffer';
+    const tone =
+      rawPct > 40
+        ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+        : rawPct > warnBuffer
+          ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+          : 'bg-rose-500/12 text-rose-600 dark:text-rose-400';
+
+    return {
+      totalTarget: target,
+      totalSpent: spent,
+      balanceRemaining: remaining,
+      balancePercentFormatted: rawPct.toFixed(1),
+      circumference: circ,
+      strokeDashoffset: dashoffset,
+      ringColor: color,
+      allowanceLabel: label,
+      allowanceTone: tone,
+    };
+  }, [overview?.totalTarget, overview?.totalSpent, warnThreshold]);
 
   const handleDelete = async (id: string, name: string) => {
     if (window.confirm(`Are you sure you want to delete the budget for "${name}"?`)) {
@@ -62,258 +128,314 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* ── Money Manager Circular Balance Progress Ring & Metric Trio Card ── */}
-      <div className="apple-glass rounded-3xl p-6 sm:p-7 border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl shadow-sm relative overflow-hidden">
-        {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-zinc-100 dark:border-zinc-800/80">
-          <div className="flex items-center space-x-2.5">
-            <div className="w-9 h-9 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 flex items-center justify-center">
-              <Target className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white tracking-tight">
-                Monthly Budget Overview
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Safe-to-spend allowance & guardrails
-              </p>
-            </div>
-          </div>
+    <div className="space-y-4">
+      {/* ── Single-Row Split Cell: Ring Left + Key-Value Breakdown Right ── */}
+      <section className="rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-card">
+        <div className="grid grid-cols-[auto_1fr] items-center gap-4 sm:gap-7">
+          {/* Left: Compact Radial Ring */}
+          <div className="relative flex size-28 sm:size-32 shrink-0 items-center justify-center">
+            <svg className="size-full -rotate-90 transform" viewBox="0 0 112 112" aria-hidden>
+              <circle
+                cx="56"
+                cy="56"
+                r={radius}
+                className="stroke-background-tertiary-default"
+                strokeWidth="10"
+                fill="none"
+              />
+              <circle
+                cx="56"
+                cy="56"
+                r={radius}
+                fill="none"
+                stroke={ringColor}
+                strokeWidth="10"
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                strokeLinecap="round"
+                className="transition-[stroke-dashoffset,stroke] duration-700 ease-out"
+              />
+            </svg>
 
-          {/* Quick Settings & New Budget Actions */}
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={onOpenCreateBudgetModal}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-sm"
-              title="Quick Settings"
-            >
-              <Settings className="w-3.5 h-3.5 text-zinc-500" />
-              <span>Setting</span>
-            </button>
-
-            <button
-              onClick={onOpenCreateBudgetModal}
-              className="min-h-[40px] px-4 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white text-xs font-bold flex items-center space-x-1.5 transition-all shadow-md shadow-violet-500/20"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Budget</span>
-            </button>
-          </div>
-        </div>
-
-        {/* ── Circular SVG Balance Ring + Metric Trio ── */}
-        <div className="pt-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-          {/* Radial Ring Widget (Left / 5 Cols) */}
-          <div className="md:col-span-5 flex flex-col items-center justify-center">
-            <div className="relative w-44 h-44 sm:w-48 sm:h-48 flex items-center justify-center">
-              <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 140 140">
-                {/* Background Ring Track */}
-                <circle
-                  cx="70"
-                  cy="70"
-                  r={radius}
-                  className="stroke-zinc-100 dark:stroke-zinc-800"
-                  strokeWidth="14"
-                  fill="none"
-                />
-
-                {/* Animated Radial Balance Ring */}
-                <circle
-                  cx="70"
-                  cy="70"
-                  r={radius}
-                  fill="none"
-                  stroke={ringColor}
-                  strokeWidth="14"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={strokeDashoffset}
-                  strokeLinecap="round"
-                  className="transition-all duration-1000 ease-out"
-                  style={{
-                    filter: `drop-shadow(0 0 8px ${ringColor}60)`
-                  }}
-                />
-              </svg>
-
-              {/* Centered Balance Percentage ('Balance 89.63%') */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
-                <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                  Balance
-                </span>
-                <span className="text-xl sm:text-2xl font-extrabold font-mono text-zinc-900 dark:text-white tracking-tight mt-0.5">
-                  {balancePercentFormatted}%
-                </span>
-                <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
-                  Safe Allowance
-                </span>
-              </div>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
+              <span className="font-mono text-body-semibold sm:text-title-3-semibold text-text-primary tabular-nums tracking-tight">
+                <FlipCounter value={`${balancePercentFormatted}%`} />
+              </span>
+              <span
+                className={cx(
+                  'mt-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                  allowanceTone
+                )}
+              >
+                {allowanceLabel}
+              </span>
             </div>
           </div>
 
-          {/* Metric Trio Cards (Right / 7 Cols) */}
-          <div className="md:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-            {/* Metric 1: Balance Remaining (5,378.00) */}
-            <div className="p-4 rounded-2xl border border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center space-x-1">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Balance</span>
-              </div>
-              <div className="text-lg sm:text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                {formatCurrency(balanceRemaining, currency)}
-              </div>
-              <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Remaining to spend
-              </div>
-            </div>
-
-            {/* Metric 2: Budget Target Ceiling (6,000.00) */}
-            <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center space-x-1">
-                <Target className="w-3.5 h-3.5 text-violet-500" />
+          {/* Right: Full-label Budget / Spent / Remaining rows (zero truncation) */}
+          <div className="min-w-0 divide-y divide-separator-border">
+            <div className="flex items-center justify-between gap-3 py-2 first:pt-0">
+              <span className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary">
+                <Target className="size-3.5 text-accent-500 shrink-0" aria-hidden />
                 <span>Budget</span>
-              </div>
-              <div className="text-lg sm:text-xl font-extrabold font-mono text-zinc-900 dark:text-white mt-1">
-                {formatCurrency(totalTarget, currency)}
-              </div>
-              <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Monthly ceiling
-              </div>
+              </span>
+              <span className="font-mono text-body-semibold text-text-primary tabular-nums">
+                <FlipCounter value={formatCurrency(totalTarget, currency)} />
+              </span>
             </div>
 
-            {/* Metric 3: Total Expenses (622.00) */}
-            <div className="p-4 rounded-2xl border border-rose-500/20 bg-rose-50/50 dark:bg-rose-950/20 shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400 flex items-center space-x-1">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>Expenses</span>
-              </div>
-              <div className="text-lg sm:text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400 mt-1">
-                {formatCurrency(totalSpent, currency)}
-              </div>
-              <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Current burn MTD
-              </div>
+            <div className="flex items-center justify-between gap-3 py-2">
+              <span className="text-caption-1-medium text-text-secondary">Spent</span>
+              <span className="font-mono text-body-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                <FlipCounter value={formatCurrency(totalSpent, currency)} />
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-2 last:pb-0">
+              <span className="text-caption-1-medium text-text-secondary">Remaining</span>
+              <span className="font-mono text-body-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                <FlipCounter value={formatCurrency(balanceRemaining, currency)} />
+              </span>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* ── Category Budgets Grid ── */}
+      {/* ── Category Guardrails Grid ── */}
       {isLoading ? (
-        <div className="apple-glass rounded-2xl p-12 text-center text-zinc-500 text-xs border border-zinc-200 dark:border-zinc-800">
-          Loading budget parameters...
+        <div className="rounded-3xl border border-separator-border bg-background-primary-default p-8 text-center shadow-card">
+          <p className="text-body-2-regular text-text-secondary">Loading budget guardrails...</p>
         </div>
       ) : budgets.length === 0 ? (
-        <div className="apple-glass rounded-2xl p-12 text-center border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/50 space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center mx-auto text-zinc-400">
-            <PieChart className="w-6 h-6 text-violet-500" />
+        <div className="rounded-3xl border border-separator-border bg-background-primary-default px-5 py-7 text-center shadow-card space-y-2.5">
+          <div className="mx-auto flex size-10 items-center justify-center rounded-2xl border border-separator-border bg-background-secondary-default text-accent-500">
+            <PieChart className="size-4.5" aria-hidden />
           </div>
-          <div className="text-sm font-semibold text-zinc-900 dark:text-white">No category budgets configured</div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
-            Establish spending caps for groceries, dining, shopping, entertainment, or travel to prevent cashflow leaks.
+          <div className="text-body-semibold text-text-primary">
+            No category budgets yet
+          </div>
+          <p className="mx-auto max-w-xs text-caption-1-regular text-text-secondary">
+            Tap + below to add spending caps for groceries, dining, or transport.
           </p>
-          <button
-            onClick={onOpenCreateBudgetModal}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-violet-600/10 hover:bg-violet-600/20 text-violet-700 dark:text-violet-300 border border-violet-500/30 text-xs font-semibold inline-flex items-center space-x-1.5 transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create First Category Budget</span>
-          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {budgets.map((b) => {
-            const isExceeded = b.status === 'exceeded';
-            const isWarning = b.status === 'warning';
-            const percentSpent = b.percentSpent ?? 0;
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-body-semibold text-text-primary">Category Guardrails</h3>
+            <span className="rounded-full border border-separator-border bg-background-primary-default px-2.5 py-0.5 text-caption-1-medium text-text-secondary tabular-nums">
+              {budgets.length} {budgets.length === 1 ? 'rule' : 'rules'}
+            </span>
+          </div>
 
-            return (
-              <div
-                key={b.id}
-                className={`apple-glass rounded-2xl p-5 border transition-all ${
-                  isExceeded 
-                    ? 'border-rose-500/40 bg-rose-50/30 dark:bg-rose-950/20' 
-                    : isWarning 
-                      ? 'border-amber-500/40 bg-amber-50/30 dark:bg-amber-950/20' 
-                      : 'border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 hover:border-zinc-300 dark:hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-bold text-zinc-900 dark:text-white flex items-center space-x-2">
-                      <span>{b.name}</span>
-                      {b.isSpecial === 1 && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                          Capital
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+            {budgets.map((b) => {
+              const isExceeded = b.status === 'exceeded';
+              const isWarning = b.status === 'warning';
+              const percentSpent = b.percentSpent ?? 0;
+
+              return (
+                <article
+                  key={b.id}
+                  className={cx(
+                    'td-card-interactive rounded-2xl border bg-background-primary-default p-4 shadow-card',
+                    isExceeded
+                      ? 'border-rose-500/40'
+                      : isWarning
+                        ? 'border-amber-500/40'
+                        : 'border-separator-border hover:border-border-button-hover'
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-body-semibold text-text-primary">
+                          {b.name}
                         </span>
+                        {b.isSpecial === 1 && (
+                          <span className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                            Capital
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-caption-1-regular text-text-secondary">
+                        Category:{' '}
+                        <span className="font-medium text-text-primary">
+                          {b.category || 'General'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span
+                        className={cx(
+                          'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
+                          isExceeded
+                            ? 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                            : isWarning
+                              ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                              : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        )}
+                      >
+                        {isExceeded ? (
+                          <XCircle className="size-3 shrink-0" aria-hidden />
+                        ) : isWarning ? (
+                          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+                        ) : (
+                          <CheckCircle2 className="size-3 shrink-0" aria-hidden />
+                        )}
+                        <span>{isExceeded ? 'Over' : isWarning ? 'Near limit' : 'On track'}</span>
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(b.id, b.name)}
+                        title="Delete budget"
+                        aria-label={`Delete ${b.name} budget`}
+                        className="td-pressable flex size-7 items-center justify-center rounded-lg text-text-tertiary hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      >
+                        <RiDeleteBin6Line className="size-3.5" aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Spent vs Limit + Progress Track */}
+                  <div className="mt-4 space-y-2">
+                    <div className="flex items-baseline justify-between gap-2 text-caption-1-medium tabular-nums">
+                      <span className="text-text-secondary">
+                        Spent{' '}
+                        <strong className="font-mono text-text-primary">
+                          {formatCurrency(b.currentAmount, currency)}
+                        </strong>
+                      </span>
+                      <span
+                        className={cx(
+                          'font-mono font-semibold',
+                          isExceeded
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : isWarning
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-text-secondary'
+                        )}
+                      >
+                        {percentSpent}%
+                      </span>
+                    </div>
+
+                    <ProgressTrack
+                      percentage={percentSpent}
+                      size="lg"
+                      className={cx(
+                        'bg-background-tertiary-default',
+                        isExceeded
+                          ? 'text-rose-500'
+                          : isWarning
+                            ? 'text-amber-500'
+                            : 'text-accent-500'
                       )}
-                    </div>
-                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                      Category: <span className="text-zinc-800 dark:text-zinc-200 font-semibold">{b.category || 'General'}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center space-x-1">
-                    <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border flex items-center space-x-1 ${
-                      isExceeded 
-                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' 
-                        : isWarning 
-                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30' 
-                          : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                    }`}>
-                      {isExceeded ? <XCircle className="w-3 h-3" /> : isWarning ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                      <span>{isExceeded ? 'Exceeded' : isWarning ? 'Warning' : 'On Track'}</span>
-                    </span>
-
-                    <button
-                      onClick={() => handleDelete(b.id, b.name)}
-                      className="min-h-[32px] min-w-[32px] p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                      title="Delete budget"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div className="mt-4 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-zinc-500 dark:text-zinc-400">
-                      Spent: <strong className="text-zinc-900 dark:text-white">{formatCurrency(b.currentAmount, currency)}</strong>
-                    </span>
-                    <span className={`font-bold ${
-                      isExceeded ? 'text-rose-600 dark:text-rose-400' : isWarning ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-600 dark:text-zinc-300'
-                    }`}>
-                      {percentSpent}%
-                    </span>
-                  </div>
-
-                  <div className="w-full h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        isExceeded ? 'bg-rose-500' : isWarning ? 'bg-amber-500' : 'bg-violet-500'
-                      }`}
-                      style={{ width: `${Math.min(100, percentSpent)}%` }}
                     />
                   </div>
-                </div>
 
-                {/* Target & Remaining Footer */}
-                <div className="mt-3 pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between text-xs">
-                  <span className="text-zinc-500 dark:text-zinc-400">
-                    Limit: <strong className="font-mono text-zinc-700 dark:text-zinc-300">{formatCurrency(b.targetAmount, currency)}</strong>
-                  </span>
-                  <span className={`font-mono text-xs font-semibold ${
-                    b.remaining < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
-                  }`}>
-                    {b.remaining >= 0 ? `${formatCurrency(b.remaining, currency)} left` : `+${formatCurrency(Math.abs(b.remaining), currency)} over`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+                  {/* Limit & Remaining Footer */}
+                  <div className="mt-3.5 flex items-center justify-between border-t border-separator-border pt-3 text-caption-1-regular tabular-nums">
+                    <span className="text-text-secondary">
+                      Limit{' '}
+                      <strong className="font-mono font-semibold text-text-primary">
+                        {formatCurrency(b.targetAmount, currency)}
+                      </strong>
+                    </span>
+                    <span
+                      className={cx(
+                        'font-mono font-semibold',
+                        b.remaining < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      )}
+                    >
+                      {b.remaining >= 0
+                        ? `${formatCurrency(b.remaining, currency)} left`
+                        : `+${formatCurrency(Math.abs(b.remaining), currency)} over`}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </div>
       )}
+
+      {/* ── Budget Settings Drawer (opened from Bottom Action Dock) ── */}
+      <Drawer
+        placement="bottom"
+        isOpen={isSettingsOpen}
+        onOpenChange={(open) => {
+          if (!open) onCloseSettings?.();
+        }}
+      >
+        {({ close }) => (
+          <>
+            <DrawerHeader
+              title="Budget Settings"
+              description="Configure guardrail warning thresholds and notifications."
+            />
+            <DrawerBody>
+              <div className="space-y-5 py-1">
+                <div className="space-y-2">
+                  <div className="text-body-medium text-text-primary">
+                    Warning threshold
+                  </div>
+                  <p className="text-caption-1-regular text-text-secondary">
+                    Highlight categories when spending crosses this percentage.
+                  </p>
+                  <SegmentedControl
+                    aria-label="Warning threshold percentage"
+                    selectedKeys={[warnThreshold]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0];
+                      if (next) handleThresholdChange(String(next));
+                    }}
+                  >
+                    <SegmentedControlItem id="75">75%</SegmentedControlItem>
+                    <SegmentedControlItem id="80">80%</SegmentedControlItem>
+                    <SegmentedControlItem id="85">85%</SegmentedControlItem>
+                    <SegmentedControlItem id="90">90%</SegmentedControlItem>
+                  </SegmentedControl>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+                  <div>
+                    <div className="text-body-medium text-text-primary">
+                      Guardrail warnings
+                    </div>
+                    <div className="text-caption-1-regular text-text-secondary">
+                      Show Near limit &amp; Over badges on budget cards
+                    </div>
+                  </div>
+                  <Switch
+                    aria-label="Enable guardrail warnings"
+                    isSelected={alertsEnabled}
+                    onChange={handleAlertsChange}
+                  />
+                </div>
+              </div>
+            </DrawerBody>
+            <DrawerFooter>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onOpenCreateBudgetModal();
+                }}
+                leadingIcon={RiAddLine}
+              >
+                New Budget
+              </Button>
+              <Button variant="primary" onClick={close} className="text-text-white">
+                Done
+              </Button>
+            </DrawerFooter>
+          </>
+        )}
+      </Drawer>
     </div>
   );
 };

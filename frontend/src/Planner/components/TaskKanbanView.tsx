@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Plus,
   Calendar,
@@ -114,7 +114,7 @@ interface ColumnQuickAddProps {
   placeholder?: string;
 }
 
-const ColumnQuickAdd: React.FC<ColumnQuickAddProps> = ({
+const ColumnQuickAdd: React.FC<ColumnQuickAddProps> = React.memo(({
   columnId,
   listId,
   defaultDueDate,
@@ -212,7 +212,7 @@ const ColumnQuickAdd: React.FC<ColumnQuickAddProps> = ({
       <form
         onSubmit={handleSubmit}
         className={cx(
-          'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-background-primary-default border transition-all',
+          'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-background-primary-default border transition-[border-color,box-shadow]',
           isFocused || openMenu
             ? 'border-accent-500 ring-2 ring-accent-500/20'
             : 'border-border-button-default hover:border-border-button-hover'
@@ -246,7 +246,7 @@ const ColumnQuickAdd: React.FC<ColumnQuickAddProps> = ({
           </button>
 
           {openMenu === 'date' && (
-            <div className="td-popover-enter absolute top-full right-0 mt-1.5 z-50 w-44 rounded-2xl border border-border-button-default bg-background-primary-default/95 backdrop-blur-2xl shadow-sidebar p-1.5 space-y-0.5 text-xs">
+            <div className="td-popover-enter absolute top-full right-0 mt-1.5 z-50 w-44 rounded-2xl border border-border-button-default bg-background-primary-default/95 backdrop-blur-md shadow-sidebar p-1.5 space-y-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -348,7 +348,256 @@ const ColumnQuickAdd: React.FC<ColumnQuickAddProps> = ({
       </form>
     </div>
   );
+});
+
+const getPriorityStyle = (priority: PriorityLevel) => {
+  switch (priority) {
+    case 'urgent':
+      return {
+        border: 'border-l-[#E03131]',
+        badge: 'bg-status-rose-background text-status-rose-text',
+        completedBg: 'bg-[#E03131]',
+        ring: 'border-[#E03131] hover:bg-red-500/10'
+      };
+    case 'high':
+      return {
+        border: 'border-l-[#FFB000]',
+        badge: 'bg-status-orange-background text-status-orange-text',
+        completedBg: 'bg-[#FFB000]',
+        ring: 'border-[#FFB000] hover:bg-amber-500/10'
+      };
+    case 'medium':
+      return {
+        border: 'border-l-[#4772FA]',
+        badge: 'bg-status-blue-background text-status-blue-text',
+        completedBg: 'bg-[#4772FA]',
+        ring: 'border-[#4772FA] hover:bg-blue-500/10'
+      };
+    case 'low':
+      return {
+        border: 'border-l-sky-400',
+        badge: 'bg-status-blue-background text-status-blue-text',
+        completedBg: 'bg-sky-500',
+        ring: 'border-sky-400 hover:bg-sky-500/10'
+      };
+    case 'none':
+    default:
+      return {
+        border: 'border-l-transparent',
+        badge: 'bg-background-tertiary-default text-text-secondary',
+        completedBg: 'bg-accent-600',
+        ring: 'border-border-checkbox-default hover:border-border-checkbox-hover'
+      };
+  }
 };
+
+interface KanbanTaskCardProps {
+  task: Task;
+  compactSectionCard: boolean;
+  isSelected: boolean;
+  isDragged: boolean;
+  onSelectTask: (taskId: string) => void;
+  onStartFocus?: (task: Task) => void;
+  onDragStart: (taskId: string, e: React.DragEvent) => void;
+  onToggleComplete: (task: Task) => void;
+  onTogglePin: (task: Task) => void;
+}
+
+const KanbanTaskCard: React.FC<KanbanTaskCardProps> = React.memo(
+  ({
+    task,
+    compactSectionCard,
+    isSelected,
+    isDragged,
+    onSelectTask,
+    onStartFocus,
+    onDragStart,
+    onToggleComplete,
+    onTogglePin
+  }) => {
+    const isWontDo = task.wontDo || task.status === 'wont_do';
+    const prioStyle = getPriorityStyle(task.priority);
+    const dateMeta = useMemo(() => formatShortCardDate(task.dueDate), [task.dueDate]);
+    const completedSubtasks = useMemo(
+      () => (task.subtasks || []).filter((s) => s.completed).length,
+      [task.subtasks]
+    );
+    const totalSubtasks = (task.subtasks || []).length;
+    const subtaskPct =
+      totalSubtasks > 0 ? Math.round((completedSubtasks / totalSubtasks) * 100) : 0;
+    const hasNotes = Boolean((task.notes && task.notes.trim()) || task.kind === 'NOTE');
+
+    return (
+      <div
+        draggable
+        onDragStart={(e) => onDragStart(task.id, e)}
+        onClick={() => onSelectTask(task.id)}
+        className={cx(
+          'td-card-interactive group relative rounded-2xl cursor-grab select-none active:cursor-grabbing border',
+          compactSectionCard ? 'p-3' : 'p-3.5 border-l-4',
+          !compactSectionCard && prioStyle.border,
+          isDragged && 'opacity-50 scale-[0.98]',
+          isSelected
+            ? 'bg-accent-500/10 border-accent-500/45 shadow-sm ring-1 ring-accent-500/30'
+            : isWontDo
+            ? 'bg-background-primary-default/55 border-separator-border opacity-60 hover:opacity-90'
+            : task.completed
+            ? 'bg-background-primary-default/70 border-separator-border opacity-70 hover:opacity-100'
+            : 'bg-background-primary-default border-border-button-default shadow-card hover:border-border-button-hover'
+        )}
+      >
+        <div className="flex items-start gap-2.5">
+          <BenchoTaskCheckbox
+            checked={task.completed}
+            wontDo={isWontDo}
+            ringClassName={prioStyle.ring}
+            completedBgClassName={prioStyle.completedBg}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleComplete(task);
+            }}
+          />
+
+          <div className="flex-1 min-w-0">
+            <h4
+              className={cx(
+                'text-xs font-medium leading-snug line-clamp-2',
+                isWontDo
+                  ? 'line-through italic text-text-tertiary'
+                  : task.completed
+                  ? 'line-through text-text-tertiary'
+                  : 'text-text-primary'
+              )}
+            >
+              {task.title}
+            </h4>
+
+            {(task.dueDate ||
+              hasNotes ||
+              task.orbitmailNotify ||
+              task.annoyingAlert ||
+              task.isAllDay ||
+              (task.tags || []).length > 0 ||
+              (task.expectedCost ?? 0) > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px]">
+                {task.dueDate && (
+                  <span
+                    className={cx(
+                      'inline-flex items-center gap-1 font-medium',
+                      task.completed
+                        ? 'text-text-tertiary'
+                        : dateMeta.isOverdue
+                        ? 'text-[#E03131]'
+                        : dateMeta.isToday
+                        ? 'text-accent-500'
+                        : 'text-text-secondary'
+                    )}
+                  >
+                    <span>{dateMeta.label}</span>
+                  </span>
+                )}
+
+                {hasNotes && (
+                  <span title="Has notes" className="text-text-tertiary inline-flex items-center">
+                    <FileText className="size-3" />
+                  </span>
+                )}
+
+                {task.orbitmailNotify && (
+                  <span
+                    title="OrbitMail Alert Enabled"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-accent-500/12 text-accent-500 text-[10px] font-medium"
+                  >
+                    <Mail className="size-2.5" />
+                  </span>
+                )}
+
+                {task.annoyingAlert && (
+                  <span
+                    title="Persistent Annoying Alert"
+                    className="inline-flex items-center px-1.5 py-0.5 rounded bg-status-rose-background text-status-rose-text text-[10px]"
+                  >
+                    <BellRing className="size-2.5" />
+                  </span>
+                )}
+
+                {task.isAllDay && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-status-yellow-background text-status-yellow-text text-[10px]">
+                    <Sun className="size-2.5" />
+                  </span>
+                )}
+
+                {task.expectedCost !== undefined && task.expectedCost > 0 && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-status-lime-background text-status-lime-text text-[10px] font-mono tabular-nums">
+                    <Wallet className="size-2.5" />
+                    <span>${task.expectedCost}</span>
+                  </span>
+                )}
+
+                {(task.tags || []).slice(0, 2).map((tg) => (
+                  <span
+                    key={tg}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-text-secondary bg-background-secondary-default text-[10px]"
+                  >
+                    <Tag className="size-2 text-accent-500" />
+                    <span>#{tg}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+            <button
+              type="button"
+              title={task.isPinned ? 'Unpin' : 'Pin'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePin(task);
+              }}
+              className={cx(
+                'p-1 rounded-lg transition-colors',
+                task.isPinned
+                  ? 'text-accent-500 bg-accent-500/10'
+                  : 'text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default'
+              )}
+            >
+              <Pin className="size-3" />
+            </button>
+            {onStartFocus && !task.completed && !isWontDo && (
+              <button
+                type="button"
+                title="Start Focus"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartFocus(task);
+                }}
+                className="p-1 rounded-lg text-text-tertiary transition-colors hover:text-accent-500 hover:bg-accent-500/10"
+              >
+                <Play className="size-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {totalSubtasks > 0 && (
+          <div className="mt-2 pt-1.5 border-t border-separator-border space-y-1">
+            <div className="flex items-center justify-between text-[10px] text-text-secondary font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1">
+                <CheckSquare className="text-accent-500 size-2.5" />
+                <span>Subtasks</span>
+              </span>
+              <span>
+                {completedSubtasks}/{totalSubtasks}
+              </span>
+            </div>
+            <ProgressTrack percentage={subtaskPct} size="sm" />
+          </div>
+        )}
+      </div>
+    );
+  }
+);
 
 export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
   tasks,
@@ -425,46 +674,51 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
     return [...cols].sort((a, b) => a.orderIndex - b.orderIndex);
   }, [activeList?.columns]);
 
-  const getPriorityStyle = (priority: PriorityLevel) => {
-    switch (priority) {
-      case 'urgent':
-        return {
-          border: 'border-l-[#E03131]',
-          badge: 'bg-status-rose-background text-status-rose-text',
-          completedBg: 'bg-[#E03131]',
-          ring: 'border-[#E03131] hover:bg-red-500/10'
-        };
-      case 'high':
-        return {
-          border: 'border-l-[#FFB000]',
-          badge: 'bg-status-orange-background text-status-orange-text',
-          completedBg: 'bg-[#FFB000]',
-          ring: 'border-[#FFB000] hover:bg-amber-500/10'
-        };
-      case 'medium':
-        return {
-          border: 'border-l-[#4772FA]',
-          badge: 'bg-status-blue-background text-status-blue-text',
-          completedBg: 'bg-[#4772FA]',
-          ring: 'border-[#4772FA] hover:bg-blue-500/10'
-        };
-      case 'low':
-        return {
-          border: 'border-l-sky-400',
-          badge: 'bg-status-blue-background text-status-blue-text',
-          completedBg: 'bg-sky-500',
-          ring: 'border-sky-400 hover:bg-sky-500/10'
-        };
-      case 'none':
-      default:
-        return {
-          border: 'border-l-transparent',
-          badge: 'bg-background-tertiary-default text-text-secondary',
-          completedBg: 'bg-accent-600',
-          ring: 'border-border-checkbox-default hover:border-border-checkbox-hover'
-        };
-    }
-  };
+  const moveTaskToStatus = useCallback(
+    (taskId: string, targetStatus: TaskStatus) => {
+      const colLabel = STATUS_COLUMNS.find((c) => c.id === targetStatus)?.title || targetStatus;
+      updateTaskMutation.mutate(
+        {
+          taskId,
+          data: {
+            status: targetStatus,
+            completed: targetStatus === 'done'
+          }
+        },
+        {
+          onSuccess: () => toast.info(`Moved to ${colLabel}`)
+        }
+      );
+    },
+    [updateTaskMutation]
+  );
+
+  const handleCardDragStart = useCallback((taskId: string, e: React.DragEvent) => {
+    e.dataTransfer.setData('text/plain', taskId);
+    setDraggedTaskId(taskId);
+  }, []);
+
+  const handleCardToggleComplete = useCallback(
+    (task: Task) => {
+      const isWontDo = task.wontDo || task.status === 'wont_do';
+      if (isWontDo) {
+        moveTaskToStatus(task.id, 'todo');
+      } else {
+        toggleCompleteMutation.mutate(task.id);
+      }
+    },
+    [moveTaskToStatus, toggleCompleteMutation]
+  );
+
+  const handleCardTogglePin = useCallback(
+    (task: Task) => {
+      updateTaskMutation.mutate({
+        taskId: task.id,
+        data: { isPinned: !task.isPinned }
+      });
+    },
+    [updateTaskMutation]
+  );
 
   const handleCreateSection = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -528,22 +782,6 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
     setAddingInStatusCol(null);
   };
 
-  const moveTaskToStatus = (taskId: string, targetStatus: TaskStatus) => {
-    const colLabel = STATUS_COLUMNS.find((c) => c.id === targetStatus)?.title || targetStatus;
-    updateTaskMutation.mutate(
-      {
-        taskId,
-        data: {
-          status: targetStatus,
-          completed: targetStatus === 'done'
-        }
-      },
-      {
-        onSuccess: () => toast.info(`Moved to ${colLabel}`)
-      }
-    );
-  };
-
   const handleDropToSection = (
     e: React.DragEvent,
     targetColumnId: string | null,
@@ -578,226 +816,64 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
     }
   };
 
-  const renderTaskCard = (task: Task, compactSectionCard = false) => {
-    const isSelected = selectedTaskId === task.id;
-    const isWontDo = task.wontDo || task.status === 'wont_do';
-    const prioStyle = getPriorityStyle(task.priority);
-    const dateMeta = formatShortCardDate(task.dueDate);
-    const completedSubtasks = (task.subtasks || []).filter((s) => s.completed).length;
-    const totalSubtasks = (task.subtasks || []).length;
-    const subtaskPct =
-      totalSubtasks > 0 ? Math.round((completedSubtasks / totalSubtasks) * 100) : 0;
-    const hasNotes = Boolean((task.notes && task.notes.trim()) || task.kind === 'NOTE');
-
-    return (
-      <div
-        key={task.id}
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData('text/plain', task.id);
-          setDraggedTaskId(task.id);
-        }}
-        onClick={() => onSelectTask(task.id)}
-        className={cx(
-          'td-card-interactive td-row-settle group relative rounded-2xl cursor-grab select-none active:cursor-grabbing border',
-          compactSectionCard ? 'p-3' : 'p-3.5 border-l-4',
-          !compactSectionCard && prioStyle.border,
-          draggedTaskId === task.id && 'opacity-50 scale-[0.98]',
-          isSelected
-            ? 'bg-accent-500/10 border-accent-500/45 shadow-sm ring-1 ring-accent-500/30'
-            : isWontDo
-            ? 'bg-background-primary-default/55 border-separator-border opacity-60 hover:opacity-90'
-            : task.completed
-            ? 'bg-background-primary-default/70 border-separator-border opacity-70 hover:opacity-100'
-            : 'bg-background-primary-default border-border-button-default shadow-card hover:border-border-button-hover'
-        )}
-      >
-        <div className="flex items-start gap-2.5">
-          <BenchoTaskCheckbox
-            checked={task.completed}
-            wontDo={isWontDo}
-            ringClassName={prioStyle.ring}
-            completedBgClassName={prioStyle.completedBg}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isWontDo) {
-                moveTaskToStatus(task.id, 'todo');
-              } else {
-                toggleCompleteMutation.mutate(task.id);
-              }
-            }}
-          />
-
-          <div className="flex-1 min-w-0">
-            <h4
-              className={cx(
-                'text-xs font-medium leading-snug line-clamp-2',
-                isWontDo
-                  ? 'line-through italic text-text-tertiary'
-                  : task.completed
-                  ? 'line-through text-text-tertiary'
-                  : 'text-text-primary'
-              )}
-            >
-              {task.title}
-            </h4>
-
-            {/* Compact Meta Row (matching image copy 4.png) */}
-            {(task.dueDate ||
-              hasNotes ||
-              task.orbitmailNotify ||
-              task.annoyingAlert ||
-              task.isAllDay ||
-              (task.tags || []).length > 0 ||
-              (task.expectedCost ?? 0) > 0) && (
-              <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px]">
-                {task.dueDate && (
-                  <span
-                    className={cx(
-                      'inline-flex items-center gap-1 font-medium',
-                      task.completed
-                        ? 'text-text-tertiary'
-                        : dateMeta.isOverdue
-                        ? 'text-[#E03131]'
-                        : dateMeta.isToday
-                        ? 'text-accent-500'
-                        : 'text-text-secondary'
-                    )}
-                  >
-                    <span>{dateMeta.label}</span>
-                  </span>
-                )}
-
-                {hasNotes && (
-                  <span title="Has notes" className="text-text-tertiary inline-flex items-center">
-                    <FileText className="size-3" />
-                  </span>
-                )}
-
-                {task.orbitmailNotify && (
-                  <span
-                    title="OrbitMail Alert Enabled"
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-accent-500/12 text-accent-500 text-[10px] font-medium"
-                  >
-                    <Mail className="size-2.5" />
-                  </span>
-                )}
-
-                {task.annoyingAlert && (
-                  <span
-                    title="Persistent Annoying Alert"
-                    className="inline-flex items-center px-1.5 py-0.5 rounded bg-status-rose-background text-status-rose-text text-[10px]"
-                  >
-                    <BellRing className="size-2.5" />
-                  </span>
-                )}
-
-                {task.isAllDay && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-status-yellow-background text-status-yellow-text text-[10px]">
-                    <Sun className="size-2.5" />
-                  </span>
-                )}
-
-                {task.expectedCost !== undefined && task.expectedCost > 0 && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-status-lime-background text-status-lime-text text-[10px] font-mono tabular-nums">
-                    <Wallet className="size-2.5" />
-                    <span>${task.expectedCost}</span>
-                  </span>
-                )}
-
-                {(task.tags || []).slice(0, 2).map((tg) => (
-                  <span
-                    key={tg}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-text-secondary bg-background-secondary-default text-[10px]"
-                  >
-                    <Tag className="size-2 text-accent-500" />
-                    <span>#{tg}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Hover Focus & Pin Actions */}
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-            <button
-              type="button"
-              title={task.isPinned ? 'Unpin' : 'Pin'}
-              onClick={(e) => {
-                e.stopPropagation();
-                updateTaskMutation.mutate({
-                  taskId: task.id,
-                  data: { isPinned: !task.isPinned }
-                });
-              }}
-              className={cx(
-                'p-1 rounded-lg transition-colors',
-                task.isPinned
-                  ? 'text-accent-500 bg-accent-500/10'
-                  : 'text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default'
-              )}
-            >
-              <Pin className="size-3" />
-            </button>
-            {onStartFocus && !task.completed && !isWontDo && (
-              <button
-                type="button"
-                title="Start Focus"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStartFocus(task);
-                }}
-                className="p-1 rounded-lg text-text-tertiary transition-colors hover:text-accent-500 hover:bg-accent-500/10"
-              >
-                <Play className="size-3" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Subtask Progress Bar */}
-        {totalSubtasks > 0 && (
-          <div className="mt-2 pt-1.5 border-t border-separator-border space-y-1">
-            <div className="flex items-center justify-between text-[10px] text-text-secondary font-mono tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <CheckSquare className="text-accent-500 size-2.5" />
-                <span>Subtasks</span>
-              </span>
-              <span>
-                {completedSubtasks}/{totalSubtasks}
-              </span>
-            </div>
-            <ProgressTrack percentage={subtaskPct} size="sm" />
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  // Build Section Columns for Sections Mode
+  // Build Section Columns for Sections Mode (pre-split active & completed tasks in single O(N) pass)
   const sectionColumns = useMemo(() => {
     const validColumnIds = new Set(sortedSections.map((s) => s.id));
-    const listCols: Array<{
-      id: string | null;
-      key: string;
-      name: string;
-      tasks: Task[];
-    }> = [
+    const bucketMap = new Map<string, { activeTasks: Task[]; completedTasks: Task[] }>();
+    bucketMap.set('__not_sectioned__', { activeTasks: [], completedTasks: [] });
+    sortedSections.forEach((sec) => {
+      bucketMap.set(sec.id, { activeTasks: [], completedTasks: [] });
+    });
+
+    for (const t of tasks) {
+      const key = t.columnId && validColumnIds.has(t.columnId) ? t.columnId : '__not_sectioned__';
+      const bucket = bucketMap.get(key)!;
+      if (t.completed) {
+        bucket.completedTasks.push(t);
+      } else if (!t.wontDo && t.status !== 'wont_do') {
+        bucket.activeTasks.push(t);
+      }
+    }
+
+    return [
       {
-        id: null,
+        id: null as string | null,
         key: '__not_sectioned__',
         name: 'Not Sectioned',
-        tasks: tasks.filter((t) => !t.columnId || !validColumnIds.has(t.columnId))
+        ...bucketMap.get('__not_sectioned__')!
       },
       ...sortedSections.map((sec) => ({
-        id: sec.id,
+        id: sec.id as string | null,
         key: sec.id,
         name: sec.name,
-        tasks: tasks.filter((t) => t.columnId === sec.id)
+        ...bucketMap.get(sec.id)!
       }))
     ];
-    return listCols;
   }, [tasks, sortedSections]);
+
+  // Single O(N) pass for Status Mode columns
+  const tasksByStatus = useMemo(() => {
+    const grouped: Record<TaskStatus, Task[]> = {
+      todo: [],
+      in_progress: [],
+      done: [],
+      wont_do: [],
+      archived: [],
+      trashed: []
+    };
+    for (const t of tasks) {
+      if (t.wontDo || t.status === 'wont_do') {
+        grouped.wont_do.push(t);
+      } else if (t.completed || t.status === 'done') {
+        grouped.done.push(t);
+      } else if (t.status === 'in_progress') {
+        grouped.in_progress.push(t);
+      } else {
+        grouped.todo.push(t);
+      }
+    }
+    return grouped;
+  }, [tasks]);
 
   return (
     <div className="space-y-4 font-sans">
@@ -844,10 +920,7 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
       {boardMode === 'sections' && (
         <div className="flex gap-4 overflow-x-auto pb-4 items-start custom-scrollbar">
           {sectionColumns.map((col) => {
-            const activeTasks = col.tasks.filter(
-              (t) => !t.completed && !t.wontDo && t.status !== 'wont_do'
-            );
-            const completedTasks = col.tasks.filter((t) => t.completed);
+            const { activeTasks, completedTasks } = col;
             const isOver = dragOverKey === col.key;
             const isActiveCollapsed = Boolean(collapsedActiveGroups[col.key]);
             const isCompletedCollapsed = Boolean(collapsedCompletedGroups[col.key]);
@@ -922,7 +995,7 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                     </button>
 
                     {openColumnMenuId === col.key && (
-                      <div className="td-popover-enter absolute top-full right-0 mt-1 z-40 w-40 rounded-xl border border-border-button-default bg-background-primary-default/95 backdrop-blur-2xl shadow-sidebar p-1 text-xs space-y-0.5">
+                      <div className="td-popover-enter absolute top-full right-0 mt-1 z-40 w-40 rounded-xl border border-border-button-default bg-background-primary-default/95 backdrop-blur-md shadow-sidebar p-1 text-xs space-y-0.5">
                         {col.id ? (
                           <>
                             <button
@@ -1000,7 +1073,20 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
 
                   {!isActiveCollapsed && (
                     <div className="space-y-2">
-                      {activeTasks.map((t) => renderTaskCard(t, true))}
+                      {activeTasks.map((t) => (
+                        <KanbanTaskCard
+                          key={t.id}
+                          task={t}
+                          compactSectionCard
+                          isSelected={selectedTaskId === t.id}
+                          isDragged={draggedTaskId === t.id}
+                          onSelectTask={onSelectTask}
+                          onStartFocus={onStartFocus}
+                          onDragStart={handleCardDragStart}
+                          onToggleComplete={handleCardToggleComplete}
+                          onTogglePin={handleCardTogglePin}
+                        />
+                      ))}
                       {activeTasks.length === 0 && (
                         <div className="py-6 text-center text-[11px] text-text-tertiary border border-dashed border-separator-border rounded-xl">
                           No active tasks
@@ -1034,7 +1120,20 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
 
                     {!isCompletedCollapsed && (
                       <div className="space-y-2">
-                        {visibleCompleted.map((t) => renderTaskCard(t, true))}
+                        {visibleCompleted.map((t) => (
+                          <KanbanTaskCard
+                            key={t.id}
+                            task={t}
+                            compactSectionCard
+                            isSelected={selectedTaskId === t.id}
+                            isDragged={draggedTaskId === t.id}
+                            onSelectTask={onSelectTask}
+                            onStartFocus={onStartFocus}
+                            onDragStart={handleCardDragStart}
+                            onToggleComplete={handleCardToggleComplete}
+                            onTogglePin={handleCardTogglePin}
+                          />
+                        ))}
 
                         {completedTasks.length > 5 && (
                           <button
@@ -1115,15 +1214,7 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
       {boardMode === 'status' && (
         <div className="grid grid-cols-1 gap-4 items-start md:grid-cols-2 xl:grid-cols-4">
           {STATUS_COLUMNS.map((col) => {
-            const columnTasks = tasks.filter((t) => {
-              const isWontDo = t.wontDo || t.status === 'wont_do';
-              if (col.id === 'wont_do') return isWontDo;
-              if (isWontDo) return false;
-              if (col.id === 'done') return t.completed || t.status === 'done';
-              if (col.id === 'in_progress') return !t.completed && t.status === 'in_progress';
-              return !t.completed && (t.status === 'todo' || !t.status);
-            });
-
+            const columnTasks = tasksByStatus[col.id];
             const isOver = dragOverKey === `status:${col.id}`;
 
             return (
@@ -1207,7 +1298,20 @@ export const TaskKanbanView: React.FC<TaskKanbanViewProps> = ({
                 )}
 
                 <div className="flex-1 space-y-2 overflow-y-auto">
-                  {columnTasks.map((task) => renderTaskCard(task, false))}
+                  {columnTasks.map((task) => (
+                    <KanbanTaskCard
+                      key={task.id}
+                      task={task}
+                      compactSectionCard={false}
+                      isSelected={selectedTaskId === task.id}
+                      isDragged={draggedTaskId === task.id}
+                      onSelectTask={onSelectTask}
+                      onStartFocus={onStartFocus}
+                      onDragStart={handleCardDragStart}
+                      onToggleComplete={handleCardToggleComplete}
+                      onTogglePin={handleCardTogglePin}
+                    />
+                  ))}
 
                   {columnTasks.length === 0 && (
                     <div className="py-12 text-center text-xs text-text-tertiary border border-dashed border-separator-border rounded-2xl bg-background-primary-default/40">

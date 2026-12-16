@@ -1,6 +1,33 @@
-import React, { useState } from 'react';
-import { X, HandCoins, ArrowDownLeft, ArrowUpRight, User, Phone, Calendar } from 'lucide-react';
-import { useCreateLoan } from '../../hooks/useFinance';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import { parseDate } from '@internationalized/date';
+import {
+  RiAddLine,
+  RiArrowDownSLine,
+  RiArrowUpSLine,
+} from '@remixicon/react';
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Button } from '@/components/base/buttons/button';
+import { DatePicker } from '@/components/base/date-picker/date-picker';
+import { Input } from '@/components/base/input/input';
+import { Label } from '@/components/base/input/label';
+import {
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+} from '@/components/base/modal/modal';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/base/segmented-control/segmented-control';
+import { Select, SelectItem } from '@/components/base/select/select';
+import { toast } from '@/components/base/toast/toast';
+import {
+  DEFAULT_ACCOUNTS,
+  useAccounts,
+  useCreateLoan,
+} from '../../hooks/useFinance';
+import { saveLoanExtendedMeta } from '../../utils/financeCustomMeta';
 
 interface LoanModalProps {
   isOpen: boolean;
@@ -8,168 +35,280 @@ interface LoanModalProps {
 }
 
 export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
+  const formId = useId();
   const [type, setType] = useState<'given' | 'taken'>('given');
   const [personName, setPersonName] = useState('');
-  const [contactInfo, setContactInfo] = useState('');
   const [principalAmount, setPrincipalAmount] = useState('');
   const [interestRate, setInterestRate] = useState('0');
+  const [installmentSchedule, setInstallmentSchedule] = useState<
+    'one_time' | 'weekly' | 'monthly'
+  >('one_time');
+  const [accountId, setAccountId] = useState('');
+  const [priority, setPriority] = useState<'normal' | 'urgent'>('normal');
+  const [contactInfo, setContactInfo] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [showOptional, setShowOptional] = useState(false);
+
+  const { data: accountsData } = useAccounts({ enabled: isOpen });
+  const accounts = useMemo(
+    () =>
+      accountsData?.accounts && accountsData.accounts.length > 0
+        ? accountsData.accounts
+        : DEFAULT_ACCOUNTS,
+    [accountsData]
+  );
+
+  useEffect(() => {
+    if (!accountId && accounts.length > 0) {
+      setAccountId(accounts[0].id);
+    }
+  }, [accounts, accountId]);
+
+  const selectedAccount = useMemo(
+    () => accounts.find((a) => a.id === accountId),
+    [accounts, accountId]
+  );
 
   const createMutation = useCreateLoan();
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const numAmount = parseFloat(principalAmount);
+    if (!personName.trim()) {
+      toast.error('Enter a person name');
+      return;
+    }
     if (isNaN(numAmount) || numAmount <= 0) {
-      alert('Please enter a valid loan principal amount');
+      toast.error('Enter a valid loan amount');
       return;
     }
 
-    await createMutation.mutateAsync({
-      type,
-      personName: personName.trim(),
-      contactInfo: contactInfo.trim() || null,
-      principalAmount: numAmount,
-      interestRate: parseFloat(interestRate) || 0,
-      dueDate: dueDate || null,
-      notes: notes.trim() || null
-    });
+    try {
+      const res = await createMutation.mutateAsync({
+        type,
+        personName: personName.trim(),
+        contactInfo: contactInfo.trim() || null,
+        principalAmount: numAmount,
+        interestRate: parseFloat(interestRate) || 0,
+        dueDate: dueDate || null,
+        notes: notes.trim() || null,
+      });
 
-    onClose();
+      const meta = {
+        installmentSchedule,
+        accountId: selectedAccount?.id,
+        accountName: selectedAccount?.name,
+        priority,
+      };
+      if (res?.loan?.id) saveLoanExtendedMeta(res.loan.id, meta);
+      saveLoanExtendedMeta(personName.trim(), meta);
+
+      toast.success(type === 'given' ? 'Lent loan recorded' : 'Borrowed loan recorded', {
+        description: `${personName.trim()} · ${numAmount}`,
+      });
+
+      setPersonName('');
+      setPrincipalAmount('');
+      setInterestRate('0');
+      setContactInfo('');
+      setDueDate('');
+      setNotes('');
+      setShowOptional(false);
+      onClose();
+    } catch (err) {
+      toast.error('Could not save loan record', {
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="apple-glass rounded-3xl border border-zinc-700/80 bg-zinc-950 w-full max-w-md p-6 sm:p-7 shadow-2xl relative">
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 min-h-[44px] min-w-[44px] flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-zinc-800 transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
+    <Modal
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="md"
+      isDismissable={!createMutation.isPending}
+    >
+      <ModalHeader
+        title="Record Loan / Debt"
+        description="Track receivables & payables with interest, schedule, and counterparty info."
+      />
 
-        <h3 className="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
-          <HandCoins className="w-5 h-5 text-violet-400" />
-          <span>Record Loan / Debt Contract</span>
-        </h3>
-        <p className="text-xs text-zinc-400 mt-1">
-          Isolated ledger tracking. Does not alter your primary operational cash balance.
-        </p>
+      <ModalBody>
+        <form id={formId} onSubmit={handleSubmit} className="space-y-4 py-0.5">
+          <SegmentedControl
+            aria-label="Loan direction"
+            selectedKeys={[type]}
+            onSelectionChange={(keys) => {
+              const next = Array.from(keys)[0] as 'given' | 'taken' | undefined;
+              if (next) setType(next);
+            }}
+            className="grid w-full grid-cols-2"
+          >
+            <SegmentedControlItem id="given" className="justify-center">
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowDownLeft className="size-3.5 text-emerald-500" aria-hidden />
+                <span>I Lent Out</span>
+              </span>
+            </SegmentedControlItem>
+            <SegmentedControlItem id="taken" className="justify-center">
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowUpRight className="size-3.5 text-rose-500" aria-hidden />
+                <span>I Borrowed</span>
+              </span>
+            </SegmentedControlItem>
+          </SegmentedControl>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          {/* Given vs Taken Switch */}
-          <div className="grid grid-cols-2 gap-2 p-1 bg-zinc-900 rounded-2xl border border-zinc-800">
-            <button
-              type="button"
-              onClick={() => setType('given')}
-              className={`min-h-[44px] rounded-xl font-semibold text-xs flex items-center justify-center space-x-2 transition-all ${
-                type === 'given' 
-                  ? 'bg-emerald-600 text-white shadow-md' 
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <ArrowDownLeft className="w-4 h-4" />
-              <span>Given (I Lent Out)</span>
-            </button>
+          <Input
+            label={type === 'given' ? 'Borrower name' : 'Lender name'}
+            placeholder="e.g. David Miller, Sarah Lin"
+            value={personName}
+            onChange={setPersonName}
+            isRequired
+          />
 
-            <button
-              type="button"
-              onClick={() => setType('taken')}
-              className={`min-h-[44px] rounded-xl font-semibold text-xs flex items-center justify-center space-x-2 transition-all ${
-                type === 'taken' 
-                  ? 'bg-rose-600 text-white shadow-md' 
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <ArrowUpRight className="w-4 h-4" />
-              <span>Taken (I Borrowed)</span>
-            </button>
-          </div>
+          <Input
+            label="Principal amount"
+            type="number"
+            inputMode="decimal"
+            placeholder="1000.00"
+            value={principalAmount}
+            onChange={setPrincipalAmount}
+            inputClassName="font-mono font-semibold tabular-nums"
+            isRequired
+          />
 
-          <div>
-            <label className="block text-xs font-mono text-zinc-300 uppercase mb-1.5">
-              {type === 'given' ? 'Borrower Person Name' : 'Lender Person Name'}
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. David Miller, Sarah Lin"
-              value={personName}
-              onChange={(e) => setPersonName(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-[44px]"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowOptional((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 text-caption-1-semibold text-accent-600 dark:text-accent-400 hover:underline cursor-pointer"
+          >
+            {showOptional ? (
+              <RiArrowUpSLine className="size-4" aria-hidden />
+            ) : (
+              <RiArrowDownSLine className="size-4" aria-hidden />
+            )}
+            <span>
+              {showOptional
+                ? 'Hide advanced loan options'
+                : 'Interest, schedule, wallet, due date & notes (optional)'}
+            </span>
+          </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-mono text-zinc-300 uppercase mb-1.5">
-                Principal Amount
-              </label>
-              <input
-                type="number"
-                step="any"
-                min="1"
-                required
-                placeholder="1000.00"
-                value={principalAmount}
-                onChange={(e) => setPrincipalAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-base font-bold font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-violet-500 min-h-[44px]"
-              />
-            </div>
+          {showOptional && (
+            <div className="td-section-collapse space-y-3.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Interest rate (%)"
+                  type="number"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={interestRate}
+                  onChange={setInterestRate}
+                  inputClassName="font-mono tabular-nums"
+                />
 
-            <div>
-              <label className="block text-xs font-mono text-zinc-300 uppercase mb-1.5">
-                Contact Phone / Email
-              </label>
-              <input
-                type="text"
+                <Select
+                  label="Repayment plan"
+                  selectedKey={installmentSchedule}
+                  onSelectionChange={(key) => {
+                    if (key) {
+                      setInstallmentSchedule(
+                        String(key) as 'one_time' | 'weekly' | 'monthly'
+                      );
+                    }
+                  }}
+                  triggerClassName="w-full"
+                  popoverClassName="w-(--trigger-width)"
+                >
+                  <SelectItem id="one_time" textValue="One-time">
+                    One-time
+                  </SelectItem>
+                  <SelectItem id="weekly" textValue="Weekly">
+                    Weekly
+                  </SelectItem>
+                  <SelectItem id="monthly" textValue="Monthly">
+                    Monthly
+                  </SelectItem>
+                </Select>
+              </div>
+
+              <Select
+                label={type === 'given' ? 'Lent from wallet' : 'Received into wallet'}
+                selectedKey={accountId || null}
+                onSelectionChange={(key) => {
+                  if (key != null) setAccountId(String(key));
+                }}
+                triggerClassName="w-full"
+                popoverClassName="w-(--trigger-width)"
+              >
+                {accounts.map((acc) => (
+                  <SelectItem key={acc.id} id={acc.id} textValue={acc.name}>
+                    {acc.name} ({acc.currency})
+                  </SelectItem>
+                ))}
+              </Select>
+
+              <div className="space-y-1.5">
+                <Label>Priority</Label>
+                <SegmentedControl
+                  aria-label="Loan priority"
+                  selectedKeys={[priority]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as 'normal' | 'urgent' | undefined;
+                    if (next) setPriority(next);
+                  }}
+                >
+                  <SegmentedControlItem id="normal">Normal</SegmentedControlItem>
+                  <SegmentedControlItem id="urgent">Urgent</SegmentedControlItem>
+                </SegmentedControl>
+              </div>
+
+              <Input
+                label="Contact phone or email"
                 placeholder="+1 555-0192"
                 value={contactInfo}
-                onChange={(e) => setContactInfo(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-[44px]"
+                onChange={setContactInfo}
+              />
+
+              <div className="flex flex-col gap-1">
+                <Label>Settlement due date</Label>
+                <DatePicker
+                  aria-label="Settlement due date"
+                  value={dueDate ? parseDate(dueDate) : null}
+                  onChange={(d) => setDueDate(d ? d.toString() : '')}
+                />
+              </div>
+
+              <Input
+                label="Agreement notes"
+                placeholder="e.g. Zero-interest loan for laptop"
+                value={notes}
+                onChange={setNotes}
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-mono text-zinc-300 uppercase mb-1.5">
-              Settlement Due Date (Optional)
-            </label>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-violet-500 min-h-[44px]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-mono text-zinc-300 uppercase mb-1.5">
-              Agreement Notes (Optional)
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Friendly zero-interest loan for laptop emergency"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-violet-500 min-h-[44px]"
-            />
-          </div>
-
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={createMutation.isPending}
-              className="w-full min-h-[44px] rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white font-medium text-sm flex items-center justify-center space-x-2 transition-all shadow-lg disabled:opacity-50"
-            >
-              <span>{createMutation.isPending ? 'Logging Contract...' : 'Create Loan Record'}</span>
-            </button>
-          </div>
+          )}
         </form>
-      </div>
-    </div>
+      </ModalBody>
+
+      <ModalFooter>
+        <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          leadingIcon={RiAddLine}
+          disabled={createMutation.isPending}
+          className="text-text-white"
+        >
+          {createMutation.isPending ? 'Saving...' : 'Save Loan'}
+        </Button>
+      </ModalFooter>
+    </Modal>
   );
 };

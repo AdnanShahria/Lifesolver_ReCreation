@@ -107,6 +107,27 @@ export const PlannerPage: React.FC = () => {
   // Mobile sidebar toggle
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
+  // Desktop secondary sidebar collapse state
+  const [isPlannerSidebarCollapsed, setIsPlannerSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('lifesolver_planner_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleTogglePlannerSidebar = () => {
+    setIsPlannerSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('lifesolver_planner_sidebar_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   // Dedicated Create Task Modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createModalDefaultPriority, setCreateModalDefaultPriority] =
@@ -354,8 +375,10 @@ export const PlannerPage: React.FC = () => {
   const ringRadius = 78;
   const ringCircumference = 2 * Math.PI * ringRadius;
 
+  const contentWidthClass = isPlannerSidebarCollapsed ? 'max-w-7xl' : 'max-w-6xl';
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden font-sans transition-colors duration-200 bg-background-secondary-default text-text-primary selection:bg-accent-500/20">
+    <div className="flex h-screen w-screen overflow-hidden font-sans bg-background-secondary-default text-text-primary selection:bg-accent-500/20">
       {/* ── Column 1: Global LifeSolver App Rail ── */}
       <Sidebar currentVertical="planner" theme={theme} onToggleTheme={toggleTheme} />
 
@@ -402,6 +425,8 @@ export const PlannerPage: React.FC = () => {
         }}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        isCollapsed={isPlannerSidebarCollapsed}
+        onToggleCollapse={handleTogglePlannerSidebar}
         onOpenCreateTask={() => {
           setCreateModalDefaultPriority('medium');
           setIsCreateModalOpen(true);
@@ -409,9 +434,9 @@ export const PlannerPage: React.FC = () => {
       />
 
       {/* ── Column 3: Center Workspace ── */}
-      <main className="relative flex-1 flex flex-col min-w-0 overflow-hidden bg-background-primary-default transition-colors duration-200">
+      <main className="relative flex-1 flex flex-col min-w-0 overflow-hidden bg-background-primary-default">
         {/* Workspace Top Header Bar */}
-        <header className="px-3 py-2.5 flex flex-col gap-2 shrink-0 z-10 transition-colors apple-navbar-material sm:px-5 lg:px-6">
+        <header className="px-3 py-2.5 flex flex-col gap-2 shrink-0 z-10 bg-background-primary-default/95 border-b border-separator-border sm:px-5 lg:px-6">
           <div className="flex items-center justify-between gap-2 min-h-11">
             {/* Left Title & Mobile Drawer Menu */}
             <div className="flex items-center space-x-2.5 min-w-0 sm:space-x-3">
@@ -465,7 +490,7 @@ export const PlannerPage: React.FC = () => {
                   placeholder="Search tasks..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-7 py-1.5 rounded-xl border border-border-button-default bg-background-primary-default text-xs text-text-primary transition-all font-medium placeholder:text-text-placeholder focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/15"
+                  className="w-full pl-9 pr-7 py-1.5 rounded-xl border border-border-button-default bg-background-primary-default text-xs text-text-primary transition-colors font-medium placeholder:text-text-placeholder focus:outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/15"
                 />
                 {searchQuery && (
                   <button
@@ -518,7 +543,7 @@ export const PlannerPage: React.FC = () => {
                     if (isMultiSelectMode) setSelectedBatchIds([]);
                   }}
                   className={cx(
-                    'hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-all md:inline-flex',
+                    'hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors md:inline-flex',
                     isMultiSelectMode
                       ? 'border-accent-500 bg-accent-500/12 text-accent-500'
                       : 'border-border-button-default bg-background-primary-default text-text-secondary hover:text-text-primary'
@@ -642,7 +667,7 @@ export const PlannerPage: React.FC = () => {
         <div className="relative z-1 flex-1 overflow-y-auto px-3 py-4 pb-24 space-y-5 custom-scrollbar sm:px-6 sm:py-6 sm:space-y-5 lg:px-8 md:pb-16">
           {/* ── Collapsible Modular Widgets Tray ── */}
           {isWidgetsOpen && (
-            <div className="max-w-6xl mx-auto">
+            <div className={cx('mx-auto transition-[max-width] duration-200 ease-out', contentWidthClass)}>
               <PlannerWidgetsTray
                 isOpen={isWidgetsOpen}
                 enabledWidgetIds={enabledWidgetIds}
@@ -686,7 +711,7 @@ export const PlannerPage: React.FC = () => {
 
           {/* ── Interactive KPI Bento & Momentum Strip ── */}
           {!isTrashView && (
-            <div className="max-w-6xl mx-auto">
+            <div className={cx('mx-auto transition-[max-width] duration-200 ease-out', contentWidthClass)}>
               <PlannerInsightsBar
                 tasks={dateFilteredTasks}
                 activeQuickFilter={quickFilter}
@@ -715,7 +740,12 @@ export const PlannerPage: React.FC = () => {
 
           {/* Active Quick Filter / OrbitMail Banner */}
           {(quickFilter !== 'all' || orbitmailFilter) && (
-            <div className="max-w-6xl mx-auto flex items-center justify-between rounded-xl border border-accent-500/30 bg-accent-500/10 px-3.5 py-2 text-xs">
+            <div
+              className={cx(
+                'mx-auto flex items-center justify-between rounded-xl border border-accent-500/30 bg-accent-500/10 px-3.5 py-2 text-xs transition-[max-width] duration-200 ease-out',
+                contentWidthClass
+              )}
+            >
               <span className="font-medium text-text-primary">
                 Filtered by:{' '}
                 <span className="font-semibold capitalize text-accent-500">
@@ -737,7 +767,12 @@ export const PlannerPage: React.FC = () => {
           )}
 
           {/* ── View Rendering (List, Board, Matrix) ── */}
-          <div className={cx('mx-auto pb-20', viewMode === 'kanban' ? 'max-w-full' : 'max-w-6xl')}>
+          <div
+            className={cx(
+              'mx-auto pb-20 transition-[max-width] duration-200 ease-out',
+              viewMode === 'kanban' ? 'max-w-full' : contentWidthClass
+            )}
+          >
             {viewMode === 'list' && (
               <TaskListView
                 tasks={filteredTasks}

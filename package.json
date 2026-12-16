@@ -29,7 +29,9 @@
     "db:seed": "pnpm --filter @lifesolver/database seed",
     "db:migrate:local": "pnpm --filter @lifesolver/backend db:migrate:local",
     "health-check": "node scripts/health-check.js",
-    "deploy": "node scripts/deploy.js"
+    "deploy": "node scripts/deploy.js",
+    "app": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/app.ps1",
+    "app:apk": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/app.ps1 -Mode apk-fast"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

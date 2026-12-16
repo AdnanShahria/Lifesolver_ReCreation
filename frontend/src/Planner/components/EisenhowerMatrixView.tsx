@@ -181,7 +181,7 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
             onDragLeave={() => setDragOverQuadrant(null)}
             onDrop={(e) => handleDropToQuadrant(e, quad)}
             className={cx(
-              'flex flex-col rounded-3xl p-4 border transition-all min-h-75 shadow-card sm:p-5 md:min-h-105',
+              'flex flex-col rounded-3xl p-4 border transition-[border-color,box-shadow] duration-150 min-h-75 shadow-card sm:p-5 md:min-h-105',
               'bg-background-secondary-default/80',
               isDragOver ? 'border-2 border-dashed border-accent-500 shadow-lg scale-[1.01]' : quad.borderColor
             )}
@@ -376,7 +376,7 @@ export const EisenhowerMatrixView: React.FC<EisenhowerMatrixViewProps> = ({
                           e.stopPropagation();
                           onStartFocus(task);
                         }}
-                        className="opacity-0 p-1.5 rounded-lg text-text-tertiary transition-all group-hover:opacity-100 hover:text-accent-500 hover:bg-accent-500/10"
+                        className="opacity-0 p-1.5 rounded-lg text-text-tertiary transition-colors group-hover:opacity-100 hover:text-accent-500 hover:bg-accent-500/10"
                       >
                         <Play className="size-3.5" />
                       </button>

@@ -118,7 +118,7 @@ export const PlannerInsightsBar: React.FC<PlannerInsightsBarProps> = ({
                 )
               }
               className={cx(
-                "td-card-interactive cursor-pointer rounded-2xl border p-3.5 transition-all select-none",
+                "td-card-interactive cursor-pointer rounded-2xl border p-3.5 transition-[border-color,box-shadow] duration-150 select-none",
                 "bg-background-primary-default",
                 isSelected
                   ? "border-accent-500 ring-1 ring-accent-500/30 shadow-sm"
