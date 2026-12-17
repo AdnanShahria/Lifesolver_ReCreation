@@ -346,8 +346,8 @@ const LoanCard: React.FC<LoanCardProps> = React.memo(
           >
             <div
               className={cx(
-                'h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none',
-                isSettled || isGiven ? 'bg-emerald-500' : 'bg-rose-500'
+                'h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none bg-linear-to-r',
+                isSettled || isGiven ? 'from-emerald-400 to-teal-500' : 'from-rose-400 to-rose-600'
               )}
               style={{ width: `${progress}%` }}
             />

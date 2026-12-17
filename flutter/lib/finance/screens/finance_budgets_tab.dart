@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/budget.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
+import '../utils/finance_categories.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// 1-to-1 port of Web `BudgetsPanel.tsx` for mobile Finance.
@@ -470,7 +471,9 @@ class FinanceBudgetsTab extends ConsumerWidget {
                       widthFactor: allocationRatio,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: unallocated < 0 ? c.amber : c.accent,
+                          gradient: FinanceCategoryUtils.dynamicGradient(
+                            unallocated < 0 ? c.amber : c.accent,
+                          ),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
@@ -829,16 +832,24 @@ class _BudgetBalanceRingPainter extends CustomPainter {
 
     if (progress <= 0) return;
 
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final sweep = 2 * math.pi * progress.clamp(0.0, 1.0);
+    final gradColors = FinanceCategoryUtils.dynamicGradient(ringColor).colors;
     final arcPaint = Paint()
-      ..color = ringColor
+      ..shader = SweepGradient(
+        startAngle: 0.0,
+        endAngle: math.max(0.05, sweep),
+        colors: gradColors,
+        transform: const GradientRotation(-math.pi / 2),
+      ).createShader(rect)
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
+      rect,
       -math.pi / 2,
-      2 * math.pi * progress.clamp(0.0, 1.0),
+      sweep,
       false,
       arcPaint,
     );
@@ -1160,7 +1171,7 @@ class _BudgetCard extends StatelessWidget {
                   duration: const Duration(milliseconds: 450),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
-                    color: barColor,
+                    gradient: FinanceCategoryUtils.dynamicGradient(barColor),
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),

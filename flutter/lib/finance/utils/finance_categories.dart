@@ -271,26 +271,30 @@ class FinanceCategoryUtils {
     final double h = hsl.hue;
     final double shift = (h >= 75 && h <= 185)
         ? 24.0
-        : (h >= 295 || h <= 24)
-            ? -26.0
-            : (h >= 186 && h <= 294)
-                ? 22.0
-                : -20.0;
+        : (h >= 335 || h <= 17)
+            ? 24.0
+            : (h >= 18 && h <= 55)
+                ? 18.0
+                : (h >= 295 && h < 335)
+                    ? -26.0
+                    : (h >= 186 && h <= 294)
+                        ? 22.0
+                        : -20.0;
     final Color start = HSLColor.fromAHSL(
       1.0,
       h,
-      (hsl.saturation * 0.96).clamp(0.42, 0.94),
-      (hsl.lightness * 1.06).clamp(0.44, 0.62),
+      (hsl.saturation * 0.96).clamp(0.45, 0.94),
+      (hsl.lightness * 1.08).clamp(0.48, 0.66),
     ).toColor();
     final Color end = HSLColor.fromAHSL(
       1.0,
       (h + shift) % 360.0,
-      (hsl.saturation * 0.90).clamp(0.40, 0.90),
-      (hsl.lightness * 0.82).clamp(0.32, 0.50),
+      (hsl.saturation * 0.92).clamp(0.42, 0.92),
+      (hsl.lightness * 0.88).clamp(0.38, 0.56),
     ).toColor();
     return LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
       colors: [start, end],
     );
   }

@@ -1188,7 +1188,7 @@ class _BillCard extends StatelessWidget {
                       widthFactor: monthProgress / 100.0,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: c.rose,
+                          gradient: FinanceCategoryUtils.dynamicGradient(c.rose),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),

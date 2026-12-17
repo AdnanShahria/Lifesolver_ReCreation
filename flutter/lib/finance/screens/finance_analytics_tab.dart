@@ -14,6 +14,7 @@ class _DonutSliceData {
   final double amount;
   final double percent;
   final Color color;
+  final LinearGradient gradient;
   final double startAngle;
   final double sweepAngle;
 
@@ -22,6 +23,7 @@ class _DonutSliceData {
     required this.amount,
     required this.percent,
     required this.color,
+    required this.gradient,
     required this.startAngle,
     required this.sweepAngle,
   });
@@ -38,17 +40,38 @@ class FinanceAnalyticsTab extends ConsumerStatefulWidget {
 
 class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
   static const List<Color> _sliceColors = [
-    Color(0xFFF43F5E),
-    Color(0xFFEC4899),
-    Color(0xFFF97316),
-    Color(0xFF06B6D4),
-    Color(0xFF8B5CF6),
-    Color(0xFFEAB308),
-    Color(0xFF10B981),
-    Color(0xFF6366F1),
-    Color(0xFF14B8A6),
-    Color(0xFF64748B),
+    Color(0xFF6366F1), // Indigo
+    Color(0xFF06B6D4), // Cyan
+    Color(0xFF10B981), // Emerald
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFFF59E0B), // Amber
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFF14B8A6), // Teal
+    Color(0xFFF43F5E), // Rose
+    Color(0xFF3B82F6), // Blue
+    Color(0xFF64748B), // Slate
   ];
+
+  static Color _resolveCategoryColor(
+    String categoryName,
+    int index,
+    Set<int> usedArgb,
+  ) {
+    final styleColor = FinanceCategoryUtils.getCategoryStyle(categoryName).color;
+    final argb = styleColor.toARGB32();
+    const neutralGrayArgb = 0xFFA1A1AA;
+    if (argb != neutralGrayArgb && !usedArgb.contains(argb)) {
+      usedArgb.add(argb);
+      return styleColor;
+    }
+    for (final candidate in _sliceColors) {
+      if (!usedArgb.contains(candidate.toARGB32())) {
+        usedArgb.add(candidate.toARGB32());
+        return candidate;
+      }
+    }
+    return _sliceColors[index % _sliceColors.length];
+  }
 
   static const List<CategorySpend> _demoCategories = [
     CategorySpend(
@@ -203,17 +226,21 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
 
     double currentAngle = -math.pi / 2;
     final donutSlices = <_DonutSliceData>[];
+    final usedSliceArgb = <int>{};
     for (int i = 0; i < rankedCategories.length; i++) {
       final cat = rankedCategories[i];
       final double pct =
           totalSpend > 0 ? (cat.currentAmount / totalSpend) * 100.0 : 0.0;
       final double sweep = (pct / 100.0) * 2 * math.pi;
+      final baseColor = _resolveCategoryColor(cat.category, i, usedSliceArgb);
+      final gradient = FinanceCategoryUtils.dynamicGradient(baseColor);
       donutSlices.add(
         _DonutSliceData(
           category: cat.category,
           amount: cat.currentAmount,
           percent: double.parse(pct.toStringAsFixed(1)),
-          color: _sliceColors[i % _sliceColors.length],
+          color: baseColor,
+          gradient: gradient,
           startAngle: currentAngle,
           sweepAngle: sweep,
         ),
@@ -465,7 +492,11 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                         for (int i = 0; i < donutSlices.length; i++) ...[
                           Expanded(
                             flex: math.max(4, donutSlices[i].percent.round()),
-                            child: Container(color: donutSlices[i].color),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: donutSlices[i].gradient,
+                              ),
+                            ),
                           ),
                           if (i < donutSlices.length - 1) const SizedBox(width: 2),
                         ],
@@ -496,7 +527,7 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                                 width: 8,
                                 height: 8,
                                 decoration: BoxDecoration(
-                                  color: slice.color,
+                                  gradient: slice.gradient,
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -628,7 +659,7 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                                         width: 8,
                                         height: 8,
                                         decoration: BoxDecoration(
-                                          color: slice.color,
+                                          gradient: slice.gradient,
                                           shape: BoxShape.circle,
                                         ),
                                       ),
@@ -759,8 +790,11 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                       final double pct = totalSpend > 0
                           ? (cat.currentAmount / totalSpend) * 100.0
                           : 0.0;
-                      final Color color = _sliceColors[index % _sliceColors.length];
+                      final slice = index < donutSlices.length ? donutSlices[index] : null;
                       final style = FinanceCategoryUtils.getCategoryStyle(cat.category);
+                      final Color color = slice?.color ?? style.color;
+                      final LinearGradient barGradient =
+                          slice?.gradient ?? FinanceCategoryUtils.dynamicGradient(color);
                       final bool isActive = _activeSliceIndex == index;
 
                       return Column(
@@ -827,14 +861,26 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                                                   ),
                                                 ),
                                                 if (cat.changePercent != 0)
-                                                  Text(
-                                                    '${cat.changePercent >= 0 ? '+' : ''}${cat.changePercent.toStringAsFixed(1)}% vs last mo',
-                                                    style: FinanceTypography.mono(
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.w500,
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
+                                                    decoration: BoxDecoration(
                                                       color: cat.changePercent <= 0
-                                                          ? c.emerald
-                                                          : c.rose,
+                                                          ? c.emeraldSoft
+                                                          : c.bgTertiary,
+                                                      borderRadius: BorderRadius.circular(999),
+                                                    ),
+                                                    child: Text(
+                                                      '${cat.changePercent >= 0 ? '+' : ''}${cat.changePercent.toStringAsFixed(1)}% vs last mo',
+                                                      style: FinanceTypography.mono(
+                                                        fontSize: 10.5,
+                                                        fontWeight: FontWeight.w500,
+                                                        color: cat.changePercent <= 0
+                                                            ? c.emerald
+                                                            : c.textSecondary,
+                                                      ),
                                                     ),
                                                   ),
                                               ],
@@ -869,8 +915,15 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                                             (pct.clamp(3.0, 100.0)) / 100.0,
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            color: color,
+                                            gradient: barGradient,
                                             borderRadius: BorderRadius.circular(999),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: color.withValues(alpha: c.isDark ? 0.28 : 0.18),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 1),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),
@@ -956,7 +1009,9 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                         width: 8,
                         height: 8,
                         decoration: const BoxDecoration(
-                          color: Color(0xFF10B981),
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF34D399), Color(0xFF059669)],
+                          ),
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -973,7 +1028,9 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                         width: 8,
                         height: 8,
                         decoration: const BoxDecoration(
-                          color: Color(0xFFF43F5E),
+                          gradient: LinearGradient(
+                            colors: [Color(0xFFFB7185), Color(0xFFE11D48)],
+                          ),
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -1164,6 +1221,7 @@ class _InteractiveDonutPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = (size.shortestSide / 2) - 14;
+    final rect = Rect.fromCircle(center: center, radius: radius);
 
     final trackPaint = Paint()
       ..color = trackColor
@@ -1171,22 +1229,52 @@ class _InteractiveDonutPainter extends CustomPainter {
       ..strokeWidth = 15;
     canvas.drawCircle(center, radius, trackPaint);
 
+    final gapRad = slices.length > 1 ? 0.025 : 0.0;
+
     for (int i = 0; i < slices.length; i++) {
       final slice = slices[i];
       if (slice.sweepAngle <= 0) continue;
       final isActive = activeIndex == i;
       final isDimmed = activeIndex != null && !isActive;
+      final alpha = isDimmed ? 0.36 : 1.0;
+
+      final drawSweep = slice.sweepAngle > gapRad * 2
+          ? slice.sweepAngle - gapRad
+          : slice.sweepAngle;
+      final drawStart = slice.sweepAngle > gapRad * 2
+          ? slice.startAngle + gapRad / 2
+          : slice.startAngle;
+
+      final gradColors = slice.gradient.colors
+          .map((col) => col.withValues(alpha: alpha))
+          .toList();
+
+      final shader = SweepGradient(
+        startAngle: 0.0,
+        endAngle: math.max(0.02, drawSweep),
+        colors: gradColors,
+        transform: GradientRotation(drawStart),
+      ).createShader(rect);
+
+      if (isActive) {
+        final glowPaint = Paint()
+          ..color = slice.color.withValues(alpha: 0.35)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 22.0
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+        canvas.drawArc(rect, drawStart, drawSweep, false, glowPaint);
+      }
 
       final paint = Paint()
-        ..color = slice.color.withValues(alpha: isDimmed ? 0.40 : 1.0)
+        ..shader = shader
         ..style = PaintingStyle.stroke
         ..strokeWidth = isActive ? 19.0 : 15.0
         ..strokeCap = StrokeCap.butt;
 
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        slice.startAngle,
-        slice.sweepAngle,
+        rect,
+        drawStart,
+        drawSweep,
         false,
         paint,
       );
@@ -1275,9 +1363,6 @@ class _MonthlyCashflowPainter extends CustomPainter {
     final barW = math.min(18.0, (groupW * 0.62) / 2);
     const barGap = 3.0;
 
-    final inPaint = Paint()..color = const Color(0xFF10B981);
-    final outPaint = Paint()..color = const Color(0xFFF43F5E);
-
     for (int i = 0; i < points.length; i++) {
       final p = points[i];
       final groupCenterX = leftPad + groupW * (i + 0.5);
@@ -1298,29 +1383,47 @@ class _MonthlyCashflowPainter extends CustomPainter {
       final inH = (p.income / maxVal).clamp(0.0, 1.0) * plotH;
       final outH = (p.expense / maxVal).clamp(0.0, 1.0) * plotH;
 
-      final inRect = RRect.fromRectAndCorners(
-        Rect.fromLTWH(
-          groupCenterX - barW - barGap / 2,
-          topPad + plotH - inH,
-          barW,
-          inH,
-        ),
-        topLeft: const Radius.circular(5),
-        topRight: const Radius.circular(5),
+      final inRawRect = Rect.fromLTWH(
+        groupCenterX - barW - barGap / 2,
+        topPad + plotH - inH,
+        barW,
+        inH,
       );
-      canvas.drawRRect(inRect, inPaint);
+      if (inH > 0) {
+        final inPaint = Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF34D399), Color(0xFF059669)],
+          ).createShader(inRawRect);
+        final inRect = RRect.fromRectAndCorners(
+          inRawRect,
+          topLeft: const Radius.circular(5),
+          topRight: const Radius.circular(5),
+        );
+        canvas.drawRRect(inRect, inPaint);
+      }
 
-      final outRect = RRect.fromRectAndCorners(
-        Rect.fromLTWH(
-          groupCenterX + barGap / 2,
-          topPad + plotH - outH,
-          barW,
-          outH,
-        ),
-        topLeft: const Radius.circular(5),
-        topRight: const Radius.circular(5),
+      final outRawRect = Rect.fromLTWH(
+        groupCenterX + barGap / 2,
+        topPad + plotH - outH,
+        barW,
+        outH,
       );
-      canvas.drawRRect(outRect, outPaint);
+      if (outH > 0) {
+        final outPaint = Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFB7185), Color(0xFFE11D48)],
+          ).createShader(outRawRect);
+        final outRect = RRect.fromRectAndCorners(
+          outRawRect,
+          topLeft: const Radius.circular(5),
+          topRight: const Radius.circular(5),
+        );
+        canvas.drawRRect(outRect, outPaint);
+      }
 
       // X-axis label
       final xTp = TextPainter(

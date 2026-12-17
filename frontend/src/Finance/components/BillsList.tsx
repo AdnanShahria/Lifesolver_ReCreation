@@ -568,7 +568,7 @@ export const BillsList: React.FC<BillsListProps> = ({
 
                     <div className="h-1.5 w-full rounded-full bg-background-tertiary-default overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-rose-500 transition-[width] duration-300"
+                        className="h-full rounded-full bg-linear-to-r from-rose-400 to-rose-600 transition-[width] duration-300"
                         style={{ width: `${monthProgress}%` }}
                       />
                     </div>

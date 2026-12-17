@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/savings_pot.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
+import '../utils/finance_categories.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// 1-to-1 port of Web `SavingsPots.tsx` for mobile Finance.
@@ -693,7 +694,7 @@ class _SavingsPotCard extends StatelessWidget {
                 widthFactor: progress / 100.0,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: c.emerald,
+                    gradient: FinanceCategoryUtils.dynamicGradient(c.emerald),
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),

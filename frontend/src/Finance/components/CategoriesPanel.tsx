@@ -452,7 +452,7 @@ export const CategoriesPanel: React.FC<CategoriesPanelProps> = ({
                       className="h-full rounded-full transition-[width] duration-300"
                       style={{
                         width: `${sharePercent}%`,
-                        backgroundColor: style.color,
+                        background: `linear-gradient(90deg, ${style.color}, color-mix(in srgb, ${style.color} 72%, #6366f1))`,
                       }}
                     />
                   </div>

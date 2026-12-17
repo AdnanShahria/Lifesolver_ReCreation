@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/loan.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
+import '../utils/finance_categories.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// 1-to-1 port of Web `LoansTracker.tsx` for mobile Finance.
@@ -739,7 +740,9 @@ class _LoanCard extends StatelessWidget {
                   widthFactor: progress / 100.0,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: (isSettled || isGiven) ? c.emerald : c.rose,
+                      gradient: FinanceCategoryUtils.dynamicGradient(
+                        (isSettled || isGiven) ? c.emerald : c.rose,
+                      ),
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),

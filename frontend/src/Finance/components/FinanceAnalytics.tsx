@@ -38,17 +38,57 @@ export interface FinanceAnalyticsProps {
 }
 
 const SLICE_COLORS = [
-  '#f43f5e',
-  '#ec4899',
-  '#f97316',
-  '#06b6d4',
-  '#8b5cf6',
-  '#eab308',
-  '#10b981',
-  '#6366f1',
-  '#14b8a6',
-  '#64748b',
+  '#6366f1', // Indigo
+  '#06b6d4', // Cyan
+  '#10b981', // Emerald
+  '#8b5cf6', // Violet
+  '#f59e0b', // Amber
+  '#0ea5e9', // Sky
+  '#14b8a6', // Teal
+  '#f43f5e', // Rose
+  '#3b82f6', // Blue
+  '#64748b', // Slate
 ];
+
+const GRADIENT_PAIR_MAP: Record<string, [string, string]> = {
+  '#6366f1': ['#818cf8', '#7c3aed'],
+  '#06b6d4': ['#22d3ee', '#0284c7'],
+  '#10b981': ['#34d399', '#0d9488'],
+  '#8b5cf6': ['#a78bfa', '#6366f1'],
+  '#f59e0b': ['#fbbf24', '#ea580c'],
+  '#f97316': ['#fb923c', '#f59e0b'],
+  '#0ea5e9': ['#38bdf8', '#2563eb'],
+  '#14b8a6': ['#2dd4bf', '#059669'],
+  '#f43f5e': ['#fb7185', '#f97316'],
+  '#ec4899': ['#f472b6', '#a855f7'],
+  '#d946ef': ['#e879f9', '#9333ea'],
+  '#eab308': ['#facc15', '#f59e0b'],
+  '#3b82f6': ['#60a5fa', '#4f46e5'],
+  '#64748b': ['#94a3b8', '#475569'],
+};
+
+function getGradientPair(hex: string): [string, string] {
+  return GRADIENT_PAIR_MAP[hex.toLowerCase()] ?? [hex, '#6366f1'];
+}
+
+function resolveCategoryColor(
+  categoryName: string,
+  index: number,
+  used: Set<string>
+): string {
+  const styleColor = getCategoryStyle(categoryName).color.toLowerCase();
+  if (styleColor !== '#a1a1aa' && !used.has(styleColor)) {
+    used.add(styleColor);
+    return styleColor;
+  }
+  for (const candidate of SLICE_COLORS) {
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
+  return SLICE_COLORS[index % SLICE_COLORS.length];
+}
 
 const DEMO_CATEGORIES: CategoryBreakdown[] = [
   {
@@ -227,18 +267,22 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
 
   const donutSlices = useMemo(() => {
     let accumulatedAngle = 0;
+    const usedColors = new Set<string>();
 
     return rankedCategories.map((cat, idx) => {
       const percent = totalSpend > 0 ? (cat.currentAmount / totalSpend) * 100 : 0;
       const strokeLength = (percent / 100) * circumference;
       const strokeDashoffset = -accumulatedAngle;
       accumulatedAngle += strokeLength;
+      const color = resolveCategoryColor(cat.category, idx, usedColors);
+      const gradient = getGradientPair(color);
 
       return {
         category: cat.category,
         amount: cat.currentAmount,
         percent: Number(percent.toFixed(1)),
-        color: SLICE_COLORS[idx % SLICE_COLORS.length],
+        color,
+        gradient,
         strokeLength,
         strokeDashoffset,
       };
@@ -255,17 +299,20 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
 
     return rankedCategories.slice(0, limit).map((cat, index) => {
       const percent = totalSpend > 0 ? (cat.currentAmount / totalSpend) * 100 : 0;
-      const color = SLICE_COLORS[index % SLICE_COLORS.length];
+      const slice = donutSlices[index];
       const categoryStyle = getCategoryStyle(cat.category);
+      const color = slice?.color ?? categoryStyle.color;
+      const gradient = slice?.gradient ?? getGradientPair(color);
       return {
         cat,
         percent,
         color,
+        gradient,
         categoryStyle,
         formattedAmount: formatCurrency(cat.currentAmount, currency),
       };
     });
-  }, [rankedCategories, categoryView, totalSpend, currency]);
+  }, [rankedCategories, categoryView, totalSpend, currency, donutSlices]);
 
   const activeCategory =
     activeSliceIndex !== null ? donutSlices[activeSliceIndex] : null;
@@ -427,7 +474,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                     className="h-full first:rounded-l-full last:rounded-r-full transition-[width] duration-500"
                     style={{
                       width: `${Math.max(4, slice.percent)}%`,
-                      backgroundColor: slice.color,
+                      background: `linear-gradient(90deg, ${slice.gradient[0]}, ${slice.gradient[1]})`,
                     }}
                     title={`${slice.category}: ${slice.percent}%`}
                   />
@@ -442,7 +489,9 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                   >
                     <span
                       className="size-2 rounded-full shrink-0"
-                      style={{ backgroundColor: slice.color }}
+                      style={{
+                        background: `linear-gradient(135deg, ${slice.gradient[0]}, ${slice.gradient[1]})`,
+                      }}
                     />
                     <span>{slice.category}</span>
                     <span className="font-mono text-text-secondary tabular-nums">
@@ -461,6 +510,21 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                   viewBox="0 0 130 130"
                   aria-label="Spending distribution donut chart"
                 >
+                  <defs>
+                    {donutSlices.map((slice, index) => (
+                      <linearGradient
+                        key={`grad-${slice.category}`}
+                        id={`analytics-donut-grad-${index}`}
+                        x1="0%"
+                        y1="0%"
+                        x2="100%"
+                        y2="100%"
+                      >
+                        <stop offset="0%" stopColor={slice.gradient[0]} />
+                        <stop offset="100%" stopColor={slice.gradient[1]} />
+                      </linearGradient>
+                    ))}
+                  </defs>
                   <circle
                     cx="65"
                     cy="65"
@@ -479,7 +543,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                         cy="65"
                         r={radius}
                         fill="none"
-                        stroke={slice.color}
+                        stroke={`url(#analytics-donut-grad-${index})`}
                         strokeWidth={isActive ? 19 : 15}
                         strokeDasharray={`${slice.strokeLength} ${circumference}`}
                         strokeDashoffset={slice.strokeDashoffset}
@@ -534,7 +598,9 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span
                           className="size-2 rounded-full shrink-0"
-                          style={{ backgroundColor: slice.color }}
+                          style={{
+                            background: `linear-gradient(135deg, ${slice.gradient[0]}, ${slice.gradient[1]})`,
+                          }}
                         />
                         <span className="truncate">{slice.category}</span>
                       </span>
@@ -589,7 +655,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
 
           {isCategoriesOpen && (
             <div className="td-section-collapse divide-y divide-separator-border">
-              {rankedItems.map(({ cat, percent, color, categoryStyle, formattedAmount }, index) => {
+              {rankedItems.map(({ cat, percent, gradient, categoryStyle, formattedAmount }, index) => {
                 const CategoryIcon = categoryStyle.icon;
                 const isHovered = activeSliceIndex === index;
 
@@ -631,11 +697,12 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                             <span>{percent.toFixed(1)}%</span>
                             {cat.changePercent !== undefined && cat.changePercent !== 0 && (
                               <span
-                                className={
+                                className={cx(
+                                  'rounded-full px-1.5 py-0.5 text-[10.5px]',
                                   cat.changePercent <= 0
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-rose-600 dark:text-rose-400'
-                                }
+                                    ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-background-tertiary-default text-text-secondary'
+                                )}
                               >
                                 {cat.changePercent >= 0 ? '+' : ''}
                                 {cat.changePercent}% vs last mo
@@ -655,7 +722,7 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                         className="h-full rounded-full transition-[width] duration-500 ease-out"
                         style={{
                           width: `${Math.min(100, Math.max(3, percent))}%`,
-                          backgroundColor: color,
+                          background: `linear-gradient(90deg, ${gradient[0]}, ${gradient[1]})`,
                         }}
                       />
                     </div>
@@ -687,11 +754,11 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
 
           <div className="flex items-center gap-3 text-caption-1-medium">
             <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-emerald-500" />
+              <span className="size-2 rounded-full bg-linear-to-r from-emerald-400 to-emerald-600" />
               <span className="text-text-secondary">Inflow</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-rose-500" />
+              <span className="size-2 rounded-full bg-linear-to-r from-rose-400 to-rose-600" />
               <span className="text-text-secondary">Outflow</span>
             </div>
           </div>
@@ -713,6 +780,16 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                 margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
                 barCategoryGap="24%"
               >
+                <defs>
+                  <linearGradient id="cashflowInGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#34d399" />
+                    <stop offset="100%" stopColor="#059669" />
+                  </linearGradient>
+                  <linearGradient id="cashflowOutGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fb7185" />
+                    <stop offset="100%" stopColor="#e11d48" />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
                   stroke="var(--color-separator-border)"
@@ -736,8 +813,8 @@ export const FinanceAnalytics: React.FC<FinanceAnalyticsProps> = ({
                   cursor={{ fill: 'var(--color-background-secondary-default)', opacity: 0.6 }}
                   content={<CashflowTooltip currency={currency} />}
                 />
-                <Bar dataKey="income" name="Inflow" fill="#10b981" maxBarSize={36} radius={[6, 6, 0, 0]} />
-                <Bar dataKey="expense" name="Outflow" fill="#f43f5e" maxBarSize={36} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="income" name="Inflow" fill="url(#cashflowInGrad)" maxBarSize={36} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="expense" name="Outflow" fill="url(#cashflowOutGrad)" maxBarSize={36} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
