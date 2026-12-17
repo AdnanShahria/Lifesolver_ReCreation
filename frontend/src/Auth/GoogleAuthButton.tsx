@@ -9,6 +9,10 @@ interface GoogleAuthButtonProps {
   className?: string;
 }
 
+/**
+ * BoardUI SocialButton-styled Google OAuth button with 4-color brand mark,
+ * frosted surface, top specular highlight, and press motion.
+ */
 export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
   onClick,
   disabled = false,
@@ -22,14 +26,23 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
       onClick={onClick}
       disabled={disabled || loading}
       className={cx(
-        'w-full h-11 px-4 rounded-full border border-border-button-default bg-background-primary-default hover:bg-background-secondary-default text-body-2-semibold text-text-primary flex items-center justify-center gap-2.5 transition-colors shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer',
+        'w-full h-11 px-4 rounded-full button-press-motion',
+        'border border-border-button-default bg-background-primary-default/85 dark:bg-background-tertiary-default/70',
+        'hover:bg-background-secondary-hover/90 hover:border-border-button-hover',
+        'active:bg-background-primary-active active:border-border-button-active',
+        'shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.06)]',
+        'dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_2px_8px_rgba(0,0,0,0.28)]',
+        'text-body-2-semibold text-text-primary flex items-center justify-center gap-2.5',
+        'transition-[background-color,border-color,box-shadow,color] duration-150 ease',
+        'outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-border-focus-ring',
+        'disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer',
         className,
       )}
     >
       {loading ? (
-        <span className="size-4 border-2 border-text-tertiary border-t-text-primary rounded-full animate-spin" />
+        <span className="size-4 border-2 border-text-tertiary border-t-accent-500 rounded-full animate-spin" />
       ) : (
-        <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="size-4.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
           <path
             fill="#4285F4"
             d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"

@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../auth/models/auth_state.dart';
 import '../auth/providers/auth_provider.dart';
 import '../auth/screens/forgot_password_screen.dart';
 import '../auth/screens/login_screen.dart';
 import '../auth/screens/register_screen.dart';
 import '../auth/screens/reset_password_screen.dart';
+import '../auth/screens/splash_screen.dart';
 import '../auth/screens/verify_otp_screen.dart';
 import '../home/app_shell.dart';
 import '../home/coming_soon_module_screen.dart';
@@ -16,7 +16,6 @@ import '../home/home_hub_screen.dart';
 import '../home/profile_screen.dart';
 import '../landing/onboarding_screen.dart';
 import '../planner/screens/planner_screen.dart';
-import 'theme.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
@@ -99,7 +98,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/splash',
-        builder: (context, state) => const _SplashScreen(),
+        builder: (context, state) => const LifeSolverSplashScreen(),
       ),
       GoRoute(
         path: '/onboarding',
@@ -183,53 +182,3 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-class _SplashScreen extends StatelessWidget {
-  const _SplashScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: CyberNoirTheme.violetSurface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: CyberNoirTheme.borderAccent),
-              ),
-              child: const Icon(
-                LucideIcons.sparkles,
-                size: 26,
-                color: CyberNoirTheme.primaryViolet,
-              ),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'LifeSolver OS',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: CyberNoirTheme.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.2,
-                color: CyberNoirTheme.primaryViolet,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

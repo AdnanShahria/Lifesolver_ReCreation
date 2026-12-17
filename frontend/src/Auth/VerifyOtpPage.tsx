@@ -1,25 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../_core/AuthContext';
-import { useTheme } from '../_core/ThemeContext';
-import { AuthShell } from './AuthShell';
-import { Mail, RefreshCw, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { AuthShell, AuthField, AuthStatusAlert } from './AuthShell';
+import { AuthCardHeader } from './AuthCardHeader';
+import { Button } from '@/components/base/buttons/button';
+import { LinkButton } from '@/components/base/buttons/link-button';
+import { InputOtp } from '@/components/base/input-otp/input-otp';
+import { Mail, RefreshCw, ArrowRight, ShieldCheck } from 'lucide-react';
+import { cx } from '@/utils/cx';
 
 interface VerifyOtpPageProps {
   initialEmail?: string;
   onNavigateLogin?: () => void;
   onSuccess?: () => void;
+  embedded?: boolean;
 }
 
 export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
   initialEmail = '',
   onNavigateLogin,
-  onSuccess
+  onSuccess,
+  embedded = false,
 }) => {
   const { verifyOtp, resendOtp, user } = useAuth();
-  const { isDark } = useTheme();
   const [email, setEmail] = useState(initialEmail || user?.email || '');
   const [otpCode, setOtpCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -34,17 +40,24 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
   const handleResend = async () => {
     if (resendCooldown > 0 || !email) return;
     setError(null);
+    setIsResending(true);
     try {
       await resendOtp(email, 'verification');
-      setSuccessMessage('We sent a new 6-digit code to your email.');
+      setSuccessMessage(`We sent a new 6-digit code to ${email}.`);
       setResendCooldown(60);
     } catch (err: any) {
       setError(err?.message || 'Failed to resend verification code');
+    } finally {
+      setIsResending(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (otpCode.length !== 6) {
+      setError('Enter the 6-digit verification code.');
+      return;
+    }
     setError(null);
     setSuccessMessage(null);
     setIsLoading(true);
@@ -64,103 +77,106 @@ export const VerifyOtpPage: React.FC<VerifyOtpPageProps> = ({
     }
   };
 
-  return (
-    <AuthShell
-      title="Verify Email"
-      subtitle="Enter the 6-digit code sent to your email"
-      footerLink={{
-        text: 'Need to use a different email?',
-        actionText: 'Return to sign in',
-        onClick: () => onNavigateLogin?.()
-      }}
-    >
-      {error && (
-        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-          <span>{error}</span>
-        </div>
+  const body = (
+    <div className="space-y-4">
+      {embedded && (
+        <AuthCardHeader
+          title="Verify your code"
+          subtitle={
+            email
+              ? `Enter the 6-digit code sent to ${email}`
+              : 'Enter your email and 6-digit verification code'
+          }
+          icon={<ShieldCheck className="size-5" strokeWidth={1.9} />}
+        />
       )}
 
-      {successMessage && (
-        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      {error && <AuthStatusAlert message={error} tone="error" />}
+      {successMessage && <AuthStatusAlert message={successMessage} tone="success" />}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className={`block text-xs font-semibold mb-1.5 font-apple-text ${
-            isDark ? 'text-zinc-300' : 'text-zinc-700'
-          }`}>
-            Email Address
-          </label>
-          <div className="relative">
-            <Mail className={`w-4 h-4 absolute left-3.5 top-4 stroke-[1.75] ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
-            }`} />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@domain.com"
-              className={`w-full pl-10 pr-4 h-12 rounded-2xl text-base sm:text-sm font-apple-text transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
-                isDark
-                  ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-500 focus:border-[#0071e3]'
-                  : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
-              }`}
-            />
-          </div>
-        </div>
+        <AuthField
+          label="Email address"
+          type="email"
+          inputMode="email"
+          required
+          disabled={isLoading || isResending}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          leadingIcon={<Mail className="size-4.5" strokeWidth={1.75} />}
+        />
 
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className={`block text-xs font-semibold font-apple-text ${
-              isDark ? 'text-zinc-300' : 'text-zinc-700'
-            }`}>
-              6-Digit Code
-            </label>
-            <button
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-body-2-medium text-text-primary">6-digit code</span>
+            <LinkButton
               type="button"
+              size="xs"
+              variant="primary"
+              disabled={resendCooldown > 0 || isLoading || isResending}
               onClick={handleResend}
-              disabled={resendCooldown > 0 || isLoading}
-              className="text-xs text-[#0071e3] hover:text-[#005bb5] dark:text-[#64d2ff] dark:hover:text-[#0a84ff] disabled:opacity-50 flex items-center space-x-1.5 font-apple-text focus:outline-none hover:underline cursor-pointer"
             >
-              <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
-              <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}</span>
-            </button>
+              <span className="inline-flex items-center gap-1">
+                <RefreshCw className={cx('size-3', isResending && 'animate-spin')} />
+                <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}</span>
+              </span>
+            </LinkButton>
           </div>
-          <input
-            type="text"
-            required
-            maxLength={6}
+          <InputOtp
             value={otpCode}
-            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-            placeholder="000000"
-            className={`w-full text-center tracking-[0.45em] font-apple-mono font-semibold text-2xl h-13 rounded-2xl transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
-              isDark
-                ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-600 focus:border-[#0071e3]'
-                : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
-            }`}
+            onChange={setOtpCode}
+            disabled={isLoading || isResending}
           />
         </div>
 
-        <button
+        <Button
           type="submit"
+          variant="primary"
           disabled={isLoading || otpCode.length !== 6}
-          className="w-full h-12 rounded-2xl bg-[#0071e3] hover:bg-[#0077ed] active:scale-[0.985] text-white font-semibold text-sm flex items-center justify-center space-x-2 transition-all shadow-lg shadow-[#0071e3]/25 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          className="w-full h-11.5 text-body-semibold"
         >
           {isLoading ? (
-            <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+            <span className="size-4.5 border-2 border-white/25 border-t-white rounded-full animate-spin" />
           ) : (
-            <>
-              <span>Verify Email</span>
-              <ArrowRight className="w-4 h-4" />
-            </>
+            <span className="inline-flex items-center gap-2">
+              <span>Verify code</span>
+              <ArrowRight className="size-4" />
+            </span>
           )}
-        </button>
+        </Button>
       </form>
+
+      {embedded && onNavigateLogin && (
+        <div className="pt-2 text-center text-caption-1-regular text-text-secondary">
+          Need to use a different email?{' '}
+          <LinkButton type="button" size="xs" variant="primary" onClick={onNavigateLogin}>
+            Back to sign in
+          </LinkButton>
+        </div>
+      )}
+    </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <AuthShell
+      title="Verify your code"
+      subtitle={
+        email
+          ? `Enter the 6-digit code sent to ${email}`
+          : 'Enter your email and 6-digit verification code'
+      }
+      useOfficialLogo={false}
+      icon={<ShieldCheck className="size-5" strokeWidth={1.9} />}
+      footerLink={{
+        text: 'Need to use a different email?',
+        actionText: 'Back to sign in',
+        onClick: () => onNavigateLogin?.(),
+      }}
+    >
+      {body}
     </AuthShell>
   );
 };

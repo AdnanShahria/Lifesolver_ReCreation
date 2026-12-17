@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -272,6 +272,7 @@ class AuthApiService {
   /// Returns `null` if the user cancels.
   Future<AuthResult?> signInWithGoogle({
     MobileClientConfig? clientConfig,
+    String mode = 'login',
   }) async {
     final config = (clientConfig != null && clientConfig.loadedFromServer)
         ? clientConfig
@@ -283,6 +284,17 @@ class AuthApiService {
     final iosClientId = config.google.iosClientId ??
         (Env.googleIosClientId.isNotEmpty ? Env.googleIosClientId : null);
 
+    if (!config.loadedFromServer &&
+        webClientId == null &&
+        !config.google.browserOAuthEnabled) {
+      throw ApiException(
+        code: 'SERVER_UNREACHABLE',
+        message: kReleaseMode
+            ? 'Unable to reach LifeSolver server. Check your internet connection and try again.'
+            : 'Cannot reach ${Env.apiBaseUrl}. Tap the server badge above and switch to Cloudflare Production to use Google Sign-In.',
+      );
+    }
+
     if (!config.google.enabled &&
         webClientId == null &&
         !config.google.browserOAuthEnabled) {
@@ -293,10 +305,14 @@ class AuthApiService {
       );
     }
 
+    // Only attempt native GoogleSignIn when the platform OAuth client ID is
+    // explicitly configured; otherwise go straight to Cloudflare PKCE browser flow
+    // to avoid Android ApiException: 10 (DEVELOPER_ERROR).
     final canTryNative = _googleSignIn != null ||
         (!kIsWeb &&
             webClientId != null &&
-            (Platform.isAndroid || (Platform.isIOS && iosClientId != null)));
+            ((Platform.isAndroid && config.google.androidClientId != null) ||
+                (Platform.isIOS && iosClientId != null)));
 
     if (canTryNative) {
       final googleSignIn = _resolveGoogleSignIn(
@@ -354,7 +370,7 @@ class AuthApiService {
     }
 
     if (config.google.browserOAuthEnabled) {
-      return _signInWithGoogleBrowser(config);
+      return _signInWithGoogleBrowser(config, mode: mode);
     }
 
     throw const ApiException(
@@ -363,12 +379,15 @@ class AuthApiService {
     );
   }
 
-  Future<AuthResult?> _signInWithGoogleBrowser(MobileClientConfig config) async {
+  Future<AuthResult?> _signInWithGoogleBrowser(
+    MobileClientConfig config, {
+    String mode = 'login',
+  }) async {
     final baseUri = Uri.parse('${Env.apiBaseUrl}${config.google.browserOAuthPath}');
     final authUri = baseUri.replace(
-      queryParameters: const {
+      queryParameters: {
         'client': 'mobile',
-        'mode': 'login',
+        'mode': mode == 'register' ? 'register' : 'login',
       },
     );
 

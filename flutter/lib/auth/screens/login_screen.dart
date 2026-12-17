@@ -70,7 +70,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      final result = await ref.read(authProvider.notifier).signInWithGoogle();
+      final result = await ref
+          .read(authProvider.notifier)
+          .signInWithGoogle(mode: 'login');
       if (result == null && mounted) {
         // User dismissed the Google sheet; keep screen clean with no error.
         setState(() => _isGoogleLoading = false);
@@ -81,7 +83,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _errorMessage = 'Google sign-in failed. Please try again.');
+        setState(
+          () => _errorMessage = 'Google sign-in failed. Please try again.',
+        );
       }
     } finally {
       if (mounted) {
@@ -94,150 +98,125 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final busy = _isSubmitting || _isGoogleLoading;
 
-    return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: AutofillGroup(
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!kReleaseMode) ...[
-                        const DebugServerBanner(),
-                        const SizedBox(height: 16),
-                      ],
-                      const AuthHeader(
-                        icon: LucideIcons.lock,
-                        title: 'Sign in',
-                        subtitle: 'Personal workspace',
-                      ),
-                      const SizedBox(height: 28),
-                      if (_errorMessage != null) ...[
-                        AuthStatusBanner(message: _errorMessage!),
-                        const SizedBox(height: 20),
-                      ],
-                      TextFormField(
-                        controller: _emailController,
-                        enabled: !busy,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.email],
-                        validator: AuthValidators.email,
-                        decoration: const InputDecoration(
-                          labelText: 'Email address',
-                          hintText: 'you@example.com',
-                          prefixIcon: Icon(LucideIcons.mail, size: 18),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _passwordController,
-                        enabled: !busy,
-                        obscureText: _obscurePassword,
-                        textInputAction: TextInputAction.done,
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _submit(),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Enter your password.';
-                          }
-                          return null;
+    return AuthBackdropScaffold(
+      topBar: kReleaseMode ? null : const DebugServerBanner(),
+      footer: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text(
+            'New to LifeSolver?',
+            style: TextStyle(
+              fontSize: 14,
+              color: CyberNoirTheme.textSecondary,
+            ),
+          ),
+          TextButton(
+            onPressed: busy ? null : () => context.go('/register'),
+            child: const Text('Create an account'),
+          ),
+        ],
+      ),
+      child: AutofillGroup(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const AuthHeader(
+                useOfficialLogo: true,
+                title: 'Sign in',
+                subtitle: 'Personal workspace',
+              ),
+              const SizedBox(height: 24),
+              if (_errorMessage != null) ...[
+                AuthStatusBanner(message: _errorMessage!),
+                const SizedBox(height: 18),
+              ],
+              BoardInputField(
+                controller: _emailController,
+                label: 'Email address',
+                hintText: 'you@example.com',
+                prefixIcon: LucideIcons.mail,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.email],
+                validator: AuthValidators.email,
+              ),
+              const SizedBox(height: 16),
+              BoardInputField(
+                controller: _passwordController,
+                label: 'Password',
+                labelTrailing: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: busy
+                      ? null
+                      : () {
+                          final email = _emailController.text.trim();
+                          final query = email.isNotEmpty
+                              ? '?email=${Uri.encodeComponent(email)}'
+                              : '';
+                          context.go('/forgot-password$query');
                         },
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          hintText: 'Enter your password',
-                          prefixIcon: const Icon(LucideIcons.lock, size: 18),
-                          suffixIcon: IconButton(
-                            constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                            tooltip: _obscurePassword
-                                ? 'Show password'
-                                : 'Hide password',
-                            onPressed: busy
-                                ? null
-                                : () => setState(
-                                      () => _obscurePassword = !_obscurePassword,
-                                    ),
-                            icon: Icon(
-                              _obscurePassword
-                                  ? LucideIcons.eye
-                                  : LucideIcons.eyeOff,
-                              size: 18,
-                            ),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Text(
+                      'Forgot password?',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: CyberNoirTheme.cyan400,
+                      ),
+                    ),
+                  ),
+                ),
+                hintText: 'Enter your password',
+                prefixIcon: LucideIcons.lock,
+                enabled: !busy,
+                obscureText: _obscurePassword,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.password],
+                onFieldSubmitted: (_) => _submit(),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Enter your password.';
+                  }
+                  return null;
+                },
+                suffixIcon: IconButton(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  tooltip:
+                      _obscurePassword ? 'Show password' : 'Hide password',
+                  onPressed: busy
+                      ? null
+                      : () => setState(
+                            () => _obscurePassword = !_obscurePassword,
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: busy
-                              ? null
-                              : () {
-                                  final email = _emailController.text.trim();
-                                  final query = email.isNotEmpty
-                                      ? '?email=${Uri.encodeComponent(email)}'
-                                      : '';
-                                  context.go('/forgot-password$query');
-                                },
-                          child: const Text('Forgot password?'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: busy ? null : _submit,
-                          child: _isSubmitting
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text('Sign in'),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      const AuthOrDivider(),
-                      const SizedBox(height: 20),
-                      GoogleAuthButton(
-                        isLoading: _isGoogleLoading,
-                        onPressed: busy ? null : _signInWithGoogle,
-                      ),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text(
-                            'New to LifeSolver?',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: CyberNoirTheme.textSecondary,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed:
-                                busy ? null : () => context.go('/register'),
-                            child: const Text('Create an account'),
-                          ),
-                        ],
-                      ),
-                    ],
+                  icon: Icon(
+                    _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
+                    size: 18,
+                    color: CyberNoirTheme.textSecondary,
                   ),
                 ),
               ),
-            ),
+              const SizedBox(height: 22),
+              BoardPrimaryButton(
+                label: 'Sign in',
+                isLoading: _isSubmitting,
+                onPressed: busy ? null : _submit,
+              ),
+              const SizedBox(height: 18),
+              const AuthOrDivider(),
+              const SizedBox(height: 18),
+              GoogleAuthButton(
+                isLoading: _isGoogleLoading,
+                onPressed: busy ? null : _signInWithGoogle,
+              ),
+            ],
           ),
         ),
       ),

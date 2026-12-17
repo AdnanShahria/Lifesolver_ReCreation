@@ -188,14 +188,17 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         );
   }
 
-  Future<AuthResult?> signInWithGoogle() async {
+  Future<AuthResult?> signInWithGoogle({String mode = 'login'}) async {
     final api = ref.read(authApiServiceProvider);
     final storage = ref.read(tokenStorageProvider);
     final onboardingSeen = await _currentOnboardingSeen();
 
     try {
       final clientConfig = ref.read(clientConfigProvider).valueOrNull;
-      final result = await api.signInWithGoogle(clientConfig: clientConfig);
+      final result = await api.signInWithGoogle(
+        clientConfig: clientConfig,
+        mode: mode,
+      );
       if (result == null) {
         return null;
       }

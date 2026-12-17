@@ -1,20 +1,23 @@
 import React, { useState } from 'react';
 import { useAuth } from '../_core/AuthContext';
-import { useTheme } from '../_core/ThemeContext';
-import { AuthShell } from './AuthShell';
-import { Mail, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { AuthShell, AuthField, AuthStatusAlert } from './AuthShell';
+import { AuthCardHeader } from './AuthCardHeader';
+import { Button } from '@/components/base/buttons/button';
+import { LinkButton } from '@/components/base/buttons/link-button';
+import { Mail, KeyRound, ArrowRight } from 'lucide-react';
 
 interface ForgotPasswordPageProps {
   onNavigateLogin?: () => void;
   onNavigateResetPassword?: (email: string) => void;
+  embedded?: boolean;
 }
 
 export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({
   onNavigateLogin,
-  onNavigateResetPassword
+  onNavigateResetPassword,
+  embedded = false,
 }) => {
   const { forgotPassword } = useAuth();
-  const { isDark } = useTheme();
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +33,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({
       setSubmitted(true);
       setTimeout(() => {
         onNavigateResetPassword?.(email);
-      }, 1000);
+      }, 900);
     } catch (err: any) {
       setError(err?.message || 'Failed to send reset code');
     } finally {
@@ -38,71 +41,82 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({
     }
   };
 
-  return (
-    <AuthShell
-      title="Reset Password"
-      subtitle="Enter your email to receive a 6-digit reset code"
-      footerLink={{
-        text: 'Remember your password?',
-        actionText: 'Return to sign in',
-        onClick: () => onNavigateLogin?.()
-      }}
-    >
-      {error && (
-        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-          <span>{error}</span>
-        </div>
+  const body = (
+    <div className="space-y-4">
+      {embedded && (
+        <AuthCardHeader
+          title="Reset password"
+          subtitle="Enter your email to receive a 6-digit recovery code"
+          icon={<KeyRound className="size-5" strokeWidth={1.9} />}
+        />
       )}
 
+      {error && <AuthStatusAlert message={error} tone="error" />}
+
       {submitted && (
-        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span>If an account exists with this email, we sent a reset code.</span>
-        </div>
+        <AuthStatusAlert
+          message="If an account exists with this email, we sent a 6-digit reset code."
+          tone="success"
+        />
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className={`block text-xs font-semibold mb-1.5 font-apple-text ${
-            isDark ? 'text-zinc-300' : 'text-zinc-700'
-          }`}>
-            Email Address
-          </label>
-          <div className="relative">
-            <Mail className={`w-4 h-4 absolute left-3.5 top-4 stroke-[1.75] ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
-            }`} />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@domain.com"
-              className={`w-full pl-10 pr-4 h-12 rounded-2xl text-base sm:text-sm font-apple-text transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
-                isDark
-                  ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-500 focus:border-[#0071e3]'
-                  : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
-              }`}
-            />
-          </div>
-        </div>
-
-        <button
-          type="submit"
+        <AuthField
+          label="Email address"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          required
           disabled={isLoading}
-          className="w-full h-12 rounded-2xl bg-[#0071e3] hover:bg-[#0077ed] active:scale-[0.985] text-white font-semibold text-sm flex items-center justify-center space-x-2 transition-all shadow-lg shadow-[#0071e3]/25 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          leadingIcon={<Mail className="size-4.5" strokeWidth={1.75} />}
+        />
+
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={isLoading}
+          className="w-full h-11.5 text-body-semibold"
         >
           {isLoading ? (
-            <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+            <span className="size-4.5 border-2 border-white/25 border-t-white rounded-full animate-spin" />
           ) : (
-            <>
-              <span>Send Reset Code</span>
-              <ArrowRight className="w-4 h-4" />
-            </>
+            <span className="inline-flex items-center gap-2">
+              <span>Send reset code</span>
+              <ArrowRight className="size-4" />
+            </span>
           )}
-        </button>
+        </Button>
       </form>
+
+      {embedded && onNavigateLogin && (
+        <div className="pt-2 text-center text-caption-1-regular text-text-secondary">
+          Remember your password?{' '}
+          <LinkButton type="button" size="xs" variant="primary" onClick={onNavigateLogin}>
+            Back to sign in
+          </LinkButton>
+        </div>
+      )}
+    </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <AuthShell
+      title="Reset password"
+      subtitle="Enter your email to receive a 6-digit recovery code"
+      useOfficialLogo={false}
+      icon={<KeyRound className="size-5" strokeWidth={1.9} />}
+      footerLink={{
+        text: 'Remember your password?',
+        actionText: 'Back to sign in',
+        onClick: () => onNavigateLogin?.(),
+      }}
+    >
+      {body}
     </AuthShell>
   );
 };

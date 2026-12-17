@@ -16,7 +16,9 @@ class DebugServerBanner extends ConsumerWidget {
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host.isEmpty) return url;
     if (url == Env.productionApiBaseUrl) return 'Cloudflare Cloud';
-    if (uri.host == '10.0.2.2' || uri.host == 'localhost') {
+    if (uri.host == '10.0.2.2' ||
+        uri.host == '127.0.0.1' ||
+        uri.host == 'localhost') {
       return 'Local :${uri.hasPort ? uri.port : 8788}';
     }
     return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
@@ -26,7 +28,7 @@ class DebugServerBanner extends ConsumerWidget {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: CyberNoirTheme.surfaceCard,
+      backgroundColor: CyberNoirTheme.boardCard,
       builder: (_) => const _DebugServerSheet(),
     );
   }
@@ -61,9 +63,9 @@ class DebugServerBanner extends ConsumerWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: CyberNoirTheme.surfaceCard,
+                color: CyberNoirTheme.boardCard,
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: CyberNoirTheme.borderSubtle),
+                border: Border.all(color: CyberNoirTheme.boardBorder),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -274,7 +276,7 @@ class _DebugServerSheetState extends ConsumerState<_DebugServerSheet> {
                 keyboardType: TextInputType.url,
                 decoration: InputDecoration(
                   labelText: 'Custom Dev URL (optional)',
-                  hintText: 'http://192.168.1.5:8788',
+                  hintText: 'http://127.0.0.1:8788',
                   errorText: _validationError,
                   suffixIcon: TextButton(
                     onPressed: _switching ? null : _applyCustomUrl,
@@ -317,13 +319,13 @@ class _ServerOptionTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: selected
-              ? CyberNoirTheme.violetSurface
-              : CyberNoirTheme.surfaceCardElevated,
+              ? CyberNoirTheme.cyanSurface
+              : CyberNoirTheme.boardInput,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected
-                ? CyberNoirTheme.primaryViolet
-                : CyberNoirTheme.borderSubtle,
+                ? CyberNoirTheme.cyan500
+                : CyberNoirTheme.boardSeparator,
           ),
         ),
         child: Row(
@@ -332,7 +334,7 @@ class _ServerOptionTile extends StatelessWidget {
               icon,
               size: 18,
               color: selected
-                  ? CyberNoirTheme.primaryViolet
+                  ? CyberNoirTheme.cyan400
                   : CyberNoirTheme.textSecondary,
             ),
             const SizedBox(width: 12),
@@ -363,7 +365,7 @@ class _ServerOptionTile extends StatelessWidget {
               const Icon(
                 LucideIcons.check,
                 size: 18,
-                color: CyberNoirTheme.primaryViolet,
+                color: CyberNoirTheme.cyan400,
               ),
           ],
         ),

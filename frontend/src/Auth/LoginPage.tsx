@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import { useAuth } from '../_core/AuthContext';
-import { useTheme } from '../_core/ThemeContext';
-import { AuthShell } from './AuthShell';
+import { AuthShell, AuthField, AuthStatusAlert } from './AuthShell';
+import { AuthCardHeader } from './AuthCardHeader';
 import { GoogleAuthButton } from './GoogleAuthButton';
-import { Mail, KeyRound, ArrowRight, Eye, EyeOff, Check } from 'lucide-react';
+import { Button } from '@/components/base/buttons/button';
+import { LinkButton } from '@/components/base/buttons/link-button';
+import { Divider } from '@/components/base/divider/divider';
+import { Mail, Lock, ArrowRight, Eye, EyeOff, Check } from 'lucide-react';
+import { cx } from '@/utils/cx';
 
 interface LoginPageProps {
   onNavigateRegister?: () => void;
@@ -14,10 +18,9 @@ interface LoginPageProps {
 export const LoginPage: React.FC<LoginPageProps> = ({
   onNavigateRegister,
   onNavigateForgotPassword,
-  onSuccess
+  onSuccess,
 }) => {
   const { loginWithCredentials, startGoogleAuth } = useAuth();
-  const { isDark } = useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,6 +29,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const busy = isLoading || googleLoading;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,146 +60,112 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   return (
     <AuthShell
-      title="Welcome Back"
-      subtitle="Sign in to your LifeSolver account"
+      title="Sign in"
+      subtitle="Personal workspace"
+      useOfficialLogo
       footerLink={{
-        text: "Don't have an account yet?",
-        actionText: 'Create account',
-        onClick: () => onNavigateRegister?.()
+        text: 'New to LifeSolver?',
+        actionText: 'Create an account',
+        onClick: () => onNavigateRegister?.(),
       }}
     >
-      {error && (
-        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-xs flex items-center space-x-2.5 font-apple-text">
-          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <AuthStatusAlert message={error} tone="error" />}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Email Field Optimized for Mobile & Touch */}
-        <div>
-          <label className={`block text-xs font-semibold mb-1.5 font-apple-text ${
-            isDark ? 'text-zinc-300' : 'text-zinc-700'
-          }`}>
-            Email Address
-          </label>
-          <div className="relative">
-            <Mail className={`w-4 h-4 absolute left-3.5 top-4 stroke-[1.75] ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
-            }`} />
-            <input
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              autoCorrect="off"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@domain.com"
-              className={`w-full pl-10 pr-4 h-12 rounded-2xl text-base sm:text-sm font-apple-text transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
-                isDark 
-                  ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-500 focus:border-[#0071e3]' 
-                  : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
-              }`}
-            />
-          </div>
-        </div>
+        <AuthField
+          label="Email address"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          required
+          disabled={busy}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          leadingIcon={<Mail className="size-4.5" strokeWidth={1.75} />}
+        />
 
-        {/* Password Field Optimized for Mobile & Touch */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className={`block text-xs font-semibold font-apple-text ${
-              isDark ? 'text-zinc-300' : 'text-zinc-700'
-            }`}>
-              Password
-            </label>
-            <button
+        <AuthField
+          label="Password"
+          labelTrailing={
+            <LinkButton
               type="button"
+              size="xs"
+              variant="primary"
+              disabled={busy}
               onClick={() => onNavigateForgotPassword?.()}
-              className="text-xs text-[#0071e3] hover:text-[#005bb5] dark:text-[#64d2ff] dark:hover:text-[#0a84ff] transition-colors font-apple-text focus:outline-none hover:underline"
             >
-              Forgot Password?
-            </button>
-          </div>
-          <div className="relative">
-            <KeyRound className={`w-4 h-4 absolute left-3.5 top-4 stroke-[1.75] ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
-            }`} />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              className={`w-full pl-10 pr-12 h-12 rounded-2xl text-base sm:text-sm font-apple-text transition-all focus:outline-none focus:ring-2 focus:ring-[#0071e3]/30 border ${
-                isDark 
-                  ? 'bg-black/50 border-white/[0.12] text-zinc-100 placeholder:text-zinc-500 focus:border-[#0071e3]' 
-                  : 'bg-zinc-50 border-zinc-300/80 text-zinc-950 placeholder:text-zinc-400 focus:bg-white focus:border-[#0071e3]'
-              }`}
-            />
+              Forgot password?
+            </LinkButton>
+          }
+          type={showPassword ? 'text' : 'password'}
+          autoComplete="current-password"
+          required
+          disabled={busy}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Enter your password"
+          leadingIcon={<Lock className="size-4.5" strokeWidth={1.75} />}
+          trailingAddon={
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2 top-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 focus:outline-none"
-              aria-label="Toggle password visibility"
+              className="p-1.5 rounded-lg text-foreground-icon-tertiary hover:text-text-primary transition-colors focus:outline-none cursor-pointer"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
-          </div>
-        </div>
+          }
+        />
 
-        {/* Hard Login Persistent Session Toggle */}
-        <div className="flex items-center justify-between py-1">
-          <label 
-            onClick={() => setKeepLoggedIn(!keepLoggedIn)}
-            className="flex items-center space-x-2.5 cursor-pointer select-none text-xs font-apple-text"
+        <div className="flex items-center justify-between pt-0.5">
+          <label
+            onClick={() => !busy && setKeepLoggedIn(!keepLoggedIn)}
+            className="flex items-center gap-2.5 cursor-pointer select-none text-caption-1-medium text-text-secondary"
           >
-            <div className={`w-4 h-4 rounded-md border flex items-center justify-center transition-all ${
-              keepLoggedIn 
-                ? 'bg-[#0071e3] border-[#0071e3] text-white shadow-sm' 
-                : isDark ? 'border-zinc-700 bg-zinc-900' : 'border-zinc-300 bg-white'
-            }`}>
-              {keepLoggedIn && <Check className="w-3 h-3 stroke-[3]" />}
-            </div>
-            <span className={isDark ? 'text-zinc-300' : 'text-zinc-700'}>
-              Keep me signed in
+            <span
+              className={cx(
+                'size-4 rounded-md border flex items-center justify-center transition-colors duration-150',
+                keepLoggedIn
+                  ? 'bg-button-primary border-accent-500 text-text-white shadow-checkbox-selected'
+                  : 'border-border-checkbox-default bg-background-tertiary-default',
+              )}
+            >
+              {keepLoggedIn && <Check className="size-3" strokeWidth={3} />}
             </span>
+            <span>Keep me signed in</span>
           </label>
         </div>
 
-        {/* Sign In Button */}
-        <button
+        <Button
           type="submit"
-          disabled={isLoading}
-          className="w-full h-12 rounded-2xl bg-[#0071e3] hover:bg-[#0077ed] active:scale-[0.985] text-white font-semibold text-sm flex items-center justify-center space-x-2 transition-all shadow-lg shadow-[#0071e3]/25 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          variant="primary"
+          disabled={busy}
+          className="w-full h-11.5 text-body-semibold"
         >
           {isLoading ? (
-            <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+            <span className="size-4.5 border-2 border-white/25 border-t-white rounded-full animate-spin" />
           ) : (
-            <>
-              <span>Sign in to LifeSolver</span>
-              <ArrowRight className="w-4 h-4" />
-            </>
+            <span className="inline-flex items-center gap-2">
+              <span>Sign in</span>
+              <ArrowRight className="size-4" />
+            </span>
           )}
-        </button>
+        </Button>
       </form>
 
-      {/* Google OAuth Sign In */}
-      <div className="pt-2 space-y-3">
-        <div className="flex items-center gap-3">
-          <div className="flex-1 border-t border-separator-border" />
-          <span className="text-[11px] text-text-tertiary">or</span>
-          <div className="flex-1 border-t border-separator-border" />
-        </div>
-        <GoogleAuthButton
-          onClick={handleGoogleContinue}
-          disabled={isLoading}
-          loading={googleLoading}
-          label="Continue with Google"
-        />
-      </div>
+      <Divider className="py-1">
+        <span className="text-caption-1-medium text-text-tertiary">or</span>
+      </Divider>
+
+      <GoogleAuthButton
+        onClick={handleGoogleContinue}
+        disabled={busy}
+        loading={googleLoading}
+        label="Continue with Google"
+      />
     </AuthShell>
   );
 };

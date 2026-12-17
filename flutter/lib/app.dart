@@ -20,7 +20,7 @@ class LifeSolverApp extends ConsumerWidget {
         systemNavigationBarIconBrightness: Brightness.light,
       ),
       child: MaterialApp.router(
-        title: 'LifeSolver OS',
+        title: 'LifeSolver',
         debugShowCheckedModeBanner: false,
         theme: CyberNoirTheme.darkTheme,
         routerConfig: router,

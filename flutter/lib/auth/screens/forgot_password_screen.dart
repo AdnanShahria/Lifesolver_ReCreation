@@ -74,82 +74,55 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Back to sign in',
-          icon: const Icon(LucideIcons.arrowLeft, size: 20),
-          onPressed: _isSubmitting ? null : () => context.go('/login'),
+    return AuthBackdropScaffold(
+      topBar: IconButton(
+        tooltip: 'Back to sign in',
+        style: IconButton.styleFrom(
+          backgroundColor: CyberNoirTheme.boardCard,
+          side: const BorderSide(color: CyberNoirTheme.boardSeparator),
         ),
+        icon: const Icon(LucideIcons.arrowLeft, size: 18),
+        onPressed: _isSubmitting ? null : () => context.go('/login'),
       ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const AuthHeader(
-                      icon: LucideIcons.key,
-                      title: 'Reset your password',
-                      subtitle:
-                          'Enter the email linked to your account and we will send a 6-digit recovery code.',
-                      accentColor: CyberNoirTheme.amberOrange,
-                    ),
-                    const SizedBox(height: 24),
-                    if (_errorMessage != null) ...[
-                      AuthStatusBanner(message: _errorMessage!),
-                      const SizedBox(height: 20),
-                    ],
-                    TextFormField(
-                      controller: _emailController,
-                      enabled: !_isSubmitting,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.done,
-                      autofillHints: const [AutofillHints.email],
-                      onFieldSubmitted: (_) => _submit(),
-                      validator: AuthValidators.email,
-                      decoration: const InputDecoration(
-                        labelText: 'Email address',
-                        hintText: 'you@example.com',
-                        prefixIcon: Icon(LucideIcons.mail, size: 18),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: _isSubmitting ? null : _submit,
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text('Send reset code'),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Center(
-                      child: TextButton(
-                        onPressed:
-                            _isSubmitting ? null : () => context.go('/login'),
-                        child: const Text('Back to sign in'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+      footer: TextButton(
+        onPressed: _isSubmitting ? null : () => context.go('/login'),
+        child: const Text('Back to sign in'),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const AuthHeader(
+              icon: LucideIcons.keyRound,
+              title: 'Reset password',
+              subtitle: 'We will send a 6-digit recovery code to your inbox.',
+              accentColor: CyberNoirTheme.cyan400,
             ),
-          ),
+            const SizedBox(height: 22),
+            if (_errorMessage != null) ...[
+              AuthStatusBanner(message: _errorMessage!),
+              const SizedBox(height: 18),
+            ],
+            BoardInputField(
+              controller: _emailController,
+              label: 'Email address',
+              hintText: 'you@example.com',
+              prefixIcon: LucideIcons.mail,
+              enabled: !_isSubmitting,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.email],
+              onFieldSubmitted: (_) => _submit(),
+              validator: AuthValidators.email,
+            ),
+            const SizedBox(height: 22),
+            BoardPrimaryButton(
+              label: 'Send reset code',
+              isLoading: _isSubmitting,
+              onPressed: _isSubmitting ? null : _submit,
+            ),
+          ],
         ),
       ),
     );

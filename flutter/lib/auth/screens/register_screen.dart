@@ -87,7 +87,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     });
 
     try {
-      final result = await ref.read(authProvider.notifier).signInWithGoogle();
+      final result = await ref
+          .read(authProvider.notifier)
+          .signInWithGoogle(mode: 'register');
       if (result == null && mounted) {
         setState(() => _isGoogleLoading = false);
       }
@@ -111,198 +113,188 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _isSubmitting || _isGoogleLoading;
+    final passwordsMatch = _confirmController.text.isNotEmpty &&
+        _confirmController.text == _passwordController.text;
 
-    return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: AutofillGroup(
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!kReleaseMode) ...[
-                        const DebugServerBanner(),
-                        const SizedBox(height: 16),
-                      ],
-                      const AuthHeader(
-                        icon: LucideIcons.userPlus,
-                        title: 'Create your account',
-                        subtitle:
-                            'Set up your personal workspace across Planner and Finance.',
-                        accentColor: CyberNoirTheme.cyanAccent,
-                      ),
-                      const SizedBox(height: 24),
-                      if (_errorMessage != null) ...[
-                        AuthStatusBanner(message: _errorMessage!),
-                        const SizedBox(height: 20),
-                      ],
-                      TextFormField(
-                        controller: _nameController,
-                        enabled: !busy,
-                        textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.name],
-                        validator: (value) {
-                          final trimmed = value?.trim() ?? '';
-                          if (trimmed.length < 2) {
-                            return 'Name must be at least 2 characters.';
-                          }
-                          return null;
-                        },
-                        decoration: const InputDecoration(
-                          labelText: 'Full name',
-                          hintText: 'Alex Morgan',
-                          prefixIcon: Icon(LucideIcons.user, size: 18),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _emailController,
-                        enabled: !busy,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.email],
-                        validator: AuthValidators.email,
-                        decoration: const InputDecoration(
-                          labelText: 'Email address',
-                          hintText: 'you@example.com',
-                          prefixIcon: Icon(LucideIcons.mail, size: 18),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _passwordController,
-                        enabled: !busy,
-                        obscureText: _obscurePassword,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.newPassword],
-                        validator: (value) {
-                          if (value == null || value.length < 8) {
-                            return 'Password must be at least 8 characters.';
-                          }
-                          return null;
-                        },
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          hintText: 'Minimum 8 characters',
-                          prefixIcon: const Icon(LucideIcons.lock, size: 18),
-                          suffixIcon: IconButton(
-                            constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                            tooltip: _obscurePassword
-                                ? 'Show password'
-                                : 'Hide password',
-                            onPressed: busy
-                                ? null
-                                : () => setState(
-                                      () => _obscurePassword = !_obscurePassword,
-                                    ),
-                            icon: Icon(
-                              _obscurePassword
-                                  ? LucideIcons.eye
-                                  : LucideIcons.eyeOff,
-                              size: 18,
-                            ),
+    return AuthBackdropScaffold(
+      topBar: kReleaseMode ? null : const DebugServerBanner(),
+      footer: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text(
+            'Already have an account?',
+            style: TextStyle(
+              fontSize: 14,
+              color: CyberNoirTheme.textSecondary,
+            ),
+          ),
+          TextButton(
+            onPressed: busy ? null : () => context.go('/login'),
+            child: const Text('Sign in'),
+          ),
+        ],
+      ),
+      child: AutofillGroup(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const AuthHeader(
+                icon: LucideIcons.userPlus,
+                title: 'Create your account',
+                subtitle: 'Set up your personal workspace',
+                accentColor: CyberNoirTheme.cyan400,
+              ),
+              const SizedBox(height: 22),
+              if (_errorMessage != null) ...[
+                AuthStatusBanner(message: _errorMessage!),
+                const SizedBox(height: 18),
+              ],
+              BoardInputField(
+                controller: _nameController,
+                label: 'Full name',
+                hintText: 'Alex Morgan',
+                prefixIcon: LucideIcons.user,
+                enabled: !busy,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.name],
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.length < 2) {
+                    return 'Name must be at least 2 characters.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              BoardInputField(
+                controller: _emailController,
+                label: 'Email address',
+                hintText: 'you@example.com',
+                prefixIcon: LucideIcons.mail,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.email],
+                validator: AuthValidators.email,
+              ),
+              const SizedBox(height: 14),
+              BoardInputField(
+                controller: _passwordController,
+                label: 'Password',
+                hintText: 'Minimum 8 characters',
+                prefixIcon: LucideIcons.lock,
+                enabled: !busy,
+                obscureText: _obscurePassword,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.newPassword],
+                onChanged: (_) => setState(() {}),
+                validator: (value) {
+                  if (value == null || value.length < 8) {
+                    return 'Password must be at least 8 characters.';
+                  }
+                  return null;
+                },
+                suffixIcon: IconButton(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  tooltip:
+                      _obscurePassword ? 'Show password' : 'Hide password',
+                  onPressed: busy
+                      ? null
+                      : () => setState(
+                            () => _obscurePassword = !_obscurePassword,
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _confirmController,
-                        enabled: !busy,
-                        obscureText: _obscureConfirm,
-                        textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _submit(),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Confirm your password.';
-                          }
-                          if (value != _passwordController.text) {
-                            return 'Passwords do not match.';
-                          }
-                          return null;
-                        },
-                        decoration: InputDecoration(
-                          labelText: 'Confirm password',
-                          hintText: 'Re-enter your password',
-                          prefixIcon:
-                              const Icon(LucideIcons.shieldCheck, size: 18),
-                          suffixIcon: IconButton(
-                            constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                            tooltip: _obscureConfirm
-                                ? 'Show confirm password'
-                                : 'Hide confirm password',
-                            onPressed: busy
-                                ? null
-                                : () => setState(
-                                      () => _obscureConfirm = !_obscureConfirm,
-                                    ),
-                            icon: Icon(
-                              _obscureConfirm
-                                  ? LucideIcons.eye
-                                  : LucideIcons.eyeOff,
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: busy ? null : _submit,
-                          child: _isSubmitting
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text('Create account'),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      const AuthOrDivider(),
-                      const SizedBox(height: 20),
-                      GoogleAuthButton(
-                        isLoading: _isGoogleLoading,
-                        onPressed: busy ? null : _signInWithGoogle,
-                      ),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                  icon: Icon(
+                    _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
+                    size: 18,
+                    color: CyberNoirTheme.textSecondary,
+                  ),
+                ),
+                helperWidget: BoardPasswordStrengthMeter(
+                  password: _passwordController.text,
+                ),
+              ),
+              const SizedBox(height: 14),
+              BoardInputField(
+                controller: _confirmController,
+                label: 'Confirm password',
+                labelTrailing: passwordsMatch
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            'Already have an account?',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: CyberNoirTheme.textSecondary,
-                            ),
+                          Icon(
+                            LucideIcons.checkCircle2,
+                            size: 13,
+                            color: CyberNoirTheme.emeraldGreen,
                           ),
-                          TextButton(
-                            onPressed: busy ? null : () => context.go('/login'),
-                            child: const Text('Sign in'),
+                          SizedBox(width: 4),
+                          Text(
+                            'Matched',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: CyberNoirTheme.emeraldGreen,
+                            ),
                           ),
                         ],
-                      ),
-                    ],
+                      )
+                    : null,
+                hintText: 'Re-enter your password',
+                prefixIcon: LucideIcons.shieldCheck,
+                enabled: !busy,
+                obscureText: _obscureConfirm,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => setState(() {}),
+                onFieldSubmitted: (_) => _submit(),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Confirm your password.';
+                  }
+                  if (value != _passwordController.text) {
+                    return 'Passwords do not match.';
+                  }
+                  return null;
+                },
+                suffixIcon: IconButton(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  tooltip: _obscureConfirm
+                      ? 'Show confirm password'
+                      : 'Hide confirm password',
+                  onPressed: busy
+                      ? null
+                      : () => setState(
+                            () => _obscureConfirm = !_obscureConfirm,
+                          ),
+                  icon: Icon(
+                    _obscureConfirm ? LucideIcons.eye : LucideIcons.eyeOff,
+                    size: 18,
+                    color: CyberNoirTheme.textSecondary,
                   ),
                 ),
               ),
-            ),
+              const SizedBox(height: 22),
+              BoardPrimaryButton(
+                label: 'Create account',
+                isLoading: _isSubmitting,
+                onPressed: busy ? null : _submit,
+              ),
+              const SizedBox(height: 18),
+              const AuthOrDivider(),
+              const SizedBox(height: 18),
+              GoogleAuthButton(
+                isLoading: _isGoogleLoading,
+                onPressed: busy ? null : _signInWithGoogle,
+              ),
+            ],
           ),
         ),
       ),

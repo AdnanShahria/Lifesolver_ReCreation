@@ -499,8 +499,9 @@ function Run-PhoneMode {
 
     Write-Success "Target physical device: $targetId"
     Invoke-AdbReverse -AdbExe $adbExe -TargetDeviceId $targetId -Port $LocalApiPort
+    Write-Info 'API Target: Cloudflare Production (https://lifesolver.orbitsaas.cloud)'
 
-    $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments @('run', '-d', $targetId)
+    $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments @('run', '-d', $targetId, '--dart-define=USE_PROD_API=true')
     if ($code -ne 0) {
         throw "flutter run exited with code $code."
     }
@@ -537,7 +538,7 @@ function Invoke-ApkBuild {
         $buildArgs += @('--release', '--target-platform', 'android-arm64', '--dart-define=USE_PROD_API=true')
         $apkFileName = 'app-release.apk'
     } else {
-        $buildArgs += @('--debug', '--target-platform', 'android-arm64')
+        $buildArgs += @('--debug', '--target-platform', 'android-arm64', '--dart-define=USE_PROD_API=true')
         $apkFileName = 'app-debug.apk'
     }
 
@@ -703,7 +704,7 @@ function Show-Banner {
     Write-Host ''
     Write-Host '  1. Emulator (Local API)'
     Write-Host '  2. Emulator (Production API)'
-    Write-Host '  3. Physical Phone (USB)'
+    Write-Host '  3. Physical Phone (USB - Production API)'
     Write-Host '  4. Fast Debug APK'
     Write-Host '  5. Release APK (ARM64)'
     Write-Host '  6. Web (Chrome :8090)'
@@ -762,8 +763,8 @@ Usage:
 Modes:
   emulator-local        Run on Android Emulator targeting Local Dev API (:8788)
   emulator-prod         Run on Android Emulator targeting Cloudflare Prod API
-  phone                 Run on connected physical Android phone (USB / ADB)
-  apk-fast              Build single-ABI ARM64 debug APK + auto-install + open folder
+  phone                 Run on connected physical Android phone (USB / Cloudflare Prod API)
+  apk-fast              Build single-ABI ARM64 debug APK (Prod API) + auto-install + open folder
   apk-release           Build ARM64 release APK (prod API) + auto-install or open folder
   web                   Run Flutter web app on localhost:8090 (Chrome)
   doctor                Clean stale locks if needed, run flutter doctor, setup platforms & pub get

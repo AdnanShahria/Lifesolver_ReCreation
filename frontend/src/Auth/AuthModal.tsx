@@ -3,19 +3,29 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAuth } from '../_core/AuthContext';
 import { useTheme } from '../_core/ThemeContext';
 import { cx } from '@/utils/cx';
+import logoImg from '../assets/logo-192.png';
 import { GoogleAuthButton } from './GoogleAuthButton';
-import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
-import { MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
+import { AuthField, AuthStatusAlert } from './AuthShell';
+import { AuthCardHeader } from './AuthCardHeader';
+import { PasswordStrengthMeter } from './PasswordStrengthMeter';
+import { Button } from '@/components/base/buttons/button';
+import { LinkButton } from '@/components/base/buttons/link-button';
+import { Divider } from '@/components/base/divider/divider';
+import { InputOtp } from '@/components/base/input-otp/input-otp';
+import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import {
   X,
-  KeyRound,
+  Lock,
   Mail,
   ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
   RefreshCw,
   User as UserIcon,
+  UserPlus,
+  ShieldCheck,
+  KeyRound,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface AuthModalProps {
@@ -46,10 +56,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [mode, setMode] = useState<'login' | 'register' | 'verify-otp' | 'forgot-password' | 'reset-password'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [name, setName] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,9 +76,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [isOpen, initialMode]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
   if (!isOpen) return null;
 
   const isSignUp = mode === 'register';
+  const busy = isLoading || googleLoading;
+  const passwordsMatch = confirmPassword.length > 0 && confirmPassword === password;
 
   const handleGoogleContinue = async () => {
     setGoogleLoading(true);
@@ -85,17 +105,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const purpose = mode === 'reset-password' ? 'reset_password' : 'verification';
       await resendOtp(email, purpose);
-      setSuccessMessage('We sent a new 6-digit code to your email.');
+      setSuccessMessage(`We sent a new 6-digit code to ${email}.`);
       setResendCooldown(60);
-      const timer = setInterval(() => {
-        setResendCooldown((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
     } catch (err: any) {
       setError(err?.message || 'Failed to resend code');
     }
@@ -105,8 +116,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessMessage(null);
-    setIsLoading(true);
 
+    if (mode === 'register') {
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters.');
+        return;
+      }
+      if (confirmPassword !== password) {
+        setError('Passwords do not match.');
+        return;
+      }
+    }
+    if ((mode === 'verify-otp' || mode === 'reset-password') && otpCode.length !== 6) {
+      setError('Enter the 6-digit code.');
+      return;
+    }
+
+    setIsLoading(true);
     try {
       if (mode === 'login') {
         await loginWithCredentials(email, password);
@@ -140,8 +166,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setTimeout(() => {
           setMode('login');
           setPassword('');
+          setConfirmPassword('');
           setOtpCode('');
-        }, 1200);
+        }, 1100);
       }
     } catch (err: any) {
       setError(err?.message || 'Authentication error occurred');
@@ -155,7 +182,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const overlayTitle =
     mode === 'register'
-      ? 'Hello, friend.'
+      ? 'Start your workspace.'
       : mode === 'verify-otp'
         ? 'Check your email.'
         : mode === 'forgot-password' || mode === 'reset-password'
@@ -164,23 +191,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const overlayText =
     mode === 'register'
-      ? 'Enter your details to create your LifeSolver workspace.'
+      ? 'Create your LifeSolver workspace across Planner and Finance.'
       : mode === 'verify-otp'
         ? 'Enter the 6-digit code sent to your inbox.'
         : mode === 'forgot-password' || mode === 'reset-password'
           ? 'Reset your password securely with a 6-digit email code.'
-          : 'Sign in to your LifeSolver account to continue.';
+          : 'Sign in to your personal workspace to continue.';
 
-  const modeSubtitle =
+  const headerTitle =
     mode === 'login'
-      ? 'Sign in to your LifeSolver account'
+      ? 'Sign in'
       : mode === 'register'
-        ? 'Create your LifeSolver account'
+        ? 'Create your account'
+        : mode === 'verify-otp'
+          ? 'Verify your code'
+          : mode === 'forgot-password'
+            ? 'Reset password'
+            : 'Choose a new password';
+
+  const headerSubtitle =
+    mode === 'login'
+      ? 'Personal workspace'
+      : mode === 'register'
+        ? 'Set up your personal workspace'
         : mode === 'verify-otp'
           ? 'Enter the 6-digit code sent to your email'
           : mode === 'forgot-password'
-            ? 'Enter your email to reset your password'
-            : 'Choose a new password for your account';
+            ? 'Enter your email to receive a reset code'
+            : 'Enter your code and choose a new password';
+
+  const headerIcon =
+    mode === 'register' ? (
+      <UserPlus className="size-5" strokeWidth={1.9} />
+    ) : mode === 'verify-otp' ? (
+      <ShieldCheck className="size-5" strokeWidth={1.9} />
+    ) : (
+      <KeyRound className="size-5" strokeWidth={1.9} />
+    );
 
   return (
     <div
@@ -191,31 +238,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xl transition-opacity"
+        className="fixed inset-0 bg-black/70 backdrop-blur-xl transition-opacity"
         onClick={onClose}
       />
 
-      {/* Video-Inspired Dual-Pane Sliding Modal */}
-      <AstryxSurface
-        variant="elevated"
-        className="td-popover-enter relative w-full max-w-205 rounded-[28px] overflow-hidden z-10 bg-background-primary-default border border-border-button-default shadow-[0_28px_72px_-16px_rgba(0,0,0,0.45)]"
+      {/* BoardUI + Aceternity Spotlight Dual-Pane Sliding Modal */}
+      <SpotlightCard
+        spotlightColor="rgba(6, 182, 212, 0.12)"
+        className={cx(
+          'td-popover-enter relative w-full max-w-215 rounded-3xl overflow-hidden z-10',
+          'bg-background-primary-default/95 dark:bg-background-secondary-default/95',
+          'border border-border-button-default shadow-xl',
+        )}
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 inset-x-0 z-30 h-px bg-linear-to-r from-transparent via-accent-400/55 to-transparent"
+        />
+
         <button
           type="button"
           onClick={onClose}
           className={cx(
-            'absolute top-4 right-4 z-30 p-2 rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/50',
+            'absolute top-4 right-4 z-30 p-2 rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring',
             !isSignUp
-              ? 'text-text-secondary md:text-text-white/80 hover:bg-white/15'
-              : 'text-text-secondary hover:text-text-primary hover:bg-background-secondary-default',
+              ? 'text-text-secondary md:text-text-white/85 hover:bg-white/15'
+              : 'text-text-secondary hover:text-text-primary hover:bg-background-tertiary-default',
           )}
           aria-label="Close dialog"
         >
           <X className="size-5" />
         </button>
 
-        <div className="relative grid grid-cols-1 md:grid-cols-2 md:min-h-125">
-          {/* Form Pane (Active side shifts smoothly with mode) */}
+        <div className="relative grid grid-cols-1 md:grid-cols-2 md:min-h-134">
+          {/* Form Pane */}
           <div
             className={cx(
               'p-6 sm:p-8 flex flex-col justify-center transition-all duration-300',
@@ -223,222 +279,249 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
           >
             <div className="space-y-4">
-              <div>
-                <h2 id="auth-modal-title" className="text-2xl font-semibold font-apple-display tracking-tight text-text-primary">
-                  {mode === 'login' && 'Login'}
-                  {mode === 'register' && 'Sign Up'}
-                  {mode === 'verify-otp' && 'Verify Email'}
-                  {mode === 'forgot-password' && 'Reset Password'}
-                  {mode === 'reset-password' && 'Set New Password'}
-                </h2>
-                <p className="text-caption-1-regular text-text-secondary mt-1">
-                  {modeSubtitle}
-                </p>
+              <div id="auth-modal-title">
+                <AuthCardHeader
+                  title={headerTitle}
+                  subtitle={headerSubtitle}
+                  useOfficialLogo={mode === 'login'}
+                  icon={headerIcon}
+                />
               </div>
+
+              {error && <AuthStatusAlert message={error} tone="error" />}
+              {successMessage && <AuthStatusAlert message={successMessage} tone="success" />}
+
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {mode === 'register' && (
+                  <AuthField
+                    label="Full name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    disabled={busy}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Alex Morgan"
+                    leadingIcon={<UserIcon className="size-4.5" strokeWidth={1.75} />}
+                  />
+                )}
+
+                <AuthField
+                  label="Email address"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  required
+                  disabled={busy || mode === 'verify-otp' || mode === 'reset-password'}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  leadingIcon={<Mail className="size-4.5" strokeWidth={1.75} />}
+                />
+
+                {(mode === 'verify-otp' || mode === 'reset-password') && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-body-2-medium text-text-primary">6-digit code</span>
+                      <LinkButton
+                        type="button"
+                        size="xs"
+                        variant="primary"
+                        disabled={resendCooldown > 0 || busy}
+                        onClick={handleResend}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <RefreshCw className={cx('size-3', isLoading && 'animate-spin')} />
+                          <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend'}</span>
+                        </span>
+                      </LinkButton>
+                    </div>
+                    <InputOtp
+                      value={otpCode}
+                      onChange={setOtpCode}
+                      disabled={busy}
+                    />
+                  </div>
+                )}
+
+                {(mode === 'login' || mode === 'register') && (
+                  <AuthField
+                    label="Password"
+                    labelTrailing={
+                      mode === 'login' ? (
+                        <LinkButton
+                          type="button"
+                          size="xs"
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() => {
+                            setMode('forgot-password');
+                            setError(null);
+                            setSuccessMessage(null);
+                          }}
+                        >
+                          Forgot password?
+                        </LinkButton>
+                      ) : null
+                    }
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    required
+                    disabled={busy}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
+                    leadingIcon={<Lock className="size-4.5" strokeWidth={1.75} />}
+                    trailingAddon={
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="p-1.5 rounded-lg text-foreground-icon-tertiary hover:text-text-primary transition-colors focus:outline-none cursor-pointer"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </button>
+                    }
+                    helperText={
+                      mode === 'register' ? <PasswordStrengthMeter password={password} /> : undefined
+                    }
+                  />
+                )}
+
+                {mode === 'register' && (
+                  <AuthField
+                    label="Confirm password"
+                    labelTrailing={
+                      passwordsMatch ? (
+                        <span className="inline-flex items-center gap-1 text-caption-1-semibold text-emerald-500">
+                          <CheckCircle2 className="size-3.5" />
+                          <span>Matched</span>
+                        </span>
+                      ) : null
+                    }
+                    type={showConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    disabled={busy}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    leadingIcon={<ShieldCheck className="size-4.5" strokeWidth={1.75} />}
+                    trailingAddon={
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirm(!showConfirm)}
+                        className="p-1.5 rounded-lg text-foreground-icon-tertiary hover:text-text-primary transition-colors focus:outline-none cursor-pointer"
+                        aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                      >
+                        {showConfirm ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </button>
+                    }
+                  />
+                )}
+
+                {mode === 'reset-password' && (
+                  <AuthField
+                    label="New password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    disabled={busy}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    leadingIcon={<Lock className="size-4.5" strokeWidth={1.75} />}
+                    trailingAddon={
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="p-1.5 rounded-lg text-foreground-icon-tertiary hover:text-text-primary transition-colors focus:outline-none cursor-pointer"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </button>
+                    }
+                    helperText={<PasswordStrengthMeter password={newPassword} />}
+                  />
+                )}
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={busy}
+                  className="w-full h-11 text-body-semibold"
+                >
+                  {isLoading ? (
+                    <span className="size-4.5 border-2 border-white/25 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <span className="inline-flex items-center gap-2">
+                      <span>
+                        {mode === 'login' && 'Sign in'}
+                        {mode === 'register' && 'Create account'}
+                        {mode === 'verify-otp' && 'Verify code'}
+                        {mode === 'forgot-password' && 'Send reset code'}
+                        {mode === 'reset-password' && 'Reset password'}
+                      </span>
+                      <ArrowRight className="size-4" />
+                    </span>
+                  )}
+                </Button>
+              </form>
 
               {(mode === 'login' || mode === 'register') && (
                 <div className="space-y-3">
+                  <Divider>
+                    <span className="text-caption-1-medium text-text-tertiary">or</span>
+                  </Divider>
                   <GoogleAuthButton
                     onClick={handleGoogleContinue}
                     disabled={isLoading}
                     loading={googleLoading}
                     label="Continue with Google"
                   />
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 border-t border-separator-border" />
-                    <span className="text-[11px] text-text-tertiary">or</span>
-                    <div className="flex-1 border-t border-separator-border" />
-                  </div>
                 </div>
               )}
 
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-caption-1-medium flex items-center gap-2">
-                  <span className="size-1.5 rounded-full bg-rose-500 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {successMessage && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-300 text-caption-1-medium flex items-center gap-2">
-                  <CheckCircle2 className="size-4 shrink-0" />
-                  <span>{successMessage}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="space-y-3.5">
-                {mode === 'register' && (
-                  <div className="relative">
-                    <UserIcon className="size-4 text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Full name"
-                      className="w-full pl-9 pr-3 h-11 bg-transparent border-b-2 border-border-button-default focus:border-[#0071e3] text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none transition-colors"
-                    />
-                  </div>
-                )}
-
-                <div className="relative">
-                  <Mail className="size-4 text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    disabled={mode === 'verify-otp' || mode === 'reset-password'}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email address"
-                    className="w-full pl-9 pr-3 h-11 bg-transparent border-b-2 border-border-button-default focus:border-[#0071e3] text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none transition-colors disabled:opacity-60"
-                  />
-                </div>
-
-                {(mode === 'verify-otp' || mode === 'reset-password') && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-caption-1-medium">
-                      <span className="text-text-secondary">6-digit code</span>
-                      <button
-                        type="button"
-                        onClick={handleResend}
-                        disabled={resendCooldown > 0 || isLoading}
-                        className="text-[#0071e3] dark:text-[#64d2ff] disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <RefreshCw className={cx('size-3', isLoading && 'animate-spin')} />
-                        <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend'}</span>
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      maxLength={6}
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                      placeholder="000000"
-                      className="w-full text-center tracking-[0.4em] font-mono text-lg h-11 bg-transparent border-b-2 border-border-button-default focus:border-[#0071e3] text-text-primary placeholder:text-text-placeholder focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                {(mode === 'login' || mode === 'register') && (
-                  <div className="relative">
-                    <KeyRound className="size-4 text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Password"
-                      className="w-full pl-9 pr-10 h-11 bg-transparent border-b-2 border-border-button-default focus:border-[#0071e3] text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none transition-colors"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-text-tertiary hover:text-text-primary cursor-pointer"
-                      aria-label="Toggle password visibility"
-                    >
-                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </button>
-                  </div>
-                )}
-
-                {mode === 'reset-password' && (
-                  <div className="relative">
-                    <KeyRound className="size-4 text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="New password (min 8 chars)"
-                      className="w-full pl-9 pr-10 h-11 bg-transparent border-b-2 border-border-button-default focus:border-[#0071e3] text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none transition-colors"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-text-tertiary hover:text-text-primary cursor-pointer"
-                      aria-label="Toggle password visibility"
-                    >
-                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </button>
-                  </div>
-                )}
-
-                {mode === 'login' && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode('forgot-password');
-                        setError(null);
-                        setSuccessMessage(null);
-                      }}
-                      className="text-caption-1-medium text-[#0071e3] dark:text-[#64d2ff] hover:underline cursor-pointer"
-                    >
-                      Forgot Password?
-                    </button>
-                  </div>
-                )}
-
-                <MagneticButton
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full h-11 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-text-white font-semibold text-body-2-semibold flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-60"
-                >
-                  {isLoading ? (
-                    <span className="size-4 border-2 border-white/25 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <span>
-                        {mode === 'login' && 'Login'}
-                        {mode === 'register' && 'Sign Up'}
-                        {mode === 'verify-otp' && 'Verify Code'}
-                        {mode === 'forgot-password' && 'Send Reset Code'}
-                        {mode === 'reset-password' && 'Set New Password'}
-                      </span>
-                      <ArrowRight className="size-4" />
-                    </>
-                  )}
-                </MagneticButton>
-              </form>
-
-              <div className="text-center text-caption-1-regular text-text-secondary pt-1">
+              <div className="text-center text-body-2-regular text-text-secondary pt-1">
                 {mode === 'login' ? (
                   <>
-                    Don&apos;t have an account?{' '}
-                    <button
+                    New to LifeSolver?{' '}
+                    <LinkButton
                       type="button"
+                      size="small"
+                      variant="primary"
                       onClick={() => {
                         setMode('register');
                         setError(null);
                         setSuccessMessage(null);
                       }}
-                      className="font-semibold text-[#0071e3] dark:text-[#64d2ff] hover:underline cursor-pointer"
                     >
-                      Sign Up
-                    </button>
+                      Create an account
+                    </LinkButton>
                   </>
                 ) : (
                   <>
                     Already have an account?{' '}
-                    <button
+                    <LinkButton
                       type="button"
+                      size="small"
+                      variant="primary"
                       onClick={() => {
                         setMode('login');
                         setError(null);
                         setSuccessMessage(null);
                       }}
-                      className="font-semibold text-[#0071e3] dark:text-[#64d2ff] hover:underline cursor-pointer"
                     >
-                      Login
-                    </button>
+                      Sign in
+                    </LinkButton>
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Diagonal Sliding Welcome Overlay (Desktop) */}
+          {/* Diagonal Sliding Cyan-Obsidian Welcome Overlay (Desktop) */}
           <motion.div
             initial={false}
             animate={{
@@ -453,11 +536,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             className="hidden md:flex absolute inset-y-0 left-0 w-[54%] z-20 flex-col justify-between p-9 text-text-white overflow-hidden"
             style={{
               background: isDark
-                ? 'linear-gradient(135deg, #091734 0%, #005bb5 52%, #0071e3 100%)'
-                : 'linear-gradient(135deg, #0055ad 0%, #0071e3 54%, #3b82f6 100%)',
+                ? 'linear-gradient(135deg, #061824 0%, #0e7490 54%, #06b6d4 100%)'
+                : 'linear-gradient(135deg, #0e7490 0%, #06b6d4 58%, #22d3ee 100%)',
             }}
           >
-            <div className={cx('flex items-center gap-2 text-xs font-semibold tracking-tight text-text-white/90', !isSignUp && 'pl-8')}>
+            <div
+              className={cx(
+                'flex items-center gap-2.5 text-sm font-semibold tracking-tight text-text-white',
+                !isSignUp && 'pl-8',
+              )}
+            >
+              <img
+                src={logoImg}
+                alt="LifeSolver"
+                className="size-7 rounded-lg object-cover border border-white/30 shadow-sm"
+              />
               <span>LifeSolver</span>
             </div>
 
@@ -473,7 +566,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <h3 className="text-3xl font-semibold font-apple-display tracking-tight text-text-white">
                   {overlayTitle}
                 </h3>
-                <p className="text-caption-1-regular text-text-white/85 leading-relaxed">
+                <p className="text-caption-1-regular text-text-white/90 leading-relaxed">
                   {overlayText}
                 </p>
                 <div className={cx('pt-1 flex', isSignUp ? 'justify-start' : 'justify-end')}>
@@ -484,20 +577,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setError(null);
                       setSuccessMessage(null);
                     }}
-                    className="px-5 py-2 rounded-full border border-white/45 bg-white/10 hover:bg-white/20 text-text-white text-caption-1-semibold transition-colors cursor-pointer"
+                    className="px-5 py-2 rounded-full border border-white/45 bg-white/12 hover:bg-white/22 text-text-white text-caption-1-semibold backdrop-blur-sm transition-colors cursor-pointer"
                   >
-                    {isSignUp ? 'Login' : 'Sign Up'}
+                    {isSignUp ? 'Sign in' : 'Create account'}
                   </button>
                 </div>
               </motion.div>
             </AnimatePresence>
 
-            <div className={cx('text-xs text-text-white/80', !isSignUp && 'text-right')}>
-              Your tasks, notes, and finances in one place.
+            <div className={cx('text-xs text-text-white/85', !isSignUp && 'text-right')}>
+              Your tasks, notes, and finances in one calm place.
             </div>
           </motion.div>
         </div>
-      </AstryxSurface>
+      </SpotlightCard>
     </div>
   );
 };

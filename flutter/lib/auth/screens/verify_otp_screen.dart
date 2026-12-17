@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -192,132 +191,100 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     final busy = _isSubmitting || _isResending;
     final hasInitialEmail = widget.email.trim().isNotEmpty;
 
-    return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(LucideIcons.arrowLeft, size: 20),
-          onPressed: busy
-              ? null
-              : () async {
-                  final isAuthed =
-                      ref.read(authProvider).valueOrNull?.isAuthenticated ??
-                          false;
-                  if (isAuthed) {
-                    context.go('/home');
-                  } else {
-                    context.go('/login');
-                  }
-                },
+    return AuthBackdropScaffold(
+      topBar: IconButton(
+        tooltip: 'Back',
+        style: IconButton.styleFrom(
+          backgroundColor: CyberNoirTheme.boardCard,
+          side: const BorderSide(color: CyberNoirTheme.boardSeparator),
         ),
+        icon: const Icon(LucideIcons.arrowLeft, size: 18),
+        onPressed: busy
+            ? null
+            : () {
+                final isAuthed =
+                    ref.read(authProvider).valueOrNull?.isAuthenticated ??
+                        false;
+                if (isAuthed) {
+                  context.go('/home');
+                } else {
+                  context.go('/login');
+                }
+              },
       ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AuthHeader(
-                      icon: LucideIcons.shieldCheck,
-                      title: 'Verify your code',
-                      subtitle: hasInitialEmail
-                          ? 'Enter the 6-digit code sent to ${widget.email.trim()}.'
-                          : 'Enter your email address and the 6-digit verification code.',
-                      accentColor: CyberNoirTheme.emeraldGreen,
-                    ),
-                    const SizedBox(height: 24),
-                    if (_statusMessage != null) ...[
-                      AuthStatusBanner(
-                        message: _statusMessage!,
-                        isError: _statusIsError,
-                      ),
-                      const SizedBox(height: 20),
-                    ],
-                    if (!hasInitialEmail) ...[
-                      TextFormField(
-                        controller: _emailController,
-                        enabled: !busy,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        validator: AuthValidators.email,
-                        decoration: const InputDecoration(
-                          labelText: 'Email address',
-                          hintText: 'you@example.com',
-                          prefixIcon: Icon(LucideIcons.mail, size: 18),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    TextFormField(
-                      controller: _otpController,
-                      enabled: !busy,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.done,
-                      autofillHints: const [AutofillHints.oneTimeCode],
-                      maxLength: 6,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 8,
-                        color: CyberNoirTheme.textPrimary,
-                      ),
-                      textAlign: TextAlign.center,
-                      onFieldSubmitted: (_) => _submit(),
-                      validator: AuthValidators.otpCode,
-                      decoration: const InputDecoration(
-                        labelText: '6-digit code',
-                        hintText: '000000',
-                        counterText: '',
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: busy ? null : _submit,
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text('Verify code'),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Center(
-                      child: TextButton(
-                        onPressed: (busy || _secondsRemaining > 0)
-                            ? null
-                            : _resendCode,
-                        child: _isResending
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : Text(
-                                _secondsRemaining > 0
-                                    ? 'Resend code in ${_secondsRemaining}s'
-                                    : 'Resend code',
-                              ),
-                      ),
-                    ),
-                  ],
+      footer: TextButton(
+        onPressed: (busy || _secondsRemaining > 0) ? null : _resendCode,
+        child: _isResending
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: CyberNoirTheme.cyan400,
                 ),
+              )
+            : Text(
+                _secondsRemaining > 0
+                    ? 'Resend code in ${_secondsRemaining}s'
+                    : 'Resend code',
+              ),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AuthHeader(
+              icon: LucideIcons.shieldCheck,
+              title: 'Verify your code',
+              subtitle: hasInitialEmail
+                  ? 'Sent to ${widget.email.trim()}'
+                  : 'Enter your email and 6-digit code',
+              accentColor: CyberNoirTheme.cyan400,
+            ),
+            const SizedBox(height: 22),
+            if (_statusMessage != null) ...[
+              AuthStatusBanner(
+                message: _statusMessage!,
+                isError: _statusIsError,
+              ),
+              const SizedBox(height: 18),
+            ],
+            if (!hasInitialEmail) ...[
+              BoardInputField(
+                controller: _emailController,
+                label: 'Email address',
+                hintText: 'you@example.com',
+                prefixIcon: LucideIcons.mail,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                validator: AuthValidators.email,
+              ),
+              const SizedBox(height: 16),
+            ],
+            const Text(
+              '6-digit verification code',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: CyberNoirTheme.textPrimary,
               ),
             ),
-          ),
+            const SizedBox(height: 8),
+            BoardOtpInput(
+              controller: _otpController,
+              enabled: !busy,
+              validator: AuthValidators.otpCode,
+              onCompleted: _submit,
+            ),
+            const SizedBox(height: 22),
+            BoardPrimaryButton(
+              label: 'Verify code',
+              isLoading: _isSubmitting,
+              onPressed: busy ? null : _submit,
+            ),
+          ],
         ),
       ),
     );

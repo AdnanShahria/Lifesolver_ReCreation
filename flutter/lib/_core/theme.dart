@@ -6,6 +6,22 @@ class CyberNoirTheme {
   static const Color surfaceCardElevated = Color(0xFF1E1E24);
   static const Color surfaceSubtle = Color(0xFF1A1A20);
 
+  // BoardUI Default Dark Theme + Cyan Accent Tokens (1:1 Web Parity)
+  static const Color boardBgFull = Color(0xFF121212);
+  static const Color boardCard = Color(0xFF171717);
+  static const Color boardInput = Color(0xFF262626);
+  static const Color boardInputHover = Color(0xFF303036);
+  static const Color boardBorder = Color(0xFF3F3F46);
+  static const Color boardSeparator = Color(0xFF262626);
+
+  static const Color cyan400 = Color(0xFF22D3EE);
+  static const Color cyan500 = Color(0xFF06B6D4);
+  static const Color cyan600 = Color(0xFF0891B2);
+  static const Color cyan700 = Color(0xFF0E7490);
+  static const Color logoCyan = Color(0xFF00C5FF);
+  static const Color cyanSurface = Color(0x1F06B6D4);
+  static const Color cyanBorder = Color(0x4706B6D4);
+
   static const Color primaryViolet = Color(0xFF8B5CF6);
   static const Color deepViolet = Color(0xFF7C3AED);
   static const Color indigoAccent = Color(0xFF6366F1);
@@ -66,12 +82,13 @@ class CyberNoirTheme {
 
   static ThemeData get darkTheme {
     const borderRadius14 = BorderRadius.all(Radius.circular(14));
+    const pillRadius = BorderRadius.all(Radius.circular(999));
 
     return ThemeData(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: bgRoot,
       colorScheme: const ColorScheme.dark(
-        primary: primaryViolet,
+        primary: cyan500,
         onPrimary: Colors.white,
         secondary: cyanAccent,
         onSecondary: bgRoot,
@@ -163,7 +180,7 @@ class CyberNoirTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: borderRadius14,
-          borderSide: BorderSide(color: primaryViolet, width: 1.5),
+          borderSide: BorderSide(color: cyan500, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: borderRadius14,
@@ -176,26 +193,26 @@ class CyberNoirTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primaryViolet,
+          backgroundColor: cyan500,
           foregroundColor: Colors.white,
           disabledBackgroundColor: surfaceCardElevated,
           disabledForegroundColor: textMuted,
           minimumSize: const Size(44, 50),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: const RoundedRectangleBorder(borderRadius: borderRadius14),
+          shape: const RoundedRectangleBorder(borderRadius: pillRadius),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryViolet,
+          backgroundColor: cyan500,
           foregroundColor: Colors.white,
           disabledBackgroundColor: surfaceCardElevated,
           disabledForegroundColor: textMuted,
           elevation: 0,
           minimumSize: const Size(44, 50),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: const RoundedRectangleBorder(borderRadius: borderRadius14),
+          shape: const RoundedRectangleBorder(borderRadius: pillRadius),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
@@ -205,13 +222,13 @@ class CyberNoirTheme {
           minimumSize: const Size(44, 50),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           side: const BorderSide(color: borderSubtle),
-          shape: const RoundedRectangleBorder(borderRadius: borderRadius14),
+          shape: const RoundedRectangleBorder(borderRadius: pillRadius),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: primaryViolet,
+          foregroundColor: cyan400,
           minimumSize: const Size(44, 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
