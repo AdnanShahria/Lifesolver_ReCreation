@@ -86,6 +86,72 @@ class AuthResult {
   }
 }
 
+/// Response payload from `/api/auth/register`.
+///
+/// With strict OTP-before-account-creation, [session] is `null` and
+/// [pendingRegistration] / [requiresVerification] are `true` until the 6-digit
+/// OTP is verified via `/api/auth/verify-otp`.
+class RegisterResult {
+  const RegisterResult({
+    this.session,
+    required this.email,
+    this.requiresVerification = true,
+    this.pendingRegistration = true,
+    this.emailDispatched = true,
+    this.message,
+  });
+
+  final AuthResult? session;
+  final String email;
+  final bool requiresVerification;
+  final bool pendingRegistration;
+  final bool emailDispatched;
+  final String? message;
+
+  static bool _parseBool(dynamic raw, {required bool fallback}) {
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final s = raw.trim().toLowerCase();
+      if (s == 'true' || s == '1') return true;
+      if (s == 'false' || s == '0') return false;
+    }
+    return fallback;
+  }
+
+  factory RegisterResult.fromJson(
+    Map<String, dynamic> json, {
+    required String fallbackEmail,
+  }) {
+    final token = json['token']?.toString().trim() ?? '';
+    final session = token.isNotEmpty ? AuthResult.fromJson(json) : null;
+    final pending = _parseBool(
+      json['pendingRegistration'],
+      fallback: session == null,
+    );
+    final reqVer = _parseBool(
+      json['requiresVerification'],
+      fallback: session == null || pending,
+    );
+    final emailDispatched = _parseBool(
+      json['emailDispatched'],
+      fallback: true,
+    );
+    final parsedEmail = json['email']?.toString().trim();
+
+    return RegisterResult(
+      session: session,
+      email: (parsedEmail != null && parsedEmail.isNotEmpty)
+          ? parsedEmail
+          : fallbackEmail.trim(),
+      requiresVerification: reqVer,
+      pendingRegistration: pending,
+      emailDispatched: emailDispatched,
+      message: json['message']?.toString(),
+    );
+  }
+}
+
 /// Response payload from `GET /api/auth/me`.
 class MeResult {
   const MeResult({
@@ -177,30 +243,34 @@ class AuthApiService {
     );
   }
 
-  Future<AuthResult> register({
+  Future<RegisterResult> register({
     required String name,
     required String email,
     required String password,
   }) {
+    final normalizedEmail = email.trim();
     return ApiClient.request(
       () => _dio.post(
         '/api/auth/register',
         data: {
           'name': name.trim(),
-          'email': email.trim(),
+          'email': normalizedEmail,
           'password': password,
         },
       ),
-      (data) => AuthResult.fromJson(_requireMap(data)),
+      (data) => RegisterResult.fromJson(
+        _requireMap(data),
+        fallbackEmail: normalizedEmail,
+      ),
     );
   }
 
-  Future<void> verifyOtp({
+  Future<AuthResult?> verifyOtp({
     required String email,
     required String otpCode,
     required String purpose,
   }) {
-    return ApiClient.request<void>(
+    return ApiClient.request<AuthResult?>(
       () => _dio.post(
         '/api/auth/verify-otp',
         data: {
@@ -209,7 +279,14 @@ class AuthApiService {
           'purpose': purpose,
         },
       ),
-      (_) {},
+      (data) {
+        final map = _requireMap(data);
+        final token = map['token']?.toString().trim() ?? '';
+        if (token.isNotEmpty) {
+          return AuthResult.fromJson(map);
+        }
+        return null;
+      },
     );
   }
 
@@ -396,6 +473,9 @@ class AuthApiService {
       callbackUrl = await FlutterWebAuth2.authenticate(
         url: authUri.toString(),
         callbackUrlScheme: config.google.mobileCallbackScheme,
+        options: const FlutterWebAuth2Options(
+          intentFlags: ephemeralIntentFlags,
+        ),
       );
     } on PlatformException catch (e) {
       final upper = e.code.toUpperCase();

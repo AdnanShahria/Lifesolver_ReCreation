@@ -111,7 +111,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     }
   }
 
-  Future<AuthResult> register(
+  Future<RegisterResult> register(
     String name,
     String email,
     String password,
@@ -126,14 +126,26 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         email: email,
         password: password,
       );
-      await storage.writeToken(result.token);
-      state = AsyncValue.data(
-        AuthState(
-          status: AuthStatus.authenticated,
-          user: result.user,
-          onboardingSeen: onboardingSeen,
-        ),
-      );
+      final session = result.session;
+      if (session != null &&
+          !result.requiresVerification &&
+          !result.pendingRegistration) {
+        await storage.writeToken(session.token);
+        state = AsyncValue.data(
+          AuthState(
+            status: AuthStatus.authenticated,
+            user: session.user,
+            onboardingSeen: onboardingSeen,
+          ),
+        );
+      } else {
+        state = AsyncValue.data(
+          AuthState(
+            status: AuthStatus.unauthenticated,
+            onboardingSeen: onboardingSeen,
+          ),
+        );
+      }
       return result;
     } on ApiException catch (e) {
       state = AsyncValue.data(
@@ -149,9 +161,27 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 
   Future<void> verifyOtp(String email, String otpCode, String purpose) async {
     final api = ref.read(authApiServiceProvider);
-    await api.verifyOtp(email: email, otpCode: otpCode, purpose: purpose);
+    final storage = ref.read(tokenStorageProvider);
+    final onboardingSeen = await _currentOnboardingSeen();
+    final session = await api.verifyOtp(
+      email: email,
+      otpCode: otpCode,
+      purpose: purpose,
+    );
 
     if (purpose == 'verification') {
+      if (session != null) {
+        await storage.writeToken(session.token);
+        state = AsyncValue.data(
+          AuthState(
+            status: AuthStatus.authenticated,
+            user: session.user,
+            onboardingSeen: onboardingSeen,
+          ),
+        );
+        return;
+      }
+
       final current = state.valueOrNull;
       final currentUser = current?.user;
       if (current != null && currentUser != null) {

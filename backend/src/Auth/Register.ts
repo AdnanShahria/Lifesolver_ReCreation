@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { usersTable, settingsTable, subscriptionsTable, otpsTable } from '@lifesolver/database';
+import { usersTable, otpsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
-import { hashPassword, signUserToken } from './crypto';
+import { generateNumericOtp, hashPassword } from './crypto';
 import { sendEmail } from '../_routers/EmailRouter';
+import { savePendingRegistration } from './pending_registration';
 import type { Env, AppVariables } from '../types';
 
 export const registerRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -15,6 +16,23 @@ const registerSchema = z.object({
   email: z.string().trim().email('Invalid email address').toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters')
 });
+
+function buildVerificationEmailHtml(otpCode: string): string {
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #121212; color: #f4f4f5; border-radius: 16px; border: 1px solid #262626;">
+      <div style="margin-bottom: 20px;">
+        <span style="font-size: 20px; font-weight: 700; color: #22d3ee; letter-spacing: -0.4px;">LifeSolver</span>
+        <span style="font-size: 13px; color: #a1a1aa; margin-left: 8px;">Account Verification</span>
+      </div>
+      <h2 style="font-size: 20px; font-weight: 600; color: #ffffff; margin: 0 0 10px 0;">Verify your email to create your account</h2>
+      <p style="color: #a1a1aa; line-height: 1.6; font-size: 14px; margin: 0;">Enter this 6-digit code in LifeSolver to finish creating your account:</p>
+      <div style="margin: 22px 0; text-align: center; background: #171717; padding: 18px; border-radius: 12px; border: 1px solid #3f3f46;">
+        <span style="font-family: monospace; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #22d3ee;">${otpCode}</span>
+      </div>
+      <p style="color: #71717a; font-size: 12.5px; margin: 0;">This code expires in 15 minutes. No account is created until this code is verified.</p>
+    </div>
+  `;
+}
 
 registerRoute.post('/register', async (c) => {
   try {
@@ -27,58 +45,47 @@ registerRoute.post('/register', async (c) => {
     const { name, email, password } = parsed.data;
     const db = getDb(c.env);
 
-    // Check if email already registered
+    // Check if email is already registered
     const existing = await db
-      .select({ id: usersTable.id })
+      .select({ id: usersTable.id, isVerified: usersTable.isVerified })
       .from(usersTable)
       .where(eq(usersTable.email, email))
       .get();
 
-    if (existing) {
+    if (existing && Boolean(existing.isVerified)) {
       return jsonError(c, 'An account with this email already exists', 'EMAIL_ALREADY_EXISTS', 409);
     }
 
     // Hash password with Web Crypto PBKDF2 (100k iterations + 16-byte random salt)
     const { hashHex, saltHex } = await hashPassword(password);
-    const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    const settingId = `set_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    const subId = `sub_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
-    const defaultSettings = {
-      id: settingId,
-      userId,
-      theme: 'dark',
-      currency: 'BDT',
-      language: 'en',
-      notificationsEnabled: 1,
-      monthlyBudget: 0,
-      dockShortcuts: JSON.stringify(['planner', 'mind', 'finance', 'health'])
-    };
-
-    const defaultSubscription = {
-      id: subId,
-      userId,
-      planId: 'free',
-      status: 'active'
-    };
-
-    // Batch user, settings, and free subscription creation in a single D1 roundtrip
-    await db.batch([
-      db.insert(usersTable).values({
-        id: userId,
+    if (existing) {
+      // Legacy unverified account row from prior flow: update credentials, keep unverified until OTP is submitted
+      await db
+        .update(usersTable)
+        .set({
+          name,
+          passwordHash: hashHex,
+          passwordSalt: saltHex
+        })
+        .where(eq(usersTable.id, existing.id));
+    } else {
+      // Deferred account creation: hold signup details in KV until OTP verification succeeds
+      await savePendingRegistration(c.env, {
         name,
         email,
         passwordHash: hashHex,
         passwordSalt: saltHex,
-        preferences: '{}',
-        avatarUrl: null,
-        isVerified: 0
-      }),
-      db.insert(settingsTable).values(defaultSettings),
-      db.insert(subscriptionsTable).values(defaultSubscription)
-    ]);
+        createdAt: new Date().toISOString()
+      });
+    }
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    // Clear prior verification OTPs for this email and issue a fresh 6-digit OTP
+    await db
+      .delete(otpsTable)
+      .where(and(eq(otpsTable.email, email), eq(otpsTable.purpose, 'verification')));
+
+    const otpCode = generateNumericOtp();
     const otpId = `otp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
@@ -95,12 +102,7 @@ registerRoute.post('/register', async (c) => {
       {
         to: email,
         subject: 'Verify your LifeSolver account',
-        html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;">
-        <h2>Verify your email</h2>
-        <p>Use this 6-digit code to verify your LifeSolver account:</p>
-        <div style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:20px 0;">${otpCode}</div>
-        <p style="color:#666;font-size:13px;">This code expires in 15 minutes.</p>
-      </div>`
+        html: buildVerificationEmailHtml(otpCode)
       },
       c.env
     );
@@ -112,39 +114,23 @@ registerRoute.post('/register', async (c) => {
       );
     }
 
-    // Sign JWT Session
-    const token = await signUserToken(
-      { id: userId, email, name },
-      c.env.JWT_SECRET
-    );
-
     return jsonOk(
       c,
       {
-        token,
-        user: {
-          id: userId,
-          name,
-          email,
-          isVerified: false,
-          avatarUrl: null
-        },
-        settings: defaultSettings,
-        subscription: {
-          planId: 'free',
-          status: 'active'
-        },
+        pendingRegistration: !existing,
         requiresVerification: true,
+        email,
+        name,
         emailDispatched,
         emailProvider: emailResult.provider,
         message: emailDispatched
-          ? 'Verification code sent to your email.'
-          : 'Account created, but verification email could not be delivered right now. Please tap Resend Code or check email settings.'
+          ? 'Verification code sent to your email. Enter the 6-digit code to create your account.'
+          : 'Verification email could not be delivered right now. Tap Resend code to retry.'
       },
       201
     );
   } catch (error: any) {
     console.error('Registration error:', error);
-    return jsonError(c, error?.message || 'Failed to complete registration', 'REGISTRATION_ERROR', 500);
+    return jsonError(c, error?.message || 'Failed to initiate registration', 'REGISTRATION_ERROR', 500);
   }
 });

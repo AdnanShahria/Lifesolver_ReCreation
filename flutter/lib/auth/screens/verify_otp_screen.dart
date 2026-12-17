@@ -42,7 +42,7 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     _emailController = TextEditingController(text: widget.email);
     if (widget.deliveryFailed) {
       _statusMessage =
-          'Account created, but the verification email could not be delivered right now. Tap Resend code to retry.';
+          'The verification email could not be delivered right now. Tap Resend code to retry.';
       _statusIsError = true;
       _secondsRemaining = 0;
     } else {
@@ -114,7 +114,7 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Email verified.')),
+        const SnackBar(content: Text('Account verified.')),
       );
       final isAuthenticated =
           ref.read(authProvider).valueOrNull?.isAuthenticated ?? false;

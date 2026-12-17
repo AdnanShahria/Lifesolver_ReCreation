@@ -55,7 +55,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             _passwordController.text,
           );
       if (!mounted) return;
-      if (!result.user.isVerified) {
+      if (result.requiresVerification ||
+          result.pendingRegistration ||
+          !(result.session?.user.isVerified ?? false)) {
         final deliveryParam =
             result.emailDispatched ? '' : '&deliveryFailed=1';
         context.go(

@@ -130,3 +130,10 @@ export async function signUserToken(
     secret
   );
 }
+
+export async function verifyUserToken(
+  token: string,
+  secret: string
+): Promise<boolean> {
+  return Boolean(await jwt.verify(token, secret));
+}

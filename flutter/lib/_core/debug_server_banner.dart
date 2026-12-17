@@ -173,9 +173,11 @@ class _DebugServerSheetState extends ConsumerState<_DebugServerSheet> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final config = ref.watch(clientConfigProvider).valueOrNull;
+    const usbReverseUrl = 'http://127.0.0.1:8788';
     final activeUrl = Env.apiBaseUrl;
     final isLocalSelected = Env.debugApiBaseUrlOverride == null &&
         activeUrl == Env.localDevApiBaseUrl;
+    final isUsbPhoneSelected = activeUrl == usbReverseUrl;
     final isProdSelected = activeUrl == Env.productionApiBaseUrl;
 
     return SafeArea(
@@ -253,10 +255,19 @@ class _DebugServerSheetState extends ConsumerState<_DebugServerSheet> {
               ),
               const SizedBox(height: 16),
               _ServerOptionTile(
+                icon: LucideIcons.smartphone,
+                title: 'Local USB Phone (adb reverse)',
+                subtitle: usbReverseUrl,
+                selected: isUsbPhoneSelected,
+                enabled: !_switching,
+                onTap: () => _selectServer(usbReverseUrl),
+              ),
+              const SizedBox(height: 10),
+              _ServerOptionTile(
                 icon: LucideIcons.terminal,
-                title: 'Local Wrangler Dev',
+                title: 'Local Android Emulator',
                 subtitle: Env.localDevApiBaseUrl,
-                selected: isLocalSelected,
+                selected: isLocalSelected && !isUsbPhoneSelected,
                 enabled: !_switching,
                 onTap: () => _selectServer(null),
               ),

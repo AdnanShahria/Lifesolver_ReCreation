@@ -70,6 +70,27 @@ void main() {
     });
   });
 
+  group('RegisterResult defensive parsing (deferred OTP flow)', () {
+    test('parses pending registration without JWT token cleanly', () {
+      final reg = RegisterResult.fromJson(
+        {
+          'pendingRegistration': true,
+          'requiresVerification': true,
+          'email': 'pending@example.com',
+          'emailDispatched': true,
+          'message': 'Verification code sent.',
+        },
+        fallbackEmail: 'pending@example.com',
+      );
+
+      expect(reg.session, isNull);
+      expect(reg.pendingRegistration, isTrue);
+      expect(reg.requiresVerification, isTrue);
+      expect(reg.email, 'pending@example.com');
+      expect(reg.emailDispatched, isTrue);
+    });
+  });
+
   group('AuthState', () {
     test('isAuthenticated requires authenticated status and non-null user', () {
       const noUser = AuthState(status: AuthStatus.authenticated);

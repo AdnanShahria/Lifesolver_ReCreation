@@ -37,6 +37,29 @@ interface AuthResponse {
   message?: string;
 }
 
+interface RegisterResponse {
+  token?: string;
+  user?: User;
+  email?: string;
+  name?: string;
+  settings?: UserSettings | null;
+  subscription?: UserSubscription | null;
+  pendingRegistration?: boolean;
+  requiresVerification?: boolean;
+  emailDispatched?: boolean;
+  message?: string;
+}
+
+interface VerifyOtpResponse {
+  verified: boolean;
+  purpose?: string;
+  token?: string;
+  user?: User;
+  settings?: UserSettings | null;
+  subscription?: UserSubscription | null;
+  message?: string;
+}
+
 interface MeResponse {
   user: User;
   settings: UserSettings | null;
@@ -56,7 +79,16 @@ interface AuthContextType {
   startGoogleAuth: (mode?: 'login' | 'register') => Promise<void>;
   exchangeGoogleOAuthCode: (oauthCode: string) => Promise<User>;
   loginWithGoogleCredential: (credential: string) => Promise<User>;
-  register: (name: string, email: string, password: string) => Promise<{ user: User; requiresVerification: boolean }>;
+  register: (
+    name: string,
+    email: string,
+    password: string,
+  ) => Promise<{
+    user: User | null;
+    email: string;
+    requiresVerification: boolean;
+    emailDispatched: boolean;
+  }>;
   verifyOtp: (email: string, otpCode: string, purpose?: 'verification' | 'reset_password' | 'detox') => Promise<boolean>;
   resendOtp: (email: string, purpose?: 'verification' | 'reset_password' | 'detox') => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
@@ -297,15 +329,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const register = async (name: string, email: string, password: string): Promise<{ user: User; requiresVerification: boolean }> => {
+  const register = async (
+    name: string,
+    email: string,
+    password: string,
+  ): Promise<{
+    user: User | null;
+    email: string;
+    requiresVerification: boolean;
+    emailDispatched: boolean;
+  }> => {
     setIsLoading(true);
     try {
-      const res = await api.post<AuthResponse>('/api/auth/register', { name, email, password });
-      login(res.token, res.user);
-      applySessionMetadata(res.settings, res.subscription);
+      const res = await api.post<RegisterResponse>('/api/auth/register', { name, email, password });
+      const requiresVerification = Boolean(
+        res.requiresVerification || res.pendingRegistration || !res.token || !res.user,
+      );
+      if (!requiresVerification && res.token && res.user) {
+        login(res.token, res.user);
+        applySessionMetadata(res.settings, res.subscription);
+      }
       return {
-        user: res.user,
-        requiresVerification: Boolean(res.requiresVerification)
+        user: res.user ?? null,
+        email: res.email ?? email,
+        requiresVerification,
+        emailDispatched: res.emailDispatched ?? true,
       };
     } finally {
       setIsLoading(false);
@@ -319,12 +367,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<boolean> => {
     setIsLoading(true);
     try {
-      const res = await api.post<{ verified: boolean }>('/api/auth/verify-otp', {
+      const res = await api.post<VerifyOtpResponse>('/api/auth/verify-otp', {
         email,
         otpCode,
         purpose
       });
-      if (res.verified && user) {
+      if (res.verified && res.token && res.user) {
+        login(res.token, res.user);
+        applySessionMetadata(res.settings, res.subscription);
+      } else if (res.verified && user) {
         const updated = { ...user, isVerified: true };
         setUser(updated);
         localStorage.setItem('ls_user', JSON.stringify(updated));

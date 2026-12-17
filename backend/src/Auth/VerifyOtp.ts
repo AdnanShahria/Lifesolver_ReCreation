@@ -2,9 +2,14 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq, and, desc } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { otpsTable, usersTable } from '@lifesolver/database';
+import { otpsTable, usersTable, settingsTable, subscriptionsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
-import { timingSafeEqual } from './crypto';
+import { signUserToken, timingSafeEqual } from './crypto';
+import {
+  buildDefaultUserRecords,
+  deletePendingRegistration,
+  getPendingRegistration
+} from './pending_registration';
 import type { Env, AppVariables } from '../types';
 
 export const verifyOtpRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -69,21 +74,110 @@ verifyOtpRoute.post('/verify-otp', async (c) => {
       );
     }
 
-    // On successful verification
     if (purpose === 'verification') {
+      const existingUser = await db
+        .select()
+        .from(usersTable)
+        .where(eq(usersTable.email, email))
+        .get();
+
+      if (!existingUser) {
+        const pending = await getPendingRegistration(c.env, email);
+        if (!pending) {
+          await db.delete(otpsTable).where(eq(otpsTable.id, otpRecord.id));
+          return jsonError(
+            c,
+            'Your signup session expired. Please create your account again.',
+            'REGISTRATION_EXPIRED',
+            400
+          );
+        }
+
+        const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+        const { defaultSettings, defaultSubscription } = buildDefaultUserRecords(userId);
+
+        await db.batch([
+          db.insert(usersTable).values({
+            id: userId,
+            name: pending.name,
+            email: pending.email,
+            passwordHash: pending.passwordHash,
+            passwordSalt: pending.passwordSalt,
+            preferences: '{}',
+            avatarUrl: null,
+            isVerified: 1
+          }),
+          db.insert(settingsTable).values(defaultSettings),
+          db.insert(subscriptionsTable).values(defaultSubscription)
+        ]);
+
+        await deletePendingRegistration(c.env, email);
+        await db.delete(otpsTable).where(eq(otpsTable.id, otpRecord.id));
+
+        const token = await signUserToken(
+          { id: userId, email: pending.email, name: pending.name },
+          c.env.JWT_SECRET
+        );
+
+        return jsonOk(c, {
+          verified: true,
+          purpose,
+          token,
+          user: {
+            id: userId,
+            name: pending.name,
+            email: pending.email,
+            isVerified: true,
+            avatarUrl: null
+          },
+          settings: defaultSettings,
+          subscription: defaultSubscription,
+          message: 'Account created and verified successfully.'
+        });
+      }
+
+      // Legacy unverified user row: mark verified and issue session token
       await db
         .update(usersTable)
         .set({ isVerified: 1 })
-        .where(eq(usersTable.email, email));
+        .where(eq(usersTable.id, existingUser.id));
+
+      await deletePendingRegistration(c.env, email);
+      await db.delete(otpsTable).where(eq(otpsTable.id, otpRecord.id));
+
+      const [token, settings, subscription] = await Promise.all([
+        signUserToken(
+          { id: existingUser.id, email: existingUser.email, name: existingUser.name },
+          c.env.JWT_SECRET
+        ),
+        db.select().from(settingsTable).where(eq(settingsTable.userId, existingUser.id)).get(),
+        db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, existingUser.id)).get()
+      ]);
+
+      return jsonOk(c, {
+        verified: true,
+        purpose,
+        token,
+        user: {
+          id: existingUser.id,
+          name: existingUser.name,
+          email: existingUser.email,
+          isVerified: true,
+          avatarUrl: existingUser.avatarUrl
+        },
+        settings: settings || null,
+        subscription: subscription || { planId: 'free', status: 'active' },
+        message: 'Email verified successfully.'
+      });
     }
 
-    // Delete used OTP
+    // Delete used OTP for non-registration purposes (reset_password, detox)
     await db.delete(otpsTable).where(eq(otpsTable.id, otpRecord.id));
 
     return jsonOk(c, {
       verified: true,
       purpose,
-      message: purpose === 'verification' ? 'Email verified successfully.' : 'Code validated.'
+      message: 'Code validated.'
     });
   } catch (error: any) {
     console.error('Verify OTP error:', error);

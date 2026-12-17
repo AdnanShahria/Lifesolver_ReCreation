@@ -42,6 +42,15 @@ loginRoute.post('/login', async (c) => {
       return jsonError(c, 'Invalid email or password', 'INVALID_CREDENTIALS', 401);
     }
 
+    if (!user.isVerified) {
+      return jsonError(
+        c,
+        'Please verify your email with the 6-digit OTP code before signing in.',
+        'EMAIL_NOT_VERIFIED',
+        403
+      );
+    }
+
     // Issue JWT Token & fetch user settings/subscription in parallel
     const [token, settings, subscription] = await Promise.all([
       signUserToken(

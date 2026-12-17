@@ -141,7 +141,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else if (mode === 'register') {
         const result = await register(name, email, password);
         if (result.requiresVerification) {
-          setSuccessMessage('Account created. Enter the 6-digit code sent to your email.');
+          setSuccessMessage('Verification code sent. Enter the 6-digit code from your email to create your account.');
           setMode('verify-otp');
         } else {
           onClose();
