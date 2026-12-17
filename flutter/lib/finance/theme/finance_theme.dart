@@ -92,9 +92,9 @@ class FinanceColors extends ThemeExtension<FinanceColors> {
     bgPrimary: Color(0xFFFFFFFF),
     bgSecondary: Color(0xFFF7F7F7),
     bgTertiary: Color(0xFFEBEBEB),
-    glassCardBg: Color(0xBDFFFFFF), // ~74% white
-    glassCardBorder: Color(0xC7FFFFFF), // ~78% white
-    glassPillBg: Color(0xC2FFFFFF), // ~76% white
+    glassCardBg: Color(0xD9FFFFFF),
+    glassCardBorder: Color(0xC7FFFFFF),
+    glassPillBg: Color(0xCCFFFFFF),
     textPrimary: Color(0xFF0A0A0A),
     textSecondary: Color(0xFF737373),
     textTertiary: Color(0xFFA3A3A3),
@@ -127,13 +127,13 @@ class FinanceColors extends ThemeExtension<FinanceColors> {
   static const dark = FinanceColors(
     brightness: Brightness.dark,
     canvasBg: Color(0xFF000000),
-    bgFull: Color(0xFF0A0B0E),
+    bgFull: Color(0xFF050507),
     bgPrimary: Color(0xFF121318),
     bgSecondary: Color(0xFF0D0E12),
     bgTertiary: Color(0xFF1A1C24),
-    glassCardBg: Color(0xEB0D0E12),
-    glassCardBorder: Color(0x14FFFFFF),
-    glassPillBg: Color(0xEB101116),
+    glassCardBg: Color(0xF012141B),
+    glassCardBorder: Color(0x21FFFFFF),
+    glassPillBg: Color(0xEB13151C),
     textPrimary: Color(0xFFFAFAFA),
     textSecondary: Color(0xFFA1A1AA),
     textTertiary: Color(0xFF71717A),
@@ -168,6 +168,46 @@ class FinanceColors extends ThemeExtension<FinanceColors> {
     if (ext != null) return ext;
     return Theme.of(context).brightness == Brightness.dark ? dark : light;
   }
+
+  /// Unified card surface gradient shared across Overview KPIs, Goals, Activity, and all Finance panels.
+  LinearGradient get cardSurfaceGradient => isDark
+      ? const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xF2181A22),
+            Color(0xEE111319),
+            Color(0xF50B0C10),
+          ],
+          stops: [0.0, 0.52, 1.0],
+        )
+      : const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xE6FFFFFF),
+            Color(0xCCF6F8FB),
+          ],
+        );
+
+  /// Unified subtle pill/dock surface gradient.
+  LinearGradient get pillSurfaceGradient => isDark
+      ? const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xEB191B23),
+            Color(0xEB0E1015),
+          ],
+        )
+      : const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xD9FFFFFF),
+            Color(0xC2F1F5F9),
+          ],
+        );
 
   @override
   FinanceColors copyWith({Brightness? brightness}) {

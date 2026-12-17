@@ -51,6 +51,11 @@ class CategoryVisualStyle {
     required this.darkBg,
     required this.borderColor,
   });
+
+  LinearGradient get gradient => FinanceCategoryUtils.dynamicGradient(color);
+
+  LinearGradient softGradient(bool isDark) =>
+      FinanceCategoryUtils.dynamicSoftGradient(color, isDark: isDark);
 }
 
 class AccountChipVisualStyle {
@@ -251,6 +256,66 @@ class FinanceCategoryUtils {
     } catch (_) {
       return fallback;
     }
+  }
+
+  /// Dynamic harmonious gradient derived from any base accent color.
+  static LinearGradient dynamicGradient(Color base) {
+    final hsl = HSLColor.fromColor(base);
+    if (hsl.saturation < 0.08) {
+      return LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [base, base.withValues(alpha: 0.65)],
+      );
+    }
+    final double h = hsl.hue;
+    final double shift = (h >= 75 && h <= 185)
+        ? 24.0
+        : (h >= 295 || h <= 24)
+            ? -26.0
+            : (h >= 186 && h <= 294)
+                ? 22.0
+                : -20.0;
+    final Color start = HSLColor.fromAHSL(
+      1.0,
+      h,
+      (hsl.saturation * 0.96).clamp(0.42, 0.94),
+      (hsl.lightness * 1.06).clamp(0.44, 0.62),
+    ).toColor();
+    final Color end = HSLColor.fromAHSL(
+      1.0,
+      (h + shift) % 360.0,
+      (hsl.saturation * 0.90).clamp(0.40, 0.90),
+      (hsl.lightness * 0.82).clamp(0.32, 0.50),
+    ).toColor();
+    return LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [start, end],
+    );
+  }
+
+  static LinearGradient dynamicSoftGradient(Color base, {required bool isDark}) {
+    final hsl = HSLColor.fromColor(base);
+    final double shift = (hsl.hue >= 295 || hsl.hue <= 24) ? -26.0 : 24.0;
+    final Color secondary = hsl.saturation < 0.08
+        ? base
+        : HSLColor.fromAHSL(
+            1.0,
+            (hsl.hue + shift) % 360.0,
+            hsl.saturation,
+            hsl.lightness,
+          ).toColor();
+    final double a1 = isDark ? 0.24 : 0.16;
+    final double a2 = isDark ? 0.10 : 0.07;
+    return LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        base.withValues(alpha: a1),
+        secondary.withValues(alpha: a2),
+      ],
+    );
   }
 
   /// Exact port of Web `getCategoryStyle(categoryName)` from `LedgerTable.tsx`.

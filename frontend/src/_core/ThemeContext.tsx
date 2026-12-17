@@ -12,10 +12,14 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // White / Light mode is the default across the entire application
+  // Dark / Black mode is the default across the entire application
   const [theme, setThemeState] = useState<Theme>(() => {
-    const saved = localStorage.getItem('lifesolver_theme') as Theme | null;
-    return saved === 'dark' ? 'dark' : 'light';
+    try {
+      const saved = localStorage.getItem('lifesolver_theme') as Theme | null;
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
   });
 
   const applyThemeToDOM = useCallback((currentTheme: Theme) => {

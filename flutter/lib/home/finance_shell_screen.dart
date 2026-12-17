@@ -204,6 +204,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
         case FinanceTab.savings:
         case FinanceTab.bills:
         case FinanceTab.loans:
+        case FinanceTab.categories:
           _searchScope = activeTab.name;
           break;
         default:
@@ -845,7 +846,7 @@ class _MobileBottomNavDock extends StatelessWidget {
           height: 58,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
           decoration: BoxDecoration(
-            color: c.glassPillBg,
+            gradient: c.pillSurfaceGradient,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: c.isDark
@@ -1007,6 +1008,7 @@ class _InlineFinanceSearchPanel extends ConsumerWidget {
     (id: 'savings', label: 'Pots'),
     (id: 'bills', label: 'Bills'),
     (id: 'loans', label: 'Loans'),
+    (id: 'categories', label: 'Categories'),
   ];
 
   @override
@@ -1086,12 +1088,24 @@ class _InlineFinanceSearchPanel extends ConsumerWidget {
             .toList()
         : <LoanModel>[];
 
+    final allCats = (scope == 'all' || scope == 'categories')
+        ? FinanceCategoryUtils.getStoredCategories([
+            for (final t in transactions)
+              if (t.category.trim().isNotEmpty) t.category,
+          ])
+        : const <FinanceCategoryItem>[];
+    final matchedCategories = allCats
+        .where((cat) => q.isEmpty || cat.name.toLowerCase().contains(q))
+        .take(6)
+        .toList();
+
     final totalCount = matchedAccounts.length +
         matchedTx.length +
         matchedBudgets.length +
         matchedPots.length +
         matchedBills.length +
-        matchedLoans.length;
+        matchedLoans.length +
+        matchedCategories.length;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -1460,6 +1474,57 @@ class _InlineFinanceSearchPanel extends ConsumerWidget {
                                     ),
                                   ),
                                 )),
+                            const SizedBox(height: 6),
+                          ],
+                          if (matchedCategories.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Categories', matchedCategories.length),
+                            const SizedBox(height: 6),
+                            ...matchedCategories.map((cat) {
+                              final style = FinanceCategoryUtils.getCategoryStyle(cat.name);
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: TdPressable(
+                                  onTap: () => onSelectTab(FinanceTab.categories),
+                                  child: AstryxInsetSurface(
+                                    borderRadius: 12,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 28,
+                                          height: 28,
+                                          decoration: BoxDecoration(
+                                            gradient: style.softGradient(c.isDark),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: style.borderColor),
+                                          ),
+                                          child: Icon(style.icon, size: 13, color: style.color),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            cat.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        Icon(
+                                          LucideIcons.chevronRight,
+                                          size: 14,
+                                          color: c.textTertiary,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
                           ],
                         ],
                       ),

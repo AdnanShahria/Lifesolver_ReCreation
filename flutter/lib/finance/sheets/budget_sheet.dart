@@ -46,7 +46,8 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
     'Miscellaneous',
   ];
 
-  static const List<int> _limitPresets = [1000, 3000, 5000, 10000];
+  static const List<int> _categoryLimitPresets = [1000, 3000, 5000, 10000];
+  static const List<int> _overallLimitPresets = [3000, 5000, 10000, 20000, 50000];
   static const List<({String days, String label})> _durationPresets = [
     (days: '7', label: '7 days'),
     (days: '14', label: '14 days'),
@@ -60,6 +61,7 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
   final _durationCtrl = TextEditingController(text: '30');
   final _notesCtrl = TextEditingController();
 
+  String _budgetType = 'overall'; // 'overall' (Monthly/Period) | 'category'
   String _categoryMode = 'Food & Dining';
   String _period = 'monthly';
   String _startDate = DateTime.now().toIso8601String().substring(0, 10);
@@ -86,8 +88,9 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
       _targetCtrl.text = b.targetAmount == b.targetAmount.roundToDouble()
           ? b.targetAmount.toStringAsFixed(0)
           : b.targetAmount.toStringAsFixed(2);
+      _budgetType = b.isOverallPeriod ? 'overall' : 'category';
       final opts = _buildCategoryOptions();
-      final cat = b.category ?? 'Food & Dining';
+      final cat = b.isOverallPeriod ? 'Food & Dining' : (b.category ?? 'Food & Dining');
       if (opts.contains(cat)) {
         _categoryMode = cat;
       } else {
@@ -102,12 +105,12 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
           ? byId
           : FinanceCustomMetaStore.getBudgetExtendedMeta(b.name);
       final fallbackDays = _period == 'weekly' ? 7 : (_period == 'yearly' ? 365 : 30);
-      _durationCtrl.text = '${meta.durationDays ?? fallbackDays}';
+      _durationCtrl.text = '${meta.durationDays ?? b.durationDays ?? fallbackDays}';
       _startDate = meta.startDate ?? b.startDate ?? DateTime.now().toIso8601String().substring(0, 10);
-      _warningThreshold = '${meta.warningThreshold ?? 80}';
-      _rollover = meta.rollover ?? false;
-      _notesCtrl.text = meta.notes ?? '';
-      _showAdvanced = (meta.notes?.isNotEmpty ?? false) || (meta.rollover ?? false);
+      _warningThreshold = '${meta.warningThreshold ?? b.warningThreshold ?? 80}';
+      _rollover = meta.rollover ?? b.rollover;
+      _notesCtrl.text = meta.notes ?? b.notes ?? '';
+      _showAdvanced = _notesCtrl.text.isNotEmpty || _rollover;
     }
   }
 
@@ -168,9 +171,11 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
       return;
     }
 
-    final effectiveCategory = _categoryMode == '__custom__'
-        ? (_customCatCtrl.text.trim().isNotEmpty ? _customCatCtrl.text.trim() : name)
-        : _categoryMode;
+    final effectiveCategory = _budgetType == 'overall'
+        ? BudgetModel.overallPeriodCategory
+        : (_categoryMode == '__custom__'
+            ? (_customCatCtrl.text.trim().isNotEmpty ? _customCatCtrl.text.trim() : name)
+            : _categoryMode);
     final days = int.tryParse(_durationCtrl.text.trim()) ?? 30;
     final endDate = _addDaysIso(_startDate, days);
     final threshold = int.tryParse(_warningThreshold) ?? 80;
@@ -191,25 +196,27 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
         notes: notesText.isEmpty ? null : notesText,
       );
 
+      final payload = <String, dynamic>{
+        'name': name,
+        'targetAmount': numAmount,
+        'category': effectiveCategory,
+        'period': _period,
+        'startDate': _startDate,
+        'endDate': endDate,
+        'durationDays': days,
+        'warningThreshold': threshold,
+        'rollover': _rollover,
+        'notes': notesText.isEmpty ? null : notesText,
+        'isSpecial': _isSpecial,
+      };
+
       final notifier = ref.read(budgetsProvider.notifier);
       if (_isEditing && widget.budgetToEdit != null) {
-        await notifier.updateBudget(widget.budgetToEdit!.id, {
-          'name': name,
-          'targetAmount': numAmount,
-          'category': effectiveCategory,
-          'period': _period,
-          'isSpecial': _isSpecial,
-        });
+        await notifier.updateBudget(widget.budgetToEdit!.id, payload);
         await FinanceCustomMetaStore.saveBudgetExtendedMeta(widget.budgetToEdit!.id, meta);
         await FinanceCustomMetaStore.saveBudgetExtendedMeta(name, meta);
       } else {
-        final created = await notifier.createBudget({
-          'name': name,
-          'targetAmount': numAmount,
-          'category': effectiveCategory,
-          'period': _period,
-          'isSpecial': _isSpecial,
-        });
+        final created = await notifier.createBudget(payload);
         if (created.id.isNotEmpty) {
           await FinanceCustomMetaStore.saveBudgetExtendedMeta(created.id, meta);
         }
@@ -243,16 +250,19 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
     final budgetsData = ref.watch(budgetsProvider).valueOrNull;
     final monthlyBudget = budgetsData?.monthlyBudget;
     final existingAllocated = (budgetsData?.budgets ?? const <BudgetModel>[])
-        .where((b) => b.id != widget.budgetToEdit?.id)
+        .where((b) => b.id != widget.budgetToEdit?.id && !b.isOverallPeriod)
         .fold<double>(0.0, (sum, b) => sum + b.targetAmount);
     ref.watch(financeMetaVersionProvider);
     final categoryOptions = _buildCategoryOptions();
     final numFmt = NumberFormat('#,##0');
     final days = int.tryParse(_durationCtrl.text.trim()) ?? 30;
     final endDate = _addDaysIso(_startDate, days);
+    final limitPresets = _budgetType == 'overall'
+        ? _overallLimitPresets
+        : _categoryLimitPresets;
 
     return FinanceModalSheet(
-      title: _isEditing ? 'Edit Category Budget' : 'New Category Budget',
+      title: _isEditing ? 'Edit Budget' : 'New Budget',
       footer: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
@@ -318,104 +328,145 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
             const SizedBox(height: 12),
           ],
 
-          // Label + Matched category
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const FieldLabel('Budget label'),
-                    TextField(
-                      controller: _nameCtrl,
-                      style: TextStyle(fontSize: 13, color: c.textPrimary),
-                      decoration: const InputDecoration(
-                        hintText: 'e.g. Dining Out & Takeaway',
-                      ),
-                    ),
-                  ],
-                ),
+          // Budget Type: Monthly Budget vs Category Budget
+          const FieldLabel('Budget type'),
+          BoardSegmentedControl<String>(
+            value: _budgetType,
+            items: [
+              (
+                value: 'overall',
+                label: 'Monthly Budget',
+                icon: LucideIcons.calendarDays,
+                activeColor: c.amber,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const FieldLabel('Matched category'),
-                    Container(
-                      height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: c.bgTertiary,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: c.borderButton),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _categoryMode == '__custom__' || categoryOptions.contains(_categoryMode)
-                              ? _categoryMode
-                              : categoryOptions.first,
-                          isExpanded: true,
-                          dropdownColor: c.bgPrimary,
-                          icon: Icon(LucideIcons.chevronDown, size: 14, color: c.textSecondary),
-                          items: [
-                            ...categoryOptions.map((cat) {
-                              final style = FinanceCategoryUtils.getCategoryStyle(cat);
-                              return DropdownMenuItem<String>(
-                                value: cat,
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 20,
-                                      height: 20,
-                                      decoration: BoxDecoration(
-                                        color: style.color.withValues(alpha: 0.14),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(style.icon, size: 11, color: style.color),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        cat,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 12, color: c.textPrimary),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
-                            DropdownMenuItem<String>(
-                              value: '__custom__',
-                              child: Text(
-                                '+ Custom category',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.accent),
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setState(() => _categoryMode = v);
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              (
+                value: 'category',
+                label: 'Category Budget',
+                icon: LucideIcons.tag,
+                activeColor: c.accent,
               ),
             ],
+            onChanged: (v) => setState(() => _budgetType = v),
           ),
+          const SizedBox(height: 6),
+          Text(
+            _budgetType == 'overall'
+                ? 'Overall spending budget for a month, week, or custom period (e.g. August Budget, This Week\'s Budget).'
+                : 'Spending cap for a specific category such as Food & Dining or Shopping.',
+            style: FinanceTypography.body(fontSize: 11.5, color: c.textSecondary),
+          ),
+          const SizedBox(height: 12),
 
-          if (_categoryMode == '__custom__') ...[
-            const SizedBox(height: 12),
-            const FieldLabel('Custom category name'),
+          if (_budgetType == 'overall') ...[
+            const FieldLabel('Budget label'),
             TextField(
-              controller: _customCatCtrl,
+              controller: _nameCtrl,
               style: TextStyle(fontSize: 13, color: c.textPrimary),
-              decoration: const InputDecoration(hintText: 'e.g. Freelance Gear'),
+              decoration: InputDecoration(
+                hintText: _period == 'weekly'
+                    ? "e.g. This Week's Budget"
+                    : (_period == 'yearly' ? 'e.g. 2026 Annual Budget' : 'e.g. August Budget'),
+              ),
             ),
+          ] else ...[
+            // Label + Matched category
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FieldLabel('Budget label'),
+                      TextField(
+                        controller: _nameCtrl,
+                        style: TextStyle(fontSize: 13, color: c.textPrimary),
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. Dining Out & Takeaway',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FieldLabel('Matched category'),
+                      Container(
+                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: c.bgTertiary,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: c.borderButton),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: _categoryMode == '__custom__' || categoryOptions.contains(_categoryMode)
+                                ? _categoryMode
+                                : categoryOptions.first,
+                            isExpanded: true,
+                            dropdownColor: c.bgPrimary,
+                            icon: Icon(LucideIcons.chevronDown, size: 14, color: c.textSecondary),
+                            items: [
+                              ...categoryOptions.map((cat) {
+                                final style = FinanceCategoryUtils.getCategoryStyle(cat);
+                                return DropdownMenuItem<String>(
+                                  value: cat,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 20,
+                                        height: 20,
+                                        decoration: BoxDecoration(
+                                          color: style.color.withValues(alpha: 0.14),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Icon(style.icon, size: 11, color: style.color),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          cat,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 12, color: c.textPrimary),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                              DropdownMenuItem<String>(
+                                value: '__custom__',
+                                child: Text(
+                                  '+ Custom category',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.accent),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _categoryMode = v);
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (_categoryMode == '__custom__') ...[
+              const SizedBox(height: 12),
+              const FieldLabel('Custom category name'),
+              TextField(
+                controller: _customCatCtrl,
+                style: TextStyle(fontSize: 13, color: c.textPrimary),
+                decoration: const InputDecoration(hintText: 'e.g. Freelance Gear'),
+              ),
+            ],
           ],
 
           const SizedBox(height: 12),
@@ -432,7 +483,7 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: _limitPresets.map((preset) {
+            children: limitPresets.map((preset) {
               return TdPressable(
                 onTap: () => setState(() => _targetCtrl.text = '$preset'),
                 borderRadius: BorderRadius.circular(999),
@@ -605,7 +656,7 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
                 ),
                 const SizedBox(width: 5),
                 Text(
-                  _showAdvanced ? 'Hide advanced rules' : 'Alert threshold, rollover & notes',
+                  _showAdvanced ? 'Hide advanced options' : 'Alert threshold, rollover & notes',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.accent),
                 ),
               ],

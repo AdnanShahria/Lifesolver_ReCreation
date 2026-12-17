@@ -44,7 +44,9 @@ const BUDGET_CATEGORIES = [
   'Miscellaneous',
 ];
 
-const LIMIT_PRESETS = [1000, 3000, 5000, 10000];
+const CATEGORY_LIMIT_PRESETS = [1000, 3000, 5000, 10000];
+const OVERALL_LIMIT_PRESETS = [3000, 5000, 10000, 20000, 50000];
+const OVERALL_CATEGORIES = new Set(['__overall__', '__monthly_overall__']);
 const DURATION_PRESETS = [
   { days: '7', label: '7 days' },
   { days: '14', label: '14 days' },
@@ -79,6 +81,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
     return Array.from(set);
   }, [financeCategories]);
 
+  const [budgetType, setBudgetType] = useState<'overall' | 'category'>('overall');
   const [name, setName] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
   const [categoryMode, setCategoryMode] = useState<string>('Food & Dining');
@@ -101,7 +104,10 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
     if (budgetToEdit) {
       setName(budgetToEdit.name || '');
       setTargetAmount(String(budgetToEdit.targetAmount ?? ''));
-      const cat = budgetToEdit.category || 'Food & Dining';
+      const rawCat = (budgetToEdit.category || '').trim();
+      const isOverall = OVERALL_CATEGORIES.has(rawCat.toLowerCase());
+      setBudgetType(isOverall ? 'overall' : 'category');
+      const cat = isOverall ? 'Food & Dining' : rawCat || 'Food & Dining';
       if (categoryOptions.includes(cat)) {
         setCategoryMode(cat);
         setCustomCategory('');
@@ -121,6 +127,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       setNotes(meta.notes || '');
       setShowAdvanced(Boolean(meta.notes || meta.rollover));
     } else {
+      setBudgetType('overall');
       setName('');
       setTargetAmount('');
       setCategoryMode('Food & Dining');
@@ -137,9 +144,13 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
   }, [isOpen, budgetToEdit, categoryOptions]);
 
   const effectiveCategory =
-    categoryMode === '__custom__'
-      ? customCategory.trim() || name.trim() || 'General'
-      : categoryMode;
+    budgetType === 'overall'
+      ? '__overall__'
+      : categoryMode === '__custom__'
+        ? customCategory.trim() || name.trim() || 'General'
+        : categoryMode;
+  const limitPresets =
+    budgetType === 'overall' ? OVERALL_LIMIT_PRESETS : CATEGORY_LIMIT_PRESETS;
 
   const endDate = useMemo(
     () => addDaysIso(startDate, parseInt(durationDays, 10) || 30),
@@ -237,63 +248,108 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       isDismissable={!isSaving}
     >
       <ModalHeader
-        title={isEditing ? 'Edit Category Budget' : 'New Category Budget'}
+        title={isEditing ? 'Edit Budget' : 'New Budget'}
         titleClassName="text-text-secondary/75"
       />
 
       <ModalBody>
         <form id={formId} onSubmit={handleSubmit} className="space-y-3 py-0.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <Label className={SOFT_FIELD_LABEL}>Budget type</Label>
+            <SegmentedControl
+              aria-label="Budget type"
+              selectedKeys={[budgetType]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next === 'overall' || next === 'category') {
+                  setBudgetType(next);
+                }
+              }}
+              className="grid w-full grid-cols-2"
+            >
+              <SegmentedControlItem id="overall" className="justify-center">
+                Monthly Budget
+              </SegmentedControlItem>
+              <SegmentedControlItem id="category" className="justify-center">
+                Category Budget
+              </SegmentedControlItem>
+            </SegmentedControl>
+            <p className="text-[11px] text-text-tertiary">
+              {budgetType === 'overall'
+                ? 'Overall spending budget for a month, week, or custom period (e.g. August Budget, This Week\'s Budget).'
+                : 'Spending limit for a specific category like Food & Dining or Shopping.'}
+            </p>
+          </div>
+
+          {budgetType === 'overall' ? (
             <Input
               label={<span className={SOFT_FIELD_LABEL}>Budget label</span>}
-              placeholder="e.g. Dining Out & Takeaway"
+              placeholder={
+                period === 'weekly'
+                  ? "e.g. This Week's Budget"
+                  : period === 'yearly'
+                    ? 'e.g. 2026 Annual Budget'
+                    : 'e.g. August Budget'
+              }
               value={name}
               onChange={setName}
               isRequired
             />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <Input
+                  label={<span className={SOFT_FIELD_LABEL}>Budget label</span>}
+                  placeholder="e.g. Dining Out & Takeaway"
+                  value={name}
+                  onChange={setName}
+                  isRequired
+                />
 
-            <Select
-              label={<span className={SOFT_FIELD_LABEL}>Matched category</span>}
-              selectedKey={categoryMode}
-              onSelectionChange={(key) => {
-                if (key != null) setCategoryMode(String(key));
-              }}
-              className="w-full"
-              triggerClassName="w-full h-9"
-              popoverClassName="w-(--trigger-width)"
-            >
-              {categoryOptions.map((cat) => {
-                const style = getCategoryStyle(cat);
-                const Icon = style.icon;
-                return (
-                  <SelectItem key={cat} id={cat} textValue={cat}>
-                    <span
-                      className="flex size-5 shrink-0 items-center justify-center rounded-full"
-                      style={{
-                        color: style.color,
-                        backgroundColor: `${style.color}1a`,
-                      }}
-                    >
-                      <Icon className="size-3" />
-                    </span>
-                    <span className="truncate">{cat}</span>
+                <Select
+                  label={<span className={SOFT_FIELD_LABEL}>Matched category</span>}
+                  selectedKey={categoryMode}
+                  onSelectionChange={(key) => {
+                    if (key != null) setCategoryMode(String(key));
+                  }}
+                  className="w-full"
+                  triggerClassName="w-full h-9"
+                  popoverClassName="w-(--trigger-width)"
+                >
+                  {categoryOptions.map((cat) => {
+                    const style = getCategoryStyle(cat);
+                    const Icon = style.icon;
+                    return (
+                      <SelectItem key={cat} id={cat} textValue={cat}>
+                        <span
+                          className="flex size-5 shrink-0 items-center justify-center rounded-full"
+                          style={{
+                            color: style.color,
+                            backgroundColor: `${style.color}1a`,
+                          }}
+                        >
+                          <Icon className="size-3" />
+                        </span>
+                        <span className="truncate">{cat}</span>
+                      </SelectItem>
+                    );
+                  })}
+                  <SelectItem id="__custom__" textValue="Custom category">
+                    + Custom category
                   </SelectItem>
-                );
-              })}
-              <SelectItem id="__custom__" textValue="Custom category">
-                + Custom category
-              </SelectItem>
-            </Select>
-          </div>
+                </Select>
+              </div>
 
-          {categoryMode === '__custom__' && (
-            <Input
-              label={<span className={SOFT_FIELD_LABEL}>Custom category name</span>}
-              placeholder="e.g. Freelance Gear"
-              value={customCategory}
-              onChange={setCustomCategory}
-              isRequired
-            />
+              {categoryMode === '__custom__' && (
+                <Input
+                  label={<span className={SOFT_FIELD_LABEL}>Custom category name</span>}
+                  placeholder="e.g. Freelance Gear"
+                  value={customCategory}
+                  onChange={setCustomCategory}
+                  isRequired
+                />
+              )}
+            </>
           )}
 
           <div className="space-y-1.5">
@@ -308,7 +364,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
               isRequired
             />
             <div className="flex flex-wrap items-center gap-1.5">
-              {LIMIT_PRESETS.map((preset) => (
+              {limitPresets.map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -405,7 +461,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
             ) : (
               <RiArrowDownSLine className="size-4" aria-hidden />
             )}
-            <span>{showAdvanced ? 'Hide advanced rules' : 'Alert threshold, rollover & notes'}</span>
+            <span>{showAdvanced ? 'Hide advanced options' : 'Alert threshold, rollover & notes'}</span>
           </button>
 
           {showAdvanced && (

@@ -34,8 +34,7 @@ class FinanceGlassCard extends StatelessWidget {
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
           decoration: BoxDecoration(
-            color: c.glassCardBg,
-            gradient: tintGradient,
+            gradient: c.cardSurfaceGradient,
             borderRadius: radius,
             border: Border.all(color: borderColor ?? c.glassCardBorder),
             boxShadow: [
@@ -46,8 +45,25 @@ class FinanceGlassCard extends StatelessWidget {
               ),
             ],
           ),
-          padding: padding,
-          child: child,
+          child: Stack(
+            children: [
+              if (tintGradient != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: tintGradient,
+                        borderRadius: radius,
+                      ),
+                    ),
+                  ),
+                ),
+              if (padding != null)
+                Padding(padding: padding!, child: child)
+              else
+                child,
+            ],
+          ),
         ),
       ),
     );
@@ -87,9 +103,10 @@ class FinanceGlassPill extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: backgroundColor ?? c.glassPillBg,
+            color: backgroundColor,
+            gradient: backgroundColor == null ? c.pillSurfaceGradient : null,
             borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: borderColor ?? c.borderButton),
+            border: Border.all(color: borderColor ?? c.glassCardBorder),
             boxShadow: [
               BoxShadow(
                 color: c.shadowColor,
@@ -151,8 +168,7 @@ class _SpotlightCardState extends State<SpotlightCard> {
               Container(
                 width: double.infinity,
                 decoration: BoxDecoration(
-                  color: c.glassCardBg,
-                  gradient: widget.tintGradient,
+                  gradient: c.cardSurfaceGradient,
                   borderRadius: radius,
                   border: Border.all(color: widget.borderColor ?? c.glassCardBorder),
                   boxShadow: [
@@ -163,8 +179,25 @@ class _SpotlightCardState extends State<SpotlightCard> {
                     ),
                   ],
                 ),
-                padding: widget.padding,
-                child: widget.child,
+                child: Stack(
+                  children: [
+                    if (widget.tintGradient != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: widget.tintGradient,
+                              borderRadius: radius,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (widget.padding != null)
+                      Padding(padding: widget.padding!, child: widget.child)
+                    else
+                      widget.child,
+                  ],
+                ),
               ),
               if (_localPos != null)
                 Positioned.fill(

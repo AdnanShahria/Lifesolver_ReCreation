@@ -300,19 +300,11 @@ class FinanceCategoriesTab extends ConsumerStatefulWidget {
 
 class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
   String _filterMode = 'all'; // 'all' | 'active' | 'custom'
-  final _searchCtrl = TextEditingController();
-  String _searchTerm = '';
 
   @override
   void initState() {
     super.initState();
     FinanceCategoryUtils.loadOverrides();
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
   }
 
   @override
@@ -369,11 +361,9 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
     }
     final netFlow = totalInflow - totalOutflow;
 
-    final q = _searchTerm.trim().toLowerCase();
     final filteredRows = rows.where((r) {
       if (_filterMode == 'active' && r.count == 0) return false;
       if (_filterMode == 'custom' && !r.item.isCustom) return false;
-      if (q.isNotEmpty && !r.item.name.toLowerCase().contains(q)) return false;
       return true;
     }).toList()
       ..sort((a, b) {
@@ -547,75 +537,15 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
         ),
         const SizedBox(height: 12),
 
-        // ── Filter, Search & Add Toolbar ──
-        FinanceGlassCard(
-          borderRadius: 16,
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            children: [
-              BoardSegmentedControl<String>(
-                value: _filterMode,
-                items: [
-                  (value: 'all', label: 'All (${rows.length})', icon: null, activeColor: null),
-                  (value: 'active', label: 'Active ($activeCount)', icon: null, activeColor: null),
-                  (value: 'custom', label: 'Custom', icon: null, activeColor: null),
-                ],
-                onChanged: (v) => setState(() => _filterMode = v),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 36,
-                      child: TextField(
-                        controller: _searchCtrl,
-                        onChanged: (v) => setState(() => _searchTerm = v),
-                        style: FinanceTypography.body(fontSize: 13, color: c.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: 'Find category...',
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          prefixIcon: Icon(
-                            LucideIcons.search,
-                            size: 15,
-                            color: c.textTertiary,
-                          ),
-                          suffixIcon: _searchTerm.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(
-                                    LucideIcons.x,
-                                    size: 14,
-                                    color: c.textTertiary,
-                                  ),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchTerm = '');
-                                  },
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  BoardButton(
-                    label: 'Add',
-                    height: 36,
-                    leadingIcon: LucideIcons.plus,
-                    onPressed: () => FinanceCategoriesTab.showCategoryEditorSheet(
-                      context,
-                      ref,
-                      existingCategoryNames: txCategoryNames,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+        // ── Compact Filter Segmented Control (Search & Add live in bottom dock) ──
+        BoardSegmentedControl<String>(
+          value: _filterMode,
+          items: [
+            (value: 'all', label: 'All (${rows.length})', icon: null, activeColor: null),
+            (value: 'active', label: 'Active ($activeCount)', icon: null, activeColor: null),
+            (value: 'custom', label: 'Custom', icon: null, activeColor: null),
+          ],
+          onChanged: (v) => setState(() => _filterMode = v),
         ),
         const SizedBox(height: 12),
 
@@ -696,7 +626,7 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
                           width: 36,
                           height: 36,
                           decoration: BoxDecoration(
-                            color: c.isDark ? style.darkBg : style.lightBg,
+                            gradient: style.softGradient(c.isDark),
                             shape: BoxShape.circle,
                             border: Border.all(color: style.borderColor),
                           ),
@@ -797,51 +727,7 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
                     const SizedBox(height: 10),
                     Divider(height: 1, color: c.separator),
                     const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Net Transaction',
-                          style: FinanceTypography.body(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                        Text(
-                          '${row.net > 0 ? '+' : row.net < 0 ? '-' : ''}${formatFinanceCurrency(row.net.abs(), currency)}',
-                          style: FinanceTypography.mono(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: row.net > 0
-                                ? c.emerald
-                                : (row.net < 0 ? c.rose : c.textTertiary),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'In +${formatFinanceCurrency(row.income, currency)}',
-                          style: FinanceTypography.mono(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: c.emerald,
-                          ),
-                        ),
-                        Text(
-                          'Out -${formatFinanceCurrency(row.expense, currency)}',
-                          style: FinanceTypography.mono(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: c.rose,
-                          ),
-                        ),
-                      ],
-                    ),
+                    _CategoryFlowSummaryRow(row: row, currency: currency),
                     const SizedBox(height: 8),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(999),
@@ -854,7 +740,7 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
                           widthFactor: (sharePercent / 100.0).clamp(0.0, 1.0),
                           child: Container(
                             decoration: BoxDecoration(
-                              color: style.color,
+                              gradient: style.gradient,
                               borderRadius: BorderRadius.circular(999),
                             ),
                           ),
@@ -908,5 +794,159 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
         );
       }
     }
+  }
+}
+
+class _CategoryFlowSummaryRow extends StatelessWidget {
+  final _CategoryStatsRow row;
+  final String currency;
+
+  const _CategoryFlowSummaryRow({
+    required this.row,
+    required this.currency,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
+    final bool hasBoth = row.income > 0 && row.expense > 0;
+    final bool hasExpenseOnly = row.expense > 0 && row.income == 0;
+    final bool hasIncomeOnly = row.income > 0 && row.expense == 0;
+
+    if (hasBoth) {
+      final netPrefix = row.net > 0 ? '+' : (row.net < 0 ? '-' : '');
+      final netColor = row.net > 0
+          ? c.emerald
+          : (row.net < 0 ? c.rose : c.textTertiary);
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '+${formatFinanceCurrency(row.income, currency)}',
+                  style: FinanceTypography.mono(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.emerald,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Text(
+                    '·',
+                    style: TextStyle(fontSize: 12, color: c.textTertiary),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    '-${formatFinanceCurrency(row.expense, currency)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: FinanceTypography.mono(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.rose,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Net ',
+                style: FinanceTypography.body(
+                  fontSize: 11,
+                  color: c.textTertiary,
+                ),
+              ),
+              Text(
+                '$netPrefix${formatFinanceCurrency(row.net.abs(), currency)}',
+                style: FinanceTypography.mono(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: netColor,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    if (hasExpenseOnly) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Spent',
+            style: FinanceTypography.body(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: c.textSecondary,
+            ),
+          ),
+          Text(
+            '-${formatFinanceCurrency(row.expense, currency)}',
+            style: FinanceTypography.mono(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: c.rose,
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (hasIncomeOnly) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Inflow',
+            style: FinanceTypography.body(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: c.textSecondary,
+            ),
+          ),
+          Text(
+            '+${formatFinanceCurrency(row.income, currency)}',
+            style: FinanceTypography.mono(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: c.emerald,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          'No activity',
+          style: FinanceTypography.body(
+            fontSize: 11.5,
+            color: c.textTertiary,
+          ),
+        ),
+        Text(
+          formatFinanceCurrency(0, currency),
+          style: FinanceTypography.mono(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: c.textTertiary,
+          ),
+        ),
+      ],
+    );
   }
 }

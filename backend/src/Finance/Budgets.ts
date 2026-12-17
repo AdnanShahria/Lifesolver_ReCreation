@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { getDb } from '../_core/db';
 import { budgetsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
@@ -12,6 +12,75 @@ export const budgetsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>
 budgetsRoute.use('*', authMiddleware);
 
 export const MONTHLY_BUDGET_CATEGORY = '__monthly_overall__';
+export const OVERALL_PERIOD_CATEGORY = '__overall__';
+
+function isOverallCategory(category?: string | null): boolean {
+  const normalized = (category || '').trim().toLowerCase();
+  return normalized === MONTHLY_BUDGET_CATEGORY || normalized === OVERALL_PERIOD_CATEGORY;
+}
+
+function addDaysIso(startIso: string, days: number): string {
+  const parts = startIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1));
+  dt.setUTCDate(dt.getUTCDate() + Math.max(1, days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function getCurrentWeekRangeIso(now = new Date()): { start: string; end: string } {
+  const utcDay = now.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMonday = utcDay === 0 ? -6 : 1 - utcDay;
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + diffToMonday));
+  const end = new Date(start);
+  end.setUTCDate(start.getUTCDate() + 6);
+  return {
+    start: start.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10)
+  };
+}
+
+function isExpenseInBudgetWindow(
+  expenseDate: string | null | undefined,
+  budget: {
+    period: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    deadlineDate: string | null;
+    durationDays: number | null;
+  },
+  currentMonthPrefix: string
+): boolean {
+  if (!expenseDate) return false;
+  const period = (budget.period || 'monthly').toLowerCase();
+  const start = budget.startDate;
+  const end = budget.endDate || budget.deadlineDate;
+
+  if (period === 'weekly') {
+    if (start) {
+      const winEnd = end || addDaysIso(start, Math.max(1, (budget.durationDays ?? 7) - 1));
+      return expenseDate >= start && expenseDate <= winEnd;
+    }
+    const { start: wkStart, end: wkEnd } = getCurrentWeekRangeIso();
+    return expenseDate >= wkStart && expenseDate <= wkEnd;
+  }
+
+  if (period === 'yearly') {
+    if (start && end && budget.durationDays && budget.durationDays !== 365) {
+      return expenseDate >= start && expenseDate <= end;
+    }
+    const yearPrefix = (start || new Date().toISOString().slice(0, 10)).slice(0, 4);
+    return expenseDate.startsWith(yearPrefix);
+  }
+
+  // Monthly (or custom duration inside monthly)
+  const budgetMonthPrefix = start ? start.slice(0, 7) : currentMonthPrefix;
+  if (budget.durationDays && budget.durationDays !== 30 && start && end) {
+    return expenseDate >= start && expenseDate <= end;
+  }
+  if (budgetMonthPrefix !== currentMonthPrefix && start && end) {
+    return expenseDate.startsWith(budgetMonthPrefix) || (expenseDate >= start && expenseDate <= end);
+  }
+  return expenseDate.startsWith(budgetMonthPrefix);
+}
 
 const createBudgetSchema = z.object({
   name: z.string().trim().min(1, 'Budget name is required'),
@@ -38,7 +107,7 @@ const upsertMonthlyBudgetSchema = z.object({
 export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: string) {
   const currentMonthPrefix = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
 
-  const [budgets, expenseGroups] = await Promise.all([
+  const [budgets, expenses] = await Promise.all([
     db
       .select()
       .from(budgetsTable)
@@ -47,35 +116,35 @@ export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: str
       .select({
         budgetId: financeTable.budgetId,
         category: financeTable.category,
-        total: sql<number>`SUM(${financeTable.amount})`
+        amount: financeTable.amount,
+        date: financeTable.date
       })
       .from(financeTable)
-      .where(
-        and(
-          eq(financeTable.userId, userId),
-          eq(financeTable.type, 'expense'),
-          sql`${financeTable.date} LIKE ${currentMonthPrefix + '%'}`
-        )
-      )
-      .groupBy(financeTable.budgetId, financeTable.category)
+      .where(and(eq(financeTable.userId, userId), eq(financeTable.type, 'expense')))
   ]);
 
-  const totalMonthlyExpenses = expenseGroups.reduce((acc, row) => acc + Number(row.total || 0), 0);
+  const totalMonthlyExpenses = expenses.reduce(
+    (acc, row) => ((row.date || '').startsWith(currentMonthPrefix) ? acc + Number(row.amount || 0) : acc),
+    0
+  );
 
   const monthlyBudgetRow = budgets.find(
     (b) => (b.category || '').trim().toLowerCase() === MONTHLY_BUDGET_CATEGORY
   );
-  const categoryRows = budgets.filter(
+  const activeRows = budgets.filter(
     (b) => (b.category || '').trim().toLowerCase() !== MONTHLY_BUDGET_CATEGORY
   );
 
-  const enhancedBudgets = categoryRows.map((b) => {
+  const enhancedBudgets = activeRows.map((b) => {
     let actualSpent = 0;
     const targetCat = (b.category || '').trim().toLowerCase();
-    for (const row of expenseGroups) {
+    const overall = isOverallCategory(b.category);
+
+    for (const row of expenses) {
       const rowCat = (row.category || '').trim().toLowerCase();
-      if (row.budgetId === b.id || (targetCat && rowCat === targetCat)) {
-        actualSpent += Number(row.total || 0);
+      const inWindow = isExpenseInBudgetWindow(row.date, b, currentMonthPrefix);
+      if (row.budgetId === b.id || (inWindow && (overall || (targetCat && rowCat === targetCat)))) {
+        actualSpent += Number(row.amount || 0);
       }
     }
 
@@ -89,7 +158,7 @@ export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: str
       currentAmount: actualSpent,
       percentSpent: percent,
       status,
-      remaining: Math.max(0, b.targetAmount - actualSpent)
+      remaining: b.targetAmount - actualSpent
     };
   });
 
@@ -107,13 +176,22 @@ export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: str
           currentAmount: totalMonthlyExpenses,
           percentSpent: percent,
           status,
-          remaining: Math.max(0, monthlyBudgetRow.targetAmount - totalMonthlyExpenses)
+          remaining: monthlyBudgetRow.targetAmount - totalMonthlyExpenses
         };
       })()
     : null;
 
-  const categoryAllocated = enhancedBudgets.reduce((acc, b) => acc + b.targetAmount, 0);
-  const totalTarget = enhancedMonthlyBudget ? enhancedMonthlyBudget.targetAmount : categoryAllocated;
+  const categoryAllocated = enhancedBudgets.reduce(
+    (acc, b) => (isOverallCategory(b.category) ? acc : acc + b.targetAmount),
+    0
+  );
+  const overallListTarget = enhancedBudgets.reduce(
+    (acc, b) => (isOverallCategory(b.category) ? acc + b.targetAmount : acc),
+    0
+  );
+  const totalTarget = enhancedMonthlyBudget
+    ? enhancedMonthlyBudget.targetAmount
+    : (categoryAllocated > 0 ? categoryAllocated : overallListTarget);
   const totalSpent = totalMonthlyExpenses;
 
   return {

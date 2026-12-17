@@ -71,11 +71,11 @@ class BudgetsScreen extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'Category Guardrails',
+                        'Active Budgets',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
                       ),
                       Text(
-                        '${budgets.length} active',
+                        '${budgets.length} ${budgets.length == 1 ? 'budget' : 'budgets'}',
                         style: const TextStyle(fontSize: 12, color: CyberNoirTheme.textSecondary),
                       ),
                     ],
@@ -92,7 +92,7 @@ class BudgetsScreen extends ConsumerWidget {
                         border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
                       ),
                       child: const Text(
-                        'No category budgets configured yet.',
+                        'No budgets configured yet.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: CyberNoirTheme.textSecondary, fontSize: 13),
                       ),
@@ -143,7 +143,12 @@ class BudgetsScreen extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
-                    if (budget.category != null && budget.category!.isNotEmpty)
+                    if (budget.isOverallPeriod)
+                      Text(
+                        '${(budget.period ?? 'monthly')[0].toUpperCase()}${(budget.period ?? 'monthly').substring(1)} Budget · All categories',
+                        style: const TextStyle(fontSize: 11, color: CyberNoirTheme.textSecondary),
+                      )
+                    else if (budget.category != null && budget.category!.isNotEmpty)
                       Text(
                         budget.category!,
                         style: const TextStyle(fontSize: 11, color: CyberNoirTheme.textSecondary),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
+import '../utils/finance_categories.dart';
 import 'finance_ui_primitives.dart';
 
 /// Exact port of Web `FinanceActionDock.tsx`:
@@ -67,7 +68,7 @@ class FinanceActionDock extends StatelessWidget {
             height: 46,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: c.glassPillBg,
+              gradient: c.pillSurfaceGradient,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: c.accent.withValues(alpha: 0.45),
@@ -154,7 +155,7 @@ class FinanceActionDock extends StatelessWidget {
                 height: 40,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: c.glassPillBg,
+                  gradient: c.pillSurfaceGradient,
                   border: Border.all(
                     color: c.isDark
                         ? c.glassCardBorder
@@ -199,7 +200,7 @@ class FinanceActionDock extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: c.glassPillBg,
+                    gradient: c.pillSurfaceGradient,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
                       color: c.isDark
@@ -464,11 +465,14 @@ class _PrimaryCircleBtn extends StatelessWidget {
           height: 32,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: bgColor,
+            gradient: FinanceCategoryUtils.dynamicGradient(bgColor),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.22),
+            ),
             boxShadow: [
               BoxShadow(
-                color: bgColor.withValues(alpha: 0.3),
-                blurRadius: 8,
+                color: bgColor.withValues(alpha: 0.32),
+                blurRadius: 10,
                 offset: const Offset(0, 2),
               ),
             ],
@@ -506,7 +510,8 @@ class _SubModePill extends StatelessWidget {
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: isSelected ? selectedColor : Colors.transparent,
+          gradient: isSelected ? FinanceCategoryUtils.dynamicGradient(selectedColor) : null,
+          color: isSelected ? null : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
         ),
         alignment: Alignment.center,

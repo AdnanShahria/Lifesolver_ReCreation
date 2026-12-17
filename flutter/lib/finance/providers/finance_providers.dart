@@ -52,7 +52,7 @@ final selectedMonthProvider = StateProvider<DateTime>((ref) => DateTime.now());
 // Incremented whenever custom local metadata / categories update
 final financeMetaVersionProvider = StateProvider<int>((ref) => 0);
 
-// ── Theme Mode (Light default matching Web ThemeContext.tsx, persisted) ──
+// ── Theme Mode (Dark default matching Web ThemeContext.tsx, persisted) ──
 class FinanceThemeModeNotifier extends Notifier<ThemeMode> {
   static const _key = 'lifesolver_theme';
   static const _storage = FlutterSecureStorage();
@@ -60,7 +60,7 @@ class FinanceThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() {
     _hydrate();
-    return ThemeMode.light;
+    return ThemeMode.dark;
   }
 
   Future<void> _hydrate() async {

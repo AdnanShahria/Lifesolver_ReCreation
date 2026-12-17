@@ -1,5 +1,6 @@
 class BudgetModel {
   static const String monthlyOverallCategory = '__monthly_overall__';
+  static const String overallPeriodCategory = '__overall__';
 
   final String id;
   final String name;
@@ -9,7 +10,12 @@ class BudgetModel {
   final String? period; // 'weekly' | 'monthly' | 'yearly'
   final String? category;
   final String? startDate;
+  final String? endDate;
   final String? deadlineDate;
+  final int? durationDays;
+  final int? warningThreshold;
+  final bool rollover;
+  final String? notes;
   final int isSpecial;
   final String? createdAt;
   final double percentSpent;
@@ -18,6 +24,11 @@ class BudgetModel {
 
   bool get isMonthlyOverall =>
       (category ?? '').trim().toLowerCase() == monthlyOverallCategory;
+
+  bool get isOverallPeriod {
+    final cat = (category ?? '').trim().toLowerCase();
+    return cat == monthlyOverallCategory || cat == overallPeriodCategory;
+  }
 
   const BudgetModel({
     required this.id,
@@ -28,7 +39,12 @@ class BudgetModel {
     this.period,
     this.category,
     this.startDate,
+    this.endDate,
     this.deadlineDate,
+    this.durationDays,
+    this.warningThreshold,
+    this.rollover = false,
+    this.notes,
     this.isSpecial = 0,
     this.createdAt,
     required this.percentSpent,
@@ -42,6 +58,10 @@ class BudgetModel {
     final pct = (json['percentSpent'] as num?)?.toDouble() ??
         (target > 0 ? (current / target) * 100.0 : 0.0);
     final rem = (json['remaining'] as num?)?.toDouble() ?? (target - current);
+    final rawRollover = json['rollover'];
+    final parsedRollover = rawRollover is bool
+        ? rawRollover
+        : ((rawRollover as num?)?.toInt() ?? 0) == 1;
     return BudgetModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Budget',
@@ -51,7 +71,12 @@ class BudgetModel {
       period: json['period']?.toString(),
       category: json['category']?.toString(),
       startDate: json['startDate']?.toString(),
+      endDate: json['endDate']?.toString(),
       deadlineDate: json['deadlineDate']?.toString(),
+      durationDays: (json['durationDays'] as num?)?.toInt(),
+      warningThreshold: (json['warningThreshold'] as num?)?.toInt(),
+      rollover: parsedRollover,
+      notes: json['notes']?.toString(),
       isSpecial: (json['isSpecial'] as num?)?.toInt() ?? 0,
       createdAt: json['createdAt']?.toString(),
       percentSpent: pct,
@@ -136,8 +161,9 @@ class BudgetsResponse {
     final ov = json['overview'] as Map<String, dynamic>? ?? const {};
     var overview = BudgetsOverview.fromJson(ov);
     if (monthly != null) {
-      final categoryAllocated =
-          categoryBudgets.fold<double>(0.0, (acc, b) => acc + b.targetAmount);
+      final categoryAllocated = categoryBudgets
+          .where((b) => !b.isOverallPeriod)
+          .fold<double>(0.0, (acc, b) => acc + b.targetAmount);
       final target = monthly.targetAmount;
       final spent = overview.totalMonthlyExpenses > 0
           ? overview.totalMonthlyExpenses

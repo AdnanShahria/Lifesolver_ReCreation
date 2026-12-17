@@ -208,11 +208,11 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
         </div>
       </SpotlightCard>
 
-      {/* ── Right 7 Cols on Laptop: Category Guardrails Grid ── */}
+      {/* ── Right 7 Cols on Laptop: Active Budgets Grid ── */}
       <div className="lg:col-span-7">
       {isLoading ? (
         <div className="finance-glass-card rounded-3xl border p-8 text-center">
-          <p className="text-body-2-regular text-text-secondary">Loading budget guardrails...</p>
+          <p className="text-body-2-regular text-text-secondary">Loading budgets...</p>
         </div>
       ) : budgets.length === 0 ? (
         <div className="finance-glass-card rounded-3xl border px-5 py-7 text-center space-y-2.5">
@@ -220,18 +220,18 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
             <PieChart className="size-4.5" aria-hidden />
           </div>
           <div className="text-body-semibold text-text-primary">
-            No category budgets yet
+            No budgets yet
           </div>
           <p className="mx-auto max-w-xs text-caption-1-regular text-text-secondary">
-            Tap + below to add spending caps for groceries, dining, or transport.
+            Tap + below to add a monthly, weekly, or category budget.
           </p>
         </div>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <h3 className="text-body-semibold text-text-primary">Category Guardrails</h3>
+            <h3 className="text-body-semibold text-text-primary">Active Budgets</h3>
             <span className="rounded-full border border-separator-border bg-background-primary-default px-2.5 py-0.5 text-caption-1-medium text-text-secondary tabular-nums">
-              {budgets.length} {budgets.length === 1 ? 'rule' : 'rules'}
+              {budgets.length} {budgets.length === 1 ? 'budget' : 'budgets'}
             </span>
           </div>
 
@@ -266,10 +266,21 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
                         )}
                       </div>
                       <div className="mt-0.5 text-caption-1-regular text-text-secondary">
-                        Category:{' '}
-                        <span className="font-medium text-text-primary">
-                          {b.category || 'General'}
-                        </span>
+                        {b.category === '__overall__' || b.category === '__monthly_overall__' ? (
+                          <>
+                            <span className="font-medium text-text-primary capitalize">
+                              {b.period || 'monthly'} Budget
+                            </span>
+                            {' · All categories'}
+                          </>
+                        ) : (
+                          <>
+                            Category:{' '}
+                            <span className="font-medium text-text-primary">
+                              {b.category || 'General'}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -396,7 +407,7 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
           <>
             <DrawerHeader
               title="Budget Settings"
-              description="Configure guardrail warning thresholds and notifications."
+              description="Configure budget warning thresholds and notifications."
             />
             <DrawerBody>
               <div className="space-y-5 py-1">
@@ -425,14 +436,14 @@ export const BudgetsPanel: React.FC<BudgetsPanelProps> = ({
                 <div className="flex items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
                   <div>
                     <div className="text-body-medium text-text-primary">
-                      Guardrail warnings
+                      Budget warnings
                     </div>
                     <div className="text-caption-1-regular text-text-secondary">
                       Show Near limit &amp; Over badges on budget cards
                     </div>
                   </div>
                   <Switch
-                    aria-label="Enable guardrail warnings"
+                    aria-label="Enable budget warnings"
                     isSelected={alertsEnabled}
                     onChange={handleAlertsChange}
                   />

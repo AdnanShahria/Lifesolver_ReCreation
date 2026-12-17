@@ -63,7 +63,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Configure guardrail warning thresholds and notifications.',
+                  'Configure budget warning thresholds and notifications.',
                   style: FinanceTypography.body(
                     fontSize: 13,
                     color: c.textSecondary,
@@ -107,7 +107,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Guardrail warnings',
+                              'Budget warnings',
                               style: FinanceTypography.body(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -155,10 +155,9 @@ class FinanceBudgetsTab extends ConsumerWidget {
     final overview = budgetsData?.overview;
     final isLoading = budgetsAsync.isLoading && budgetsData == null;
 
-    final double categoryAllocated = budgets.fold<double>(
-      0.0,
-      (sum, b) => sum + b.targetAmount,
-    );
+    final double categoryAllocated = budgets
+        .where((b) => !b.isOverallPeriod)
+        .fold<double>(0.0, (sum, b) => sum + b.targetAmount);
     final double totalTarget = monthlyBudget != null
         ? monthlyBudget.targetAmount
         : ((overview != null && overview.totalTarget > 0)
@@ -484,14 +483,14 @@ class FinanceBudgetsTab extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
 
-        // ── Category Guardrails ──
+        // ── Active Budgets ──
         if (isLoading)
           FinanceGlassCard(
             borderRadius: 24,
             padding: const EdgeInsets.all(28),
             child: Center(
               child: Text(
-                'Loading budget guardrails...',
+                'Loading budgets...',
                 style: FinanceTypography.body(fontSize: 13, color: c.textSecondary),
               ),
             ),
@@ -514,7 +513,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'No category budgets yet',
+                  'No budgets yet',
                   style: FinanceTypography.display(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -523,7 +522,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Tap + below to add spending caps for groceries, dining, or transport.',
+                  'Tap + below to add a monthly, weekly, or category budget.',
                   textAlign: TextAlign.center,
                   style: FinanceTypography.body(fontSize: 12, color: c.textSecondary),
                 ),
@@ -546,12 +545,16 @@ class FinanceBudgetsTab extends ConsumerWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Category Guardrails',
-                  style: FinanceTypography.display(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: c.textPrimary,
+                Expanded(
+                  child: Text(
+                    'Active Budgets',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: FinanceTypography.display(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
                   ),
                 ),
                 Row(
@@ -565,7 +568,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
                         border: Border.all(color: c.separator),
                       ),
                       child: Text(
-                        '${budgets.length} ${budgets.length == 1 ? 'rule' : 'rules'}',
+                        '${budgets.length} ${budgets.length == 1 ? 'budget' : 'budgets'}',
                         style: FinanceTypography.mono(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
@@ -612,7 +615,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
           ...budgets.map(
             (b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _BudgetGuardrailCard(
+              child: _BudgetCard(
                 budget: b,
                 currency: currency,
                 settings: settings,
@@ -881,20 +884,52 @@ class _OverviewMetricRow extends StatelessWidget {
   }
 }
 
-class _BudgetGuardrailCard extends StatelessWidget {
+class _BudgetCard extends StatelessWidget {
   final BudgetModel budget;
   final String currency;
   final BudgetGuardrailSettings settings;
   final VoidCallback? onEdit;
   final VoidCallback onDelete;
 
-  const _BudgetGuardrailCard({
+  const _BudgetCard({
     required this.budget,
     required this.currency,
     required this.settings,
     this.onEdit,
     required this.onDelete,
   });
+
+  String _periodLabel() {
+    switch ((budget.period ?? 'monthly').toLowerCase()) {
+      case 'weekly':
+        return 'Weekly';
+      case 'yearly':
+        return 'Yearly';
+      default:
+        return 'Monthly';
+    }
+  }
+
+  String? _dateWindowLabel() {
+    final start = budget.startDate;
+    if (start == null || start.isEmpty) return null;
+    final parsedStart = DateTime.tryParse(start);
+    if (parsedStart == null) return null;
+    final period = (budget.period ?? 'monthly').toLowerCase();
+    if (period == 'monthly' && (budget.durationDays == null || budget.durationDays == 30)) {
+      return DateFormat('MMM yyyy').format(parsedStart);
+    }
+    if (period == 'yearly' && (budget.durationDays == null || budget.durationDays == 365)) {
+      return DateFormat('yyyy').format(parsedStart);
+    }
+    final end = budget.endDate ?? budget.deadlineDate;
+    final parsedEnd = end != null ? DateTime.tryParse(end) : null;
+    final fmt = DateFormat('MMM d');
+    if (parsedEnd != null) {
+      return '${fmt.format(parsedStart)} – ${fmt.format(parsedEnd)}';
+    }
+    return fmt.format(parsedStart);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -984,18 +1019,33 @@ class _BudgetGuardrailCard extends StatelessWidget {
                           fontSize: 12,
                           color: c.textSecondary,
                         ),
-                        children: [
-                          const TextSpan(text: 'Category: '),
-                          TextSpan(
-                            text: (budget.category != null && budget.category!.isNotEmpty)
-                                ? budget.category!
-                                : 'General',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                        ],
+                        children: budget.isOverallPeriod
+                            ? [
+                                TextSpan(
+                                  text: '${_periodLabel()} Budget',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text: _dateWindowLabel() != null
+                                      ? ' · ${_dateWindowLabel()}'
+                                      : ' · All categories',
+                                ),
+                              ]
+                            : [
+                                const TextSpan(text: 'Category: '),
+                                TextSpan(
+                                  text: (budget.category != null && budget.category!.isNotEmpty)
+                                      ? budget.category!
+                                      : 'General',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                              ],
                       ),
                     ),
                   ],

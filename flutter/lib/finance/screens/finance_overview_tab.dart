@@ -327,16 +327,8 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
 
           // ── 3. Merged 3-Part KPI SpotlightCard: Income | Spent | Balance ──
           SpotlightCard(
-            spotlightColor: const Color(0x2410B981),
-            tintGradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                c.emerald.withValues(alpha: 0.045),
-                Colors.transparent,
-                c.sky.withValues(alpha: 0.045),
-              ],
-            ),
+            spotlightColor: c.emerald.withValues(alpha: 0.14),
+            borderColor: c.isDark ? const Color(0x26FFFFFF) : c.glassCardBorder,
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -475,13 +467,20 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                           if (expenseBarPercent > 0)
                                             Expanded(
                                               flex: expenseBarPercent,
-                                              child: Container(color: c.rose),
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  gradient: FinanceCategoryUtils.dynamicGradient(c.rose),
+                                                ),
+                                              ),
                                             ),
                                           if (incomeBarPercent > 0)
                                             Expanded(
                                               flex: incomeBarPercent,
-                                              child:
-                                                  Container(color: c.emerald),
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  gradient: FinanceCategoryUtils.dynamicGradient(c.emerald),
+                                                ),
+                                              ),
                                             ),
                                         ],
                                       )
@@ -562,16 +561,8 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
 
           // ── 4. Merged 2-Part SpotlightCard: Budget | Savings ──
           SpotlightCard(
-            spotlightColor: const Color(0x24F59E0B),
-            tintGradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                c.amber.withValues(alpha: 0.045),
-                Colors.transparent,
-                c.teal.withValues(alpha: 0.045),
-              ],
-            ),
+            spotlightColor: c.amber.withValues(alpha: 0.14),
+            borderColor: c.isDark ? const Color(0x26FFFFFF) : c.glassCardBorder,
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1181,7 +1172,7 @@ class _ProgressBar extends StatelessWidget {
           widthFactor: clamped / 100.0,
           child: Container(
             decoration: BoxDecoration(
-              color: fillColor,
+              gradient: FinanceCategoryUtils.dynamicGradient(fillColor),
               borderRadius: BorderRadius.circular(999),
             ),
           ),

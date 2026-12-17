@@ -348,7 +348,10 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('Category Guardrails'), findsOneWidget);
+      expect(find.text('Active Budgets'), findsOneWidget);
+      expect(find.text('1 budget'), findsOneWidget);
+      expect(find.text('Category Guardrails'), findsNothing);
+      expect(find.text('1 rule'), findsNothing);
       expect(find.text('Emergency Runway'), findsWidgets);
       expect(find.text('Monthly Cashflow'), findsOneWidget);
     });
@@ -389,7 +392,7 @@ void main() {
       expect(find.text('Edit Wallet / Card'), findsOneWidget);
       expect(find.text('Transfer Funds'), findsOneWidget);
       expect(find.text('Record Expense'), findsOneWidget);
-      expect(find.text('New Category Budget'), findsOneWidget);
+      expect(find.text('New Budget'), findsOneWidget);
       expect(find.text('New Savings Pot'), findsOneWidget);
       expect(find.text('Add Bill / Subscription Deal'), findsOneWidget);
       expect(find.text('Record Loan / Debt'), findsOneWidget);
@@ -435,12 +438,14 @@ void main() {
         await tester.tap(find.byTooltip('Close').first);
         await tester.pumpAndSettle();
 
-        // 3. Budget tab -> New Category Budget modal opens
+        // 3. Budget tab -> New Budget modal opens with Monthly & Category options
         await tester.tap(find.text('Budget').first);
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('New Budget').first);
         await tester.pumpAndSettle();
-        expect(find.text('New Category Budget'), findsOneWidget);
+        expect(find.text('New Budget'), findsOneWidget);
+        expect(find.text('Monthly Budget'), findsWidgets);
+        expect(find.text('Category Budget'), findsOneWidget);
         await tester.tap(find.byTooltip('Close').first);
         await tester.pumpAndSettle();
 
@@ -579,6 +584,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Set Monthly Budget'), findsOneWidget);
       expect(find.text('Save Monthly Budget'), findsOneWidget);
+    });
+
+    testWidgets('BudgetSheet switches between Monthly Budget and Category Budget options', (tester) async {
+      await tester.pumpWidget(wrap(const Scaffold(body: SingleChildScrollView(child: BudgetSheet()))));
+      await tester.pumpAndSettle();
+
+      // Default Monthly Budget hides Matched category
+      expect(find.text('Monthly Budget'), findsOneWidget);
+      expect(find.text('Category Budget'), findsOneWidget);
+      expect(find.text('Matched category'), findsNothing);
+
+      // Switching to Category Budget reveals Matched category
+      await tester.tap(find.text('Category Budget'));
+      await tester.pumpAndSettle();
+      expect(find.text('Matched category'), findsOneWidget);
+    });
+
+    testWidgets('FinanceBudgetsTab renders overall weekly/monthly budgets without raw __overall__ tag', (tester) async {
+      const periodBudgets = BudgetsResponse(
+        budgets: [
+          BudgetModel(
+            id: 'b_week',
+            name: "This Week's Budget",
+            targetAmount: 2500,
+            currentAmount: 500,
+            period: 'weekly',
+            category: BudgetModel.overallPeriodCategory,
+            startDate: '2026-12-14',
+            deadlineDate: '2026-12-21',
+            percentSpent: 20,
+            status: 'on-track',
+            remaining: 2000,
+          ),
+        ],
+        overview: BudgetsOverview(
+          totalTarget: 2500,
+          totalSpent: 500,
+          totalRemaining: 2000,
+          overallPercent: 20,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            financeBootstrapProvider.overrideWith((ref) async => null),
+            accountsProvider.overrideWith(() => _TestAccountsNotifier(seedAccounts)),
+            ledgerProvider.overrideWith(() => _TestLedgerNotifier(seedLedger)),
+            allLedgerTransactionsProvider.overrideWith((ref) async => seedTransactions),
+            budgetsProvider.overrideWith(() => _TestBudgetsNotifier(periodBudgets)),
+          ],
+          child: MaterialApp(
+            theme: FinanceTheme.build(Brightness.light),
+            home: const Scaffold(body: SingleChildScrollView(child: FinanceBudgetsTab())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Active Budgets'), findsOneWidget);
+      expect(find.text('1 budget'), findsOneWidget);
+      expect(find.text("This Week's Budget"), findsOneWidget);
+      expect(find.textContaining('__overall__'), findsNothing);
+      expect(find.textContaining('rule'), findsNothing);
     });
 
     testWidgets('FinanceWalletsTab shows compact rows with down chevron and expands on tap', (tester) async {

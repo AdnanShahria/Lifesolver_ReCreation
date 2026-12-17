@@ -164,26 +164,58 @@ class FinancialAccount {
     }
   }
 
-  /// Dark rich card gradient matching Web `getCardGradient` in AccountsCarousel / WalletsPanel.
+  /// Dynamic multi-tone card gradient shifting harmoniously across hue stops
+  /// so no wallet card looks flat single-color (e.g. emerald->teal->cyan, pink->fuchsia->plum).
   LinearGradient get cardGradient {
-    final c = color;
-    final brightness = 0.299 * (c.r * 255) + 0.587 * (c.g * 255) + 0.114 * (c.b * 255);
-    final scale = brightness > 135 ? 135 / brightness : 1.0;
-    final br = ((c.r * 255) * scale).round().clamp(0, 255);
-    final bg = ((c.g * 255) * scale).round().clamp(0, 255);
-    final bb = ((c.b * 255) * scale).round().clamp(0, 255);
+    final hsl = HSLColor.fromColor(color);
+    if (hsl.saturation < 0.08) {
+      return const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFF282B36),
+          Color(0xFF1A1C24),
+          Color(0xFF0E1015),
+        ],
+        stops: [0.0, 0.52, 1.0],
+      );
+    }
 
-    final start = Color.fromARGB(255, br, bg, bb);
-    final end = Color.fromARGB(
-      255,
-      (br * 0.58).round().clamp(0, 255),
-      (bg * 0.58).round().clamp(0, 255),
-      (bb * 0.58).round().clamp(0, 255),
-    );
+    final double h = hsl.hue;
+    final double shift = (h >= 75 && h <= 185)
+        ? 26.0
+        : (h >= 295 || h <= 24)
+            ? -28.0
+            : (h >= 186 && h <= 294)
+                ? 24.0
+                : -22.0;
+
+    final start = HSLColor.fromAHSL(
+      1.0,
+      h,
+      (hsl.saturation * 0.92).clamp(0.45, 0.86),
+      0.41,
+    ).toColor();
+
+    final mid = HSLColor.fromAHSL(
+      1.0,
+      (h + shift) % 360.0,
+      (hsl.saturation * 0.88).clamp(0.42, 0.84),
+      0.32,
+    ).toColor();
+
+    final end = HSLColor.fromAHSL(
+      1.0,
+      (h + shift * 1.8) % 360.0,
+      (hsl.saturation * 0.80).clamp(0.38, 0.78),
+      0.21,
+    ).toColor();
+
     return LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [start, end],
+      colors: [start, mid, end],
+      stops: const [0.0, 0.54, 1.0],
     );
   }
 
