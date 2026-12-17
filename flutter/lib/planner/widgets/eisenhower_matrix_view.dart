@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../_core/theme.dart';
+import '../../finance/theme/finance_theme.dart';
+import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/planner_enums.dart';
 import '../models/task.dart';
 import '../providers/planner_providers.dart';
 import '../screens/task_detail_screen.dart';
-import '../sheets/quick_add_task_sheet.dart';
 import '../services/planner_api_service.dart';
+import '../sheets/quick_add_task_sheet.dart';
+import 'planner_library_primitives.dart';
 import 'planner_ui_helpers.dart';
 
-/// Responsive 2x2 Eisenhower Matrix view grouping active tasks by priority.
+/// Intuitive Focus Matrix grouping tasks across 4 plain-English quadrants
+/// with drag-and-drop priority shifting and Finance Glass Card visuals.
 class EisenhowerMatrixView extends ConsumerWidget {
   const EisenhowerMatrixView({
     super.key,
@@ -19,48 +23,52 @@ class EisenhowerMatrixView extends ConsumerWidget {
 
   final List<Task> tasks;
 
-  static const List<_QuadrantConfig> _quadrants = [
-    _QuadrantConfig(
-      id: 'q1',
-      title: 'Urgent & Important',
-      subtitle: 'Crises, deadlines, pressing issues',
-      actionLabel: 'Do First',
-      priority: PriorityLevel.urgent,
-      includeNone: false,
-      accent: CyberNoirTheme.roseRed,
-      icon: LucideIcons.alertTriangle,
-    ),
-    _QuadrantConfig(
-      id: 'q2',
-      title: 'Not Urgent & Important',
-      subtitle: 'Planning, strategy, long-term focus',
-      actionLabel: 'Schedule',
-      priority: PriorityLevel.high,
-      includeNone: false,
-      accent: CyberNoirTheme.amberOrange,
-      icon: LucideIcons.calendar,
-    ),
-    _QuadrantConfig(
-      id: 'q3',
-      title: 'Urgent & Not Important',
-      subtitle: 'Interruptions, busywork, delegations',
-      actionLabel: 'Delegate',
-      priority: PriorityLevel.medium,
-      includeNone: false,
-      accent: CyberNoirTheme.primaryViolet,
-      icon: LucideIcons.users,
-    ),
-    _QuadrantConfig(
-      id: 'q4',
-      title: 'Not Urgent & Not Important',
-      subtitle: 'Distractions, trivial tasks, low priority',
-      actionLabel: 'Eliminate',
-      priority: PriorityLevel.low,
-      includeNone: true,
-      accent: CyberNoirTheme.skyBlue,
-      icon: LucideIcons.archive,
-    ),
-  ];
+  static List<_QuadrantConfig> _quadrants(FinanceColors c) => [
+        _QuadrantConfig(
+          id: 'q1',
+          badge: 'Q1 • Urgent',
+          title: 'Urgent & Important',
+          subtitle: 'Must finish today or critical deadlines',
+          actionLabel: 'Do First',
+          priority: PriorityLevel.urgent,
+          includeNone: false,
+          accent: c.rose,
+          icon: LucideIcons.flame,
+        ),
+        _QuadrantConfig(
+          id: 'q2',
+          badge: 'Q2 • Important',
+          title: 'Plan & Focus',
+          subtitle: 'High-impact goals & scheduled work',
+          actionLabel: 'Schedule',
+          priority: PriorityLevel.high,
+          includeNone: false,
+          accent: c.amber,
+          icon: LucideIcons.calendarCheck2,
+        ),
+        _QuadrantConfig(
+          id: 'q3',
+          badge: 'Q3 • Quick Wins',
+          title: 'Quick / Delegate',
+          subtitle: 'Routine chores, messages & medium tasks',
+          actionLabel: 'Delegate',
+          priority: PriorityLevel.medium,
+          includeNone: false,
+          accent: c.accent,
+          icon: LucideIcons.zap,
+        ),
+        _QuadrantConfig(
+          id: 'q4',
+          badge: 'Q4 • Later',
+          title: 'Low Priority',
+          subtitle: 'Someday ideas & optional backlog',
+          actionLabel: 'Backlog',
+          priority: PriorityLevel.low,
+          includeNone: true,
+          accent: c.sky,
+          icon: LucideIcons.inbox,
+        ),
+      ];
 
   Future<void> _toggleComplete(
     BuildContext context,
@@ -97,6 +105,31 @@ class EisenhowerMatrixView extends ConsumerWidget {
     }
   }
 
+  Future<void> _moveToQuadrant(
+    BuildContext context,
+    WidgetRef ref,
+    Task task,
+    _QuadrantConfig quad,
+  ) async {
+    if (task.priority == quad.priority) return;
+    HapticFeedback.selectionClick();
+    try {
+      await ref
+          .read(tasksProvider.notifier)
+          .updateTask(task.id, UpdateTaskInput(priority: quad.priority));
+      if (!context.mounted) return;
+      showPlannerInfoSnackBar(context, 'Moved to ${quad.actionLabel}');
+    } catch (err) {
+      if (context.mounted) {
+        showPlannerErrorSnackBar(
+          context,
+          err,
+          fallback: 'Could not change task priority.',
+        );
+      }
+    }
+  }
+
   List<Task> _tasksForQuadrant(_QuadrantConfig quad, List<Task> activeTasks) {
     return activeTasks.where((t) {
       if (quad.includeNone) {
@@ -109,6 +142,8 @@ class EisenhowerMatrixView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = FinanceColors.of(context);
+    final quads = _quadrants(c);
     final todayIso = PlannerApiService.formatTodayIso();
     final activeTasks = tasks.where((t) {
       return !t.completed &&
@@ -118,21 +153,23 @@ class EisenhowerMatrixView extends ConsumerWidget {
           t.status != TaskStatus.trashed;
     }).toList();
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 600;
+    Widget buildCard(_QuadrantConfig quad) {
+      final quadTasks = _tasksForQuadrant(quad, activeTasks);
+      final overdueCount =
+          quadTasks.where((t) => isTaskOverdue(t, todayIso: todayIso)).length;
 
-        Widget buildCard(_QuadrantConfig quad) {
-          final quadTasks = _tasksForQuadrant(quad, activeTasks);
-          final overdueCount = quadTasks
-              .where((t) => isTaskOverdue(t, todayIso: todayIso))
-              .length;
-
+      return DragTarget<Task>(
+        onWillAcceptWithDetails: (details) =>
+            details.data.priority != quad.priority,
+        onAcceptWithDetails: (details) =>
+            _moveToQuadrant(context, ref, details.data, quad),
+        builder: (context, candidateData, _) {
           return _QuadrantCard(
             config: quad,
             tasks: quadTasks,
             overdueCount: overdueCount,
             todayIso: todayIso,
+            isDropHighlighted: candidateData.isNotEmpty,
             onQuickAdd: () => QuickAddTaskSheet.show(
               context,
               initialPriority: quad.priority,
@@ -146,20 +183,53 @@ class EisenhowerMatrixView extends ConsumerWidget {
             },
             onToggleComplete: (task) => _toggleComplete(context, ref, task),
           );
-        }
+        },
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 600;
+        final guideBanner = Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: c.glassCardBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.glassCardBorder),
+            ),
+            child: Row(
+              children: [
+                Icon(LucideIcons.sparkles, size: 14, color: c.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Focus Matrix · Long-press & drag tasks between boxes to re-prioritize',
+                    style: FinanceTypography.body(
+                      fontSize: 11.5,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
 
         if (isWide) {
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
             children: [
+              guideBanner,
               IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: buildCard(_quadrants[0])),
+                    Expanded(child: buildCard(quads[0])),
                     const SizedBox(width: 12),
-                    Expanded(child: buildCard(_quadrants[1])),
+                    Expanded(child: buildCard(quads[1])),
                   ],
                 ),
               ),
@@ -168,9 +238,9 @@ class EisenhowerMatrixView extends ConsumerWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: buildCard(_quadrants[2])),
+                    Expanded(child: buildCard(quads[2])),
                     const SizedBox(width: 12),
-                    Expanded(child: buildCard(_quadrants[3])),
+                    Expanded(child: buildCard(quads[3])),
                   ],
                 ),
               ),
@@ -178,12 +248,16 @@ class EisenhowerMatrixView extends ConsumerWidget {
           );
         }
 
-        return ListView.separated(
+        return ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-          itemCount: _quadrants.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, index) => buildCard(_quadrants[index]),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+          children: [
+            guideBanner,
+            for (var i = 0; i < quads.length; i++) ...[
+              buildCard(quads[i]),
+              if (i < quads.length - 1) const SizedBox(height: 10),
+            ],
+          ],
         );
       },
     );
@@ -193,6 +267,7 @@ class EisenhowerMatrixView extends ConsumerWidget {
 class _QuadrantConfig {
   const _QuadrantConfig({
     required this.id,
+    required this.badge,
     required this.title,
     required this.subtitle,
     required this.actionLabel,
@@ -203,6 +278,7 @@ class _QuadrantConfig {
   });
 
   final String id;
+  final String badge;
   final String title;
   final String subtitle;
   final String actionLabel;
@@ -218,6 +294,7 @@ class _QuadrantCard extends StatelessWidget {
     required this.tasks,
     required this.overdueCount,
     required this.todayIso,
+    required this.isDropHighlighted,
     required this.onQuickAdd,
     required this.onTaskTap,
     required this.onToggleComplete,
@@ -227,62 +304,53 @@ class _QuadrantCard extends StatelessWidget {
   final List<Task> tasks;
   final int overdueCount;
   final String todayIso;
+  final bool isDropHighlighted;
   final VoidCallback onQuickAdd;
   final ValueChanged<Task> onTaskTap;
   final ValueChanged<Task> onToggleComplete;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: CyberNoirTheme.surfaceCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: config.accent.withValues(alpha: 0.28),
-        ),
-      ),
+    final c = FinanceColors.of(context);
+
+    return FinanceGlassCard(
+      borderRadius: 18,
+      padding: const EdgeInsets.all(12),
+      borderColor: isDropHighlighted
+          ? config.accent
+          : config.accent.withValues(alpha: 0.30),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: config.accent.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  config.icon,
-                  size: 18,
-                  color: config.accent,
-                ),
+                child: Icon(config.icon, size: 17, color: config.accent),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Row(
                       children: [
                         Text(
                           config.actionLabel,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: CyberNoirTheme.textPrimary,
+                          style: FinanceTypography.display(
+                            fontSize: 14.5,
+                            color: c.textPrimary,
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 7,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
@@ -290,228 +358,180 @@ class _QuadrantCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            config.title,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                            config.badge,
+                            style: FinanceTypography.body(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
                               color: config.accent,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       config.subtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: CyberNoirTheme.textSecondary,
+                      style: FinanceTypography.body(
+                        fontSize: 11.5,
+                        color: c.textSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (overdueCount > 0) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: CyberNoirTheme.roseRed.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '$overdueCount late',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                          color: CyberNoirTheme.roseRed,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CyberNoirTheme.surfaceCardElevated,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: CyberNoirTheme.borderSubtle),
-                    ),
-                    child: Text(
-                      '${tasks.length}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                        color: CyberNoirTheme.textPrimary,
-                      ),
+              if (overdueCount > 0) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: c.roseSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$overdueCount late',
+                    style: FinanceTypography.mono(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.rose,
                     ),
                   ),
-                  IconButton(
-                    onPressed: onQuickAdd,
-                    icon: const Icon(
-                      LucideIcons.plus,
-                      size: 18,
-                      color: CyberNoirTheme.textPrimary,
-                    ),
-                    tooltip: 'Add task to ${config.actionLabel}',
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: c.bgSecondary,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: c.borderButton),
+                ),
+                child: Text(
+                  '${tasks.length}',
+                  style: FinanceTypography.mono(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                   ),
-                ],
+                ),
+              ),
+              IconButton(
+                onPressed: onQuickAdd,
+                icon: Icon(LucideIcons.plus, size: 17, color: config.accent),
+                tooltip: 'Add task to ${config.actionLabel}',
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               ),
             ],
           ),
-          const Divider(color: CyberNoirTheme.borderSubtle, height: 18),
-
+          Divider(color: c.glassCardBorder, height: 14),
           if (tasks.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
-              decoration: BoxDecoration(
-                color: CyberNoirTheme.surfaceCardElevated.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: CyberNoirTheme.borderSubtle),
-              ),
-              child: Text(
-                'No tasks in ${config.actionLabel}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: CyberNoirTheme.textMuted,
+            TdPressable(
+              onTap: onQuickAdd,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                decoration: BoxDecoration(
+                  color: c.bgSecondary.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.borderButton),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isDropHighlighted ? LucideIcons.arrowDownCircle : LucideIcons.plus,
+                      size: 14,
+                      color: config.accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isDropHighlighted
+                          ? 'Drop here for ${config.actionLabel}'
+                          : 'Add task to ${config.actionLabel}',
+                      style: FinanceTypography.body(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )
           else
             Column(
-              children: tasks.map((task) {
+              children: List.generate(tasks.length, (i) {
+                final task = tasks[i];
                 final overdue = isTaskOverdue(task, todayIso: todayIso);
                 final dateText =
                     formatDueDateDisplay(task.dueDate, dueTime: task.dueTime);
-                final totalSubtasks = task.subtasks.length;
-                final doneSubtasks =
-                    task.subtasks.where((s) => s.completed).length;
-
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Material(
-                    color: CyberNoirTheme.surfaceCardElevated,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: CyberNoirTheme.borderSubtle),
-                    ),
-                    child: InkWell(
-                      onTap: () => onTaskTap(task),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 12, 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CircularTaskCheckbox(
-                              checked: task.completed,
-                              priority: task.priority,
-                              colorOverride: config.accent,
-                              onTap: () => onToggleComplete(task),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      task.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                        color: CyberNoirTheme.textPrimary,
-                                      ),
-                                    ),
-                                    if (dateText.isNotEmpty ||
-                                        totalSubtasks > 0) ...[
-                                      const SizedBox(height: 5),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        children: [
-                                          if (dateText.isNotEmpty)
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  LucideIcons.clock,
-                                                  size: 12,
-                                                  color: overdue
-                                                      ? CyberNoirTheme.roseRed
-                                                      : CyberNoirTheme
-                                                          .textSecondary,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  dateText,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: overdue
-                                                        ? CyberNoirTheme.roseRed
-                                                        : CyberNoirTheme
-                                                            .textSecondary,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          if (totalSubtasks > 0)
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Icon(
-                                                  LucideIcons.checkSquare,
-                                                  size: 12,
-                                                  color: CyberNoirTheme
-                                                      .textSecondary,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  '$doneSubtasks/$totalSubtasks',
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontFeatures: [
-                                                      FontFeature
-                                                          .tabularFigures(),
-                                                    ],
-                                                    color: CyberNoirTheme
-                                                        .textSecondary,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
+                final row = Container(
+                  decoration: BoxDecoration(
+                    color: c.bgSecondary,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.borderButton),
+                  ),
+                  child: InkWell(
+                    onTap: () => onTaskTap(task),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 12, 6),
+                      child: Row(
+                        children: [
+                          BenchoTaskCheckbox(
+                            checked: task.completed,
+                            squircle: true,
+                            priorityColor: config.accent,
+                            completedColor: c.emerald,
+                            onTap: () => onToggleComplete(task),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  task.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: FinanceTypography.body(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.textPrimary,
+                                  ),
                                 ),
-                              ),
+                                if (dateText.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    dateText,
+                                    style: FinanceTypography.mono(
+                                      fontSize: 11,
+                                      color: overdue ? c.rose : c.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 );
-              }).toList(),
+
+                return TdRowSettleIn(
+                  delay: Duration(milliseconds: (i * 22).clamp(0, 140)),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: LongPressDraggable<Task>(
+                      data: task,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        child: SizedBox(width: 260, child: row),
+                      ),
+                      childWhenDragging: Opacity(opacity: 0.35, child: row),
+                      child: row,
+                    ),
+                  ),
+                );
+              }),
             ),
         ],
       ),

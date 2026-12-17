@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import '../../_core/api_client.dart';
@@ -136,6 +138,48 @@ class PlannerApiService {
     final encoded = Uri.encodeComponent(listId);
     return ApiClient.request<void>(
       () => _dio.delete('/api/planner/lists/$encoded'),
+      (_) {},
+    );
+  }
+
+  Future<TaskFolder> createFolder({required String name}) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/planner/lists/folders',
+        data: {'name': name.trim()},
+      ),
+      (data) {
+        final map = _requireMap(data);
+        return TaskFolder.fromJson(_requireNestedMap(map, 'folder'));
+      },
+    );
+  }
+
+  Future<TaskFolder> updateFolder(
+    String folderId, {
+    String? name,
+    bool? isCollapsed,
+  }) {
+    final encoded = Uri.encodeComponent(folderId);
+    return ApiClient.request(
+      () => _dio.put(
+        '/api/planner/lists/folders/$encoded',
+        data: {
+          if (name != null) 'name': name.trim(),
+          if (isCollapsed != null) 'isCollapsed': isCollapsed ? 1 : 0,
+        },
+      ),
+      (data) {
+        final map = _requireMap(data);
+        return TaskFolder.fromJson(_requireNestedMap(map, 'folder'));
+      },
+    );
+  }
+
+  Future<void> deleteFolder(String folderId) {
+    final encoded = Uri.encodeComponent(folderId);
+    return ApiClient.request<void>(
+      () => _dio.delete('/api/planner/lists/folders/$encoded'),
       (_) {},
     );
   }
@@ -413,6 +457,55 @@ class PlannerApiService {
     return ApiClient.request<void>(
       () => _dio.delete('/api/planner/tasks/subtasks/$encoded'),
       (_) {},
+    );
+  }
+
+  // ── Media & Voice Notes ──────────────────────────────────────────
+
+  Future<String> uploadPlannerImage({
+    required Uint8List bytes,
+    required String filename,
+    String mimeType = 'image/jpeg',
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/planner/media/image',
+        data: {
+          'base64': base64Encode(bytes),
+          'filename': filename,
+          'mimeType': mimeType,
+        },
+      ),
+      (data) {
+        final map = _requireMap(data);
+        final url = map['url']?.toString().trim() ?? '';
+        if (url.isEmpty) {
+          throw const ApiException(
+            code: 'UPLOAD_FAILED',
+            message: 'Server did not return an image URL.',
+          );
+        }
+        return url;
+      },
+    );
+  }
+
+  Future<String> transcribeVoiceNote({
+    required Uint8List bytes,
+    String mimeType = 'audio/m4a',
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/planner/voice/transcribe',
+        data: {
+          'audioBase64': base64Encode(bytes),
+          'mimeType': mimeType,
+        },
+      ),
+      (data) {
+        final map = _requireMap(data);
+        return map['text']?.toString().trim() ?? '';
+      },
     );
   }
 }

@@ -87,12 +87,19 @@ async function runPlannerTests() {
   assert(tasksTable.isFloating !== undefined, 'tasksTable has isFloating field');
   assert(tasksTable.progress !== undefined, 'tasksTable has progress field');
   assert(tasksTable.labels !== undefined, 'tasksTable has labels field');
+  assert(tasksTable.kind !== undefined, 'tasksTable has kind field');
+  assert(tasksTable.isAllDay !== undefined, 'tasksTable has isAllDay field');
+  assert(tasksTable.timeZone !== undefined, 'tasksTable has timeZone field');
+  assert(tasksTable.annoyingAlert !== undefined, 'tasksTable has annoyingAlert field');
 
   assert(!!taskSubtasksTable, 'taskSubtasksTable is defined');
   assert(taskSubtasksTable.id !== undefined, 'taskSubtasksTable has id field');
   assert(taskSubtasksTable.taskId !== undefined, 'taskSubtasksTable has taskId field');
   assert(taskSubtasksTable.title !== undefined, 'taskSubtasksTable has title field');
   assert(taskSubtasksTable.isCompleted !== undefined, 'taskSubtasksTable has isCompleted field');
+  assert(taskSubtasksTable.reminderTime !== undefined, 'taskSubtasksTable has reminderTime field');
+  assert(taskSubtasksTable.snoozeReminderTime !== undefined, 'taskSubtasksTable has snoozeReminderTime field');
+  assert(taskSubtasksTable.timeZone !== undefined, 'taskSubtasksTable has timeZone field');
 
   assert(!!taskTimeLogsTable, 'taskTimeLogsTable is preserved');
   assert(!!goalsTable, 'goalsTable is preserved');
@@ -110,9 +117,13 @@ async function runPlannerTests() {
     description: 'Description',
     status: 'todo',
     priority: 'medium',
+    kind: 'TEXT',
     dueDate: '2026-10-30',
     startTime: '09:00',
     endTime: '10:00',
+    isAllDay: 0,
+    timeZone: 'UTC',
+    annoyingAlert: 0,
     estimatedDuration: 60,
     actualDuration: 0,
     recurrenceRule: null,
@@ -140,6 +151,9 @@ async function runPlannerTests() {
     isCompleted: 1,
     orderIndex: 0,
     dueDate: null,
+    reminderTime: null,
+    snoozeReminderTime: null,
+    timeZone: null,
     createdAt: '2026-10-29 12:00:00'
   };
   assert(dummySubtask.isCompleted === 1, 'TaskSubtask type satisfies full schema interface');
@@ -166,6 +180,14 @@ async function runPlannerTests() {
   // Verify unauthenticated request to adminRouter is rejected with 401
   const adminProbeRes = await adminRouter.fetch(new Request('http://localhost/me'));
   assert(adminProbeRes.status === 401, 'adminRouter rejects unauthenticated /me with 401');
+
+  // Verify unauthenticated requests to plannerRouter new endpoints are rejected with 401
+  const seedUnauth = await plannerRouter.fetch(new Request('http://localhost/seed', { method: 'POST' }));
+  assert(seedUnauth.status === 401, 'plannerRouter rejects unauthenticated POST /seed with 401');
+  const mediaUnauth = await plannerRouter.fetch(new Request('http://localhost/media/image', { method: 'POST' }));
+  assert(mediaUnauth.status === 401, 'plannerRouter rejects unauthenticated POST /media/image with 401');
+  const voiceUnauth = await plannerRouter.fetch(new Request('http://localhost/voice/transcribe', { method: 'POST' }));
+  assert(voiceUnauth.status === 401, 'plannerRouter rejects unauthenticated POST /voice/transcribe with 401');
 
   // ── 5. Date Validation, Recurrence, OrbitMail XSS & Widget Registry ──
   console.log('\n🛡️ 5. Date Math, Recurrence, OrbitMail XSS Escaping & Widget Registry');

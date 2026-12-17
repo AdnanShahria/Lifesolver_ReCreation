@@ -67,11 +67,13 @@ class PlannerDrawer extends ConsumerWidget {
   void _selectSmartView(BuildContext context, WidgetRef ref, SmartView view) {
     ref.read(selectedListIdProvider.notifier).state = null;
     ref.read(selectedSmartViewProvider.notifier).state = view;
+    ref.read(selectedPlannerDateProvider.notifier).state = null;
     Navigator.of(context).pop();
   }
 
   void _selectList(BuildContext context, WidgetRef ref, TaskList list) {
     ref.read(selectedListIdProvider.notifier).state = list.id;
+    ref.read(selectedPlannerDateProvider.notifier).state = null;
     Navigator.of(context).pop();
   }
 

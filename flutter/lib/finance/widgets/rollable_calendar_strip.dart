@@ -13,6 +13,7 @@ class RollableCalendarStrip extends StatefulWidget {
   final String todayIso;
   final String expenseLabel;
   final String incomeLabel;
+  final double monthFontSize;
   final VoidCallback onPrevMonth;
   final VoidCallback onNextMonth;
   final ValueChanged<String> onSelectDate;
@@ -26,6 +27,7 @@ class RollableCalendarStrip extends StatefulWidget {
     required this.todayIso,
     required this.expenseLabel,
     required this.incomeLabel,
+    this.monthFontSize = 19.0,
     required this.onPrevMonth,
     required this.onNextMonth,
     required this.onSelectDate,
@@ -134,14 +136,14 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
               GestureDetector(
                 onTap: widget.selectedDate != null ? widget.onClearDate : null,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                   child: Text(
                     monthLabel,
                     style: FinanceTypography.display(
-                      fontSize: 19,
+                      fontSize: widget.monthFontSize,
                       fontWeight: FontWeight.w700,
                       color: c.textPrimary,
-                      letterSpacing: -0.35,
+                      letterSpacing: -0.25,
                     ),
                   ),
                 ),

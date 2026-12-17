@@ -55,6 +55,8 @@ import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { FlipCounter, MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
 
 import type { SmartView, ViewMode, Task, PriorityLevel, TaskStatus } from './types';
+import { MobilePlannerView } from './components/mobile/MobilePlannerView';
+import type { MobileQuickAddDraft } from './components/mobile/MobileQuickAddSheet';
 import {
   useTasks,
   useTaskLists,
@@ -133,6 +135,17 @@ export const PlannerPage: React.FC = () => {
   const [createModalDefaultPriority, setCreateModalDefaultPriority] =
     useState<PriorityLevel>('medium');
   const [createModalDefaultStatus, setCreateModalDefaultStatus] = useState<TaskStatus>('todo');
+  const [createModalDraft, setCreateModalDraft] = useState<MobileQuickAddDraft | null>(null);
+
+  const openFreshCreateModal = (opts?: {
+    priority?: PriorityLevel;
+    status?: TaskStatus;
+  }) => {
+    setCreateModalDraft(null);
+    setCreateModalDefaultPriority(opts?.priority ?? 'medium');
+    setCreateModalDefaultStatus(opts?.status ?? 'todo');
+    setIsCreateModalOpen(true);
+  };
 
   // Focus session state (synced with Focus modal & Running Focus widget)
   const [focusActiveTask, setFocusActiveTask] = useState<Task | null>(null);
@@ -435,6 +448,85 @@ export const PlannerPage: React.FC = () => {
 
       {/* ── Column 3: Center Workspace ── */}
       <main className="relative flex-1 flex flex-col min-w-0 overflow-hidden bg-background-primary-default">
+        {/* ── Mobile Planner (< 768px) ── */}
+        <div className="flex-1 flex flex-col min-h-0 md:hidden">
+          <MobilePlannerView
+            tasks={filteredTasks}
+            lists={lists}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            activeSmartView={activeSmartView}
+            onSelectSmartView={(v) => {
+              setActiveSmartView(v);
+              setQuickFilter('all');
+              setOrbitmailFilter(false);
+              if (v === 'matrix') {
+                setViewMode('matrix');
+              } else if (viewMode === 'matrix') {
+                setViewMode('list');
+              }
+            }}
+            activeListId={activeListId}
+            onSelectListId={(id) => {
+              setActiveListId(id);
+              setQuickFilter('all');
+              setOrbitmailFilter(false);
+            }}
+            activeTag={activeTag}
+            onSelectTag={(tg) => {
+              setActiveTag(tg);
+              setQuickFilter('all');
+              setOrbitmailFilter(false);
+            }}
+            selectedDate={selectedDate}
+            onSelectDate={(dt) => {
+              setSelectedDate(dt);
+              setQuickFilter('all');
+              setOrbitmailFilter(false);
+            }}
+            quickFilter={quickFilter}
+            onChangeQuickFilter={(f) => {
+              setQuickFilter(f);
+              setOrbitmailFilter(false);
+            }}
+            orbitmailFilter={orbitmailFilter}
+            onToggleOrbitmailFilter={() => {
+              setOrbitmailFilter((v) => !v);
+              setQuickFilter('all');
+            }}
+            searchQuery={searchQuery}
+            onChangeSearchQuery={setSearchQuery}
+            selectedTaskId={selectedTaskId}
+            onSelectTask={(id) => setSelectedTaskId(id)}
+            isMultiSelectMode={isMultiSelectMode}
+            onToggleMultiSelectMode={() => {
+              setIsMultiSelectMode((prev) => !prev);
+              if (isMultiSelectMode) setSelectedBatchIds([]);
+            }}
+            selectedBatchIds={selectedBatchIds}
+            onToggleBatchSelect={handleToggleBatchSelect}
+            onOpenSidebarDrawer={() => setIsMobileSidebarOpen(true)}
+            onOpenCommandPalette={() => setIsCommandOpen(true)}
+            onStartFocusSession={handleStartFocusSession}
+            focusActiveTask={focusActiveTask}
+            onReopenFocusModal={() => setIsFocusModalOpen(true)}
+            onOpenCreateModalFromDraft={(draft) => {
+              setCreateModalDraft(draft);
+              setCreateModalDefaultPriority(draft.priority);
+              setCreateModalDefaultStatus('todo');
+              setIsCreateModalOpen(true);
+            }}
+            onOpenCreateModalForStatus={(defaultStatus) =>
+              openFreshCreateModal({ status: defaultStatus || 'todo' })
+            }
+            onOpenCreateModalForPriority={(prio) =>
+              openFreshCreateModal({ priority: prio || 'medium' })
+            }
+          />
+        </div>
+
+        {/* ── Desktop / Tablet Workspace (>= 768px, 100% untouched) ── */}
+        <div className="hidden md:flex md:flex-1 md:flex-col md:min-h-0">
         {/* Workspace Top Header Bar */}
         <header className="px-3 py-2.5 flex flex-col gap-2 shrink-0 z-10 bg-background-primary-default/95 border-b border-separator-border sm:px-5 lg:px-6">
           <div className="flex items-center justify-between gap-2 min-h-11">
@@ -821,6 +913,7 @@ export const PlannerPage: React.FC = () => {
             )}
           </div>
         </div>
+        </div>
       </main>
 
       {/* ── Bencho Floating Multi-Select Batch Action Dock ── */}
@@ -884,13 +977,21 @@ export const PlannerPage: React.FC = () => {
       {/* ── Dedicated Ultra-Minimal Create Task Modal ── */}
       <CreateTaskModal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        defaultListId={activeListId}
+        onClose={() => {
+          setIsCreateModalOpen(false);
+          setCreateModalDraft(null);
+        }}
+        defaultListId={createModalDraft ? createModalDraft.listId : activeListId}
         defaultDueDate={
-          selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
+          createModalDraft
+            ? createModalDraft.dueDate
+            : selectedDate || (activeSmartView === 'tomorrow' ? 'tomorrow' : undefined)
         }
         defaultPriority={createModalDefaultPriority}
         defaultStatus={createModalDefaultStatus}
+        defaultTitle={createModalDraft?.title}
+        defaultTags={createModalDraft?.tags}
+        defaultKind={createModalDraft?.kind}
         onTaskCreated={(id) => {
           setSelectedTaskId(id);
           toast.success('Task created');

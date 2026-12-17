@@ -23,6 +23,21 @@ final plannerViewModeProvider = StateProvider<PlannerViewMode>((ref) {
 
 final plannerSearchProvider = StateProvider<String>((ref) => '');
 
+/// When non-null (`YYYY-MM-DD`), highlights and filters the calendar strip
+/// without mutating [selectedSmartViewProvider].
+final selectedPlannerDateProvider = StateProvider<String?>((ref) => null);
+
+/// Currently browsed calendar month in Planner (`YYYY-MM`).
+final selectedPlannerMonthProvider = StateProvider<String>((ref) {
+  final now = DateTime.now();
+  return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+});
+
+/// Task IDs selected for batch operations via [BenchoBatchDock].
+final selectedPlannerTaskIdsProvider = StateProvider<Set<String>>((ref) {
+  return <String>{};
+});
+
 final plannerListsProvider =
     AsyncNotifierProvider<PlannerListsNotifier, PlannerListsBundle>(
   PlannerListsNotifier.new,
@@ -103,6 +118,50 @@ class PlannerListsNotifier extends AsyncNotifier<PlannerListsBundle> {
     ref.invalidate(tasksProvider);
   }
 
+  Future<TaskFolder> createFolder({required String name}) async {
+    final api = ref.read(plannerApiServiceProvider);
+    final created = await api.createFolder(name: name);
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data(
+        current.copyWith(folders: [...current.folders, created]),
+      );
+    } else {
+      await refresh();
+    }
+    return created;
+  }
+
+  Future<void> toggleFolderCollapse(TaskFolder folder) async {
+    final api = ref.read(plannerApiServiceProvider);
+    final nextCollapsed = !folder.isCollapsed;
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data(
+        current.copyWith(
+          folders: current.folders
+              .map(
+                (f) => f.id == folder.id
+                    ? TaskFolder(
+                        id: f.id,
+                        name: f.name,
+                        isCollapsed: nextCollapsed,
+                      )
+                    : f,
+              )
+              .toList(),
+        ),
+      );
+    }
+    await api.updateFolder(folder.id, isCollapsed: nextCollapsed);
+  }
+
+  Future<void> deleteFolder(String id) async {
+    final api = ref.read(plannerApiServiceProvider);
+    await api.deleteFolder(id);
+    await refresh();
+  }
+
   Future<TaskSection> createColumn(String listId, String name) async {
     final api = ref.read(plannerApiServiceProvider);
     final created = await api.createColumn(listId: listId, name: name);
@@ -175,29 +234,57 @@ class TasksNotifier extends AsyncNotifier<List<Task>> {
     final api = ref.watch(plannerApiServiceProvider);
     final view = ref.watch(selectedSmartViewProvider);
     final selectedListId = ref.watch(selectedListIdProvider);
+    final selectedDate = ref.watch(selectedPlannerDateProvider);
     final search = ref.watch(plannerSearchProvider);
     final inboxId = ref.watch(
       plannerListsProvider.select((asyncBundle) => asyncBundle.valueOrNull?.inboxId),
     );
 
-    return api.getTasks(
+    final effectiveView = _resolveEffectiveQueryView(
       view: view,
+      selectedListId: selectedListId,
+      selectedDate: selectedDate,
+    );
+
+    return api.getTasks(
+      view: effectiveView,
       selectedListId: selectedListId,
       inboxId: inboxId,
       search: search,
     );
   }
 
+  static SmartView _resolveEffectiveQueryView({
+    required SmartView view,
+    required String? selectedListId,
+    required String? selectedDate,
+  }) {
+    if (selectedListId != null || selectedDate == null) return view;
+    final todayIso = PlannerApiService.formatTodayIso();
+    if ((view == SmartView.today || view == SmartView.tomorrow) &&
+        selectedDate != todayIso) {
+      return SmartView.all;
+    }
+    return view;
+  }
+
   Future<void> refresh() async {
     final api = ref.read(plannerApiServiceProvider);
     final view = ref.read(selectedSmartViewProvider);
     final selectedListId = ref.read(selectedListIdProvider);
+    final selectedDate = ref.read(selectedPlannerDateProvider);
     final search = ref.read(plannerSearchProvider);
     final inboxId = ref.read(plannerListsProvider).valueOrNull?.inboxId;
 
+    final effectiveView = _resolveEffectiveQueryView(
+      view: view,
+      selectedListId: selectedListId,
+      selectedDate: selectedDate,
+    );
+
     state = await AsyncValue.guard(
       () => api.getTasks(
-        view: view,
+        view: effectiveView,
         selectedListId: selectedListId,
         inboxId: inboxId,
         search: search,
@@ -475,5 +562,22 @@ class TasksNotifier extends AsyncNotifier<List<Task>> {
       }
       rethrow;
     }
+  }
+
+  /// Runs a server-side batch mutation across [taskIds] and refreshes state.
+  Future<int> batchTasks({
+    required List<String> taskIds,
+    required String action,
+    Map<String, dynamic>? data,
+  }) async {
+    if (taskIds.isEmpty) return 0;
+    final count = await ref.read(plannerApiServiceProvider).batchTasks(
+          taskIds: taskIds,
+          action: action,
+          data: data,
+        );
+    await refresh();
+    _refreshListsSilently();
+    return count;
   }
 }

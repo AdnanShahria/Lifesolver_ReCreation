@@ -45,6 +45,49 @@ export async function seed(db: ReturnType<typeof drizzle>) {
     status: 'active'
   }).onConflictDoNothing();
 
+  // 3b. Planner Folders, Lists, Kanban Columns, Tasks & Subtasks
+  await db.insert(schema.taskFoldersTable).values([
+    { id: 'fld_seed_work', userId, name: 'Work & Projects', orderIndex: 0, isCollapsed: 0 },
+    { id: 'fld_seed_personal', userId, name: 'Personal Life', orderIndex: 1, isCollapsed: 0 }
+  ]).onConflictDoNothing();
+
+  await db.insert(schema.taskListsTable).values([
+    { id: 'lst_seed_inbox', userId, name: 'Inbox', color: '#8b5cf6', icon: 'inbox', folderId: null, isInbox: 1, viewMode: 'list', orderIndex: 0, isArchived: 0 },
+    { id: 'lst_seed_sprint', userId, name: 'Product Sprint', color: '#6366f1', icon: 'rocket', folderId: 'fld_seed_work', isInbox: 0, viewMode: 'kanban', orderIndex: 1, isArchived: 0 },
+    { id: 'lst_seed_habits', userId, name: 'Daily Habits', color: '#10b981', icon: 'check-circle', folderId: 'fld_seed_personal', isInbox: 0, viewMode: 'list', orderIndex: 2, isArchived: 0 },
+    { id: 'lst_seed_learning', userId, name: 'Learning', color: '#06b6d4', icon: 'book-open', folderId: 'fld_seed_personal', isInbox: 0, viewMode: 'list', orderIndex: 3, isArchived: 0 }
+  ]).onConflictDoNothing();
+
+  await db.insert(schema.taskColumnsTable).values([
+    { id: 'col_seed_backlog', listId: 'lst_seed_sprint', name: 'Backlog', orderIndex: 0 },
+    { id: 'col_seed_doing', listId: 'lst_seed_sprint', name: 'Doing', orderIndex: 1 },
+    { id: 'col_seed_review', listId: 'lst_seed_sprint', name: 'Review', orderIndex: 2 }
+  ]).onConflictDoNothing();
+
+  const seedTasks = [
+    { id: 'tsk_sample_01', userId, listId: 'lst_seed_sprint', columnId: 'col_seed_review', title: 'Architect Cloudflare D1 Relational Engine', description: 'Verify all tables with foreign keys and compound indexes', status: 'done', priority: 'high', kind: 'TEXT', dueDate: isoOffset(0), estimatedDuration: 90, actualDuration: 90, progress: 100, labels: '["architecture","d1"]', orderIndex: 0 },
+    { id: 'tsk_sample_02', userId, listId: 'lst_seed_sprint', columnId: 'col_seed_review', title: 'Build Cyber-Violet Authentication System', description: 'Web Crypto PBKDF2 with 100,000 iterations & HMAC-SHA256 JWTs', status: 'done', priority: 'high', kind: 'TEXT', dueDate: isoOffset(0), estimatedDuration: 120, actualDuration: 120, progress: 100, labels: '["auth","security"]', orderIndex: 1 },
+    { id: 'tsk_sample_03', userId, listId: 'lst_seed_sprint', columnId: 'col_seed_doing', title: 'Connect Planner Kanban & Time Blocking', description: 'Hierarchical subtasks with drag-and-drop orchestration', status: 'in_progress', priority: 'medium', kind: 'CHECKLIST', dueDate: isoOffset(1), startTime: '14:00', endTime: '15:00', estimatedDuration: 60, actualDuration: 15, progress: 33, labels: '["planner","kanban"]', orderIndex: 2 },
+    { id: 'tsk_sample_04', userId, listId: 'lst_seed_sprint', columnId: 'col_seed_doing', title: 'Ship Planner Media & Voice Capture', description: 'R2 image attachments and Workers AI Whisper voice transcription', status: 'in_progress', priority: 'urgent', kind: 'TEXT', dueDate: isoOffset(0), startTime: '10:00', endTime: '11:30', estimatedDuration: 90, actualDuration: 30, progress: 50, labels: '["r2","ai"]', orderIndex: 3 },
+    { id: 'tsk_sample_05', userId, listId: 'lst_seed_sprint', columnId: 'col_seed_backlog', title: 'Polish Calendar Time-Blocking Drag Targets', description: 'Snap 15-minute intervals and respect user timezone offsets', status: 'todo', priority: 'medium', kind: 'TEXT', dueDate: isoOffset(2), estimatedDuration: 45, actualDuration: 0, progress: 0, labels: '["calendar","ui"]', orderIndex: 4 },
+    { id: 'tsk_sample_06', userId, listId: 'lst_seed_inbox', columnId: null, title: 'Q4 Product Roadmap Ideas', description: 'Capture mobile offline sync, OrbitMail digest, and focus mode enhancements', status: 'todo', priority: 'low', kind: 'NOTE', dueDate: null, estimatedDuration: 30, actualDuration: 0, progress: 0, labels: '["notes","roadmap"]', orderIndex: 0 },
+    { id: 'tsk_sample_07', userId, listId: 'lst_seed_habits', columnId: null, title: 'Evening Wind-Down & Tomorrow Prep', description: 'Review top 3 priorities and clear Inbox before sleep', status: 'todo', priority: 'medium', kind: 'CHECKLIST', dueDate: isoOffset(0), startTime: '21:30', endTime: '22:00', estimatedDuration: 30, actualDuration: 0, recurrenceRule: 'daily', progress: 0, labels: '["routine","evening"]', orderIndex: 0 },
+    { id: 'tsk_sample_08', userId, listId: 'lst_seed_learning', columnId: null, title: 'Study Cloudflare Workers AI Whisper & Vectorize', description: 'Benchmark edge audio transcription latency and embedding search', status: 'todo', priority: 'medium', kind: 'TEXT', dueDate: isoOffset(3), estimatedDuration: 60, actualDuration: 0, progress: 0, labels: '["cloudflare","ai"]', orderIndex: 0 }
+  ];
+  for (let i = 0; i < seedTasks.length; i += 2) {
+    await db.insert(schema.tasksTable).values(seedTasks.slice(i, i + 2)).onConflictDoNothing();
+  }
+
+  await db.insert(schema.taskSubtasksTable).values([
+    { id: 'sub_sample_01', taskId: 'tsk_sample_03', title: 'Wire Kanban column drag-and-drop API', isCompleted: 1, orderIndex: 0, dueDate: isoOffset(0) },
+    { id: 'sub_sample_02', taskId: 'tsk_sample_03', title: 'Sync task progress rollup with subtask toggles', isCompleted: 0, orderIndex: 1, dueDate: isoOffset(1) },
+    { id: 'sub_sample_03', taskId: 'tsk_sample_03', title: 'Verify mobile quick-add sheet task creation', isCompleted: 0, orderIndex: 2, dueDate: isoOffset(1) },
+    { id: 'sub_sample_04', taskId: 'tsk_sample_04', title: 'Add R2 image upload endpoint and /cdn route', isCompleted: 1, orderIndex: 0, dueDate: isoOffset(0) },
+    { id: 'sub_sample_05', taskId: 'tsk_sample_04', title: 'Hook Workers AI Whisper transcription fallback', isCompleted: 0, orderIndex: 1, dueDate: isoOffset(0) },
+    { id: 'sub_sample_06', taskId: 'tsk_sample_07', title: 'Review tomorrow top 3 priorities', isCompleted: 0, orderIndex: 0, dueDate: isoOffset(0) },
+    { id: 'sub_sample_07', taskId: 'tsk_sample_07', title: 'Clear Inbox to zero', isCompleted: 0, orderIndex: 1, dueDate: isoOffset(0) }
+  ]).onConflictDoNothing();
+
   // 4. Finance Categories
   const categories = [
     { id: 'cat_seed_01', userId, name: 'Shopping', type: 'expense', color: '#f59e0b', iconKey: 'ShoppingBag', isCustom: 0, isHidden: 0, orderIndex: 1 },

@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../_core/theme.dart';
+import '../../finance/theme/finance_theme.dart';
+import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/planner_enums.dart';
 import '../models/task.dart';
 import '../models/task_list.dart';
 import '../providers/planner_providers.dart';
 import '../screens/task_detail_screen.dart';
 import '../services/planner_api_service.dart';
+import 'planner_library_primitives.dart';
 import 'planner_ui_helpers.dart';
 
-/// Grouped task list view supporting normal views and Trash recovery.
+/// Grouped Planner task list styled with Finance Glass Cards,
+/// Transitions.dev staggered row motion, and Bencho squircle checkboxes.
 class TaskListView extends ConsumerStatefulWidget {
   const TaskListView({
     super.key,
@@ -18,19 +23,21 @@ class TaskListView extends ConsumerStatefulWidget {
     this.isTrashView = false,
     this.activeList,
     this.onQuickAdd,
+    this.bottomClearance = 120.0,
   });
 
   final List<Task> tasks;
   final bool isTrashView;
   final TaskList? activeList;
   final VoidCallback? onQuickAdd;
+  final double bottomClearance;
 
   @override
   ConsumerState<TaskListView> createState() => _TaskListViewState();
 }
 
 class _TaskListViewState extends ConsumerState<TaskListView> {
-  final Set<String> _collapsedGroups = {};
+  final Set<String> _collapsedGroups = {'finished'};
 
   Future<void> _handleToggleComplete(Task task) async {
     final wasDone = task.completed || task.status == TaskStatus.done;
@@ -99,23 +106,24 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
   }
 
   Future<void> _confirmDeletePermanent(Task task) async {
+    final palette = PlannerPalette.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: CyberNoirTheme.surfaceCard,
+        backgroundColor: palette.elevatedSheet,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: CyberNoirTheme.borderSubtle),
+          side: BorderSide(color: palette.hairline),
         ),
-        title: const Text(
+        title: Text(
           'Delete permanently',
-          style: TextStyle(color: CyberNoirTheme.textPrimary),
+          style: TextStyle(color: palette.textPrimary),
         ),
         content: Text(
           'Delete "${task.title}" permanently? This cannot be undone.',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
-            color: CyberNoirTheme.textSecondary,
+            color: palette.textSecondary,
           ),
         ),
         actions: [
@@ -126,8 +134,8 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: CyberNoirTheme.roseRed,
-              foregroundColor: CyberNoirTheme.textPrimary,
+              backgroundColor: PlannerPalette.priorityHigh,
+              foregroundColor: Colors.white,
             ),
             child: const Text('Delete permanently'),
           ),
@@ -158,19 +166,31 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
     );
   }
 
+  String _selectedDayGroupTitle(String selectedDate, String todayIso) {
+    if (selectedDate == todayIso) return 'Today';
+    final parsed = tryParseIsoDay(selectedDate);
+    if (parsed == null) return selectedDate;
+    final today = tryParseIsoDay(todayIso) ?? DateTime.now();
+    final diff = parsed.difference(today).inDays;
+    if (diff == 1) return 'Tomorrow';
+    if (diff == -1) return 'Yesterday';
+    return DateFormat('EEE, MMM d').format(parsed);
+  }
+
   List<_TaskGroup> _buildGroups(
     List<Task> tasks,
     SmartView smartView,
     String? selectedListId,
+    String? selectedDate,
   ) {
     final todayIso = PlannerApiService.formatTodayIso();
 
     if (selectedListId == null && smartView == SmartView.completed) {
       return [
         _TaskGroup(
-          key: 'completed',
+          key: 'completed_only',
           title: 'Completed',
-          accent: CyberNoirTheme.emeraldGreen,
+          accent: PlannerPalette.addEmerald,
           tasks: tasks,
         ),
       ];
@@ -181,9 +201,59 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
         _TaskGroup(
           key: 'wont_do',
           title: "Won't Do",
-          accent: CyberNoirTheme.textMuted,
+          accent: PlannerPalette.priorityNone,
           tasks: tasks,
         ),
+      ];
+    }
+
+    if (selectedDate != null) {
+      final overdue = <Task>[];
+      final selectedDayTasks = <Task>[];
+      final finished = <Task>[];
+      final isSelectedToday = selectedDate == todayIso;
+
+      for (final task in tasks) {
+        final isFinished = task.completed ||
+            task.wontDo ||
+            task.status == TaskStatus.done ||
+            task.status == TaskStatus.wontDo;
+        final due = task.dueDate;
+        if (isFinished) {
+          if (due == selectedDate || (isSelectedToday && due != null && due.compareTo(todayIso) <= 0)) {
+            finished.add(task);
+          }
+          continue;
+        }
+        if (due == selectedDate) {
+          selectedDayTasks.add(task);
+        } else if (isSelectedToday && due != null && due.isNotEmpty && due.compareTo(todayIso) < 0) {
+          overdue.add(task);
+        }
+      }
+
+      return [
+        if (overdue.isNotEmpty)
+          _TaskGroup(
+            key: 'overdue',
+            title: 'Overdue',
+            accent: PlannerPalette.priorityHigh,
+            tasks: overdue,
+          ),
+        if (selectedDayTasks.isNotEmpty)
+          _TaskGroup(
+            key: 'selected_day',
+            title: _selectedDayGroupTitle(selectedDate, todayIso),
+            accent: PlannerPalette.accentBlue,
+            tasks: selectedDayTasks,
+          ),
+        if (finished.isNotEmpty)
+          _TaskGroup(
+            key: 'finished',
+            title: 'Completed',
+            accent: PlannerPalette.addEmerald,
+            tasks: finished,
+          ),
       ];
     }
 
@@ -215,7 +285,7 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
           _TaskGroup(
             key: 'sec_none',
             title: 'Not Sectioned',
-            accent: CyberNoirTheme.textSecondary,
+            accent: PlannerPalette.priorityNone,
             tasks: unsectioned,
           ),
         );
@@ -229,7 +299,7 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
             _TaskGroup(
               key: 'sec_${col.id}',
               title: col.name,
-              accent: CyberNoirTheme.primaryViolet,
+              accent: PlannerPalette.accentBlue,
               tasks: colTasks,
             ),
           );
@@ -241,7 +311,7 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
           _TaskGroup(
             key: 'finished',
             title: 'Completed',
-            accent: CyberNoirTheme.emeraldGreen,
+            accent: PlannerPalette.addEmerald,
             tasks: finishedTasks,
           ),
         );
@@ -281,35 +351,35 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
         _TaskGroup(
           key: 'overdue',
           title: 'Overdue',
-          accent: CyberNoirTheme.roseRed,
+          accent: PlannerPalette.priorityHigh,
           tasks: overdue,
         ),
       if (today.isNotEmpty)
         _TaskGroup(
           key: 'today',
           title: 'Today',
-          accent: CyberNoirTheme.amberOrange,
+          accent: PlannerPalette.accentBlue,
           tasks: today,
         ),
       if (upcoming.isNotEmpty)
         _TaskGroup(
           key: 'upcoming',
           title: 'Upcoming',
-          accent: CyberNoirTheme.cyanAccent,
+          accent: PlannerPalette.accentBlue,
           tasks: upcoming,
         ),
       if (noDueDate.isNotEmpty)
         _TaskGroup(
           key: 'no_due_date',
           title: 'No due date',
-          accent: CyberNoirTheme.textSecondary,
+          accent: PlannerPalette.priorityNone,
           tasks: noDueDate,
         ),
       if (finished.isNotEmpty)
         _TaskGroup(
           key: 'finished',
           title: 'Completed',
-          accent: CyberNoirTheme.emeraldGreen,
+          accent: PlannerPalette.addEmerald,
           tasks: finished,
         ),
     ];
@@ -317,8 +387,10 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = PlannerPalette.of(context);
     final smartView = ref.watch(selectedSmartViewProvider);
     final selectedListId = ref.watch(selectedListIdProvider);
+    final selectedDate = ref.watch(selectedPlannerDateProvider);
     final searchQuery = ref.watch(plannerSearchProvider).trim();
     final bundle = ref.watch(plannerListsProvider).valueOrNull;
 
@@ -327,141 +399,210 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
         for (final list in bundle.lists) list.id: list,
     };
 
-    if (widget.tasks.isEmpty) {
-      return _EmptyTasksView(
-        isTrashView: widget.isTrashView,
-        smartView: smartView,
-        selectedListId: selectedListId,
-        searchQuery: searchQuery,
-        onQuickAdd: widget.onQuickAdd,
-      );
+    final c = FinanceColors.of(context);
+    final selectedIds = ref.watch(selectedPlannerTaskIdsProvider);
+    final selectionMode = selectedIds.isNotEmpty;
+
+    void toggleSelection(Task task) {
+      HapticFeedback.selectionClick();
+      final next = Set<String>.from(selectedIds);
+      if (next.contains(task.id)) {
+        next.remove(task.id);
+      } else {
+        next.add(task.id);
+      }
+      ref.read(selectedPlannerTaskIdsProvider.notifier).state = next;
     }
 
     if (widget.isTrashView) {
+      if (widget.tasks.isEmpty) {
+        return _EmptyTasksView(
+          isTrashView: true,
+          smartView: smartView,
+          selectedListId: selectedListId,
+          selectedDate: selectedDate,
+          searchQuery: searchQuery,
+          bottomClearance: widget.bottomClearance,
+          onQuickAdd: widget.onQuickAdd,
+        );
+      }
       return ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: EdgeInsets.fromLTRB(16, 10, 16, widget.bottomClearance),
         itemCount: widget.tasks.length,
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (context, index) {
           final task = widget.tasks[index];
-          return _TrashTaskTile(
-            task: task,
-            onTap: () => _openTaskDetail(task),
-            onRestore: () => _handleRestoreTask(task),
-            onDeleteForever: () => _confirmDeletePermanent(task),
+          return TdRowSettleIn(
+            delay: Duration(milliseconds: (index * 24).clamp(0, 160)),
+            child: _TrashTaskTile(
+              task: task,
+              palette: palette,
+              onTap: () => _openTaskDetail(task),
+              onRestore: () => _handleRestoreTask(task),
+              onDeleteForever: () => _confirmDeletePermanent(task),
+            ),
           );
         },
       );
     }
 
-    final groups = _buildGroups(widget.tasks, smartView, selectedListId);
+    final groups = _buildGroups(
+      widget.tasks,
+      smartView,
+      selectedListId,
+      selectedDate,
+    );
+
+    if (groups.isEmpty) {
+      return _EmptyTasksView(
+        isTrashView: false,
+        smartView: smartView,
+        selectedListId: selectedListId,
+        selectedDate: selectedDate,
+        searchQuery: searchQuery,
+        bottomClearance: widget.bottomClearance,
+        onQuickAdd: widget.onQuickAdd,
+      );
+    }
 
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, widget.bottomClearance),
       itemCount: groups.length,
       itemBuilder: (context, groupIndex) {
         final group = groups[groupIndex];
         final isCollapsed = _collapsedGroups.contains(group.key);
+        final isOverdueGroup = group.key == 'overdue';
+        final isFinishedGroup = group.key == 'finished';
+
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    if (isCollapsed) {
-                      _collapsedGroups.remove(group.key);
-                    } else {
-                      _collapsedGroups.add(group.key);
-                    }
-                  });
-                },
-                borderRadius: BorderRadius.circular(10),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Row(
-                      children: [
-                        Icon(
-                          isCollapsed
-                              ? LucideIcons.chevronRight
-                              : LucideIcons.chevronDown,
-                          size: 16,
-                          color: CyberNoirTheme.textSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: group.accent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            group.title,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: CyberNoirTheme.textPrimary,
+          child: FinanceGlassCard(
+            borderRadius: 18,
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: () {
+                    setState(() {
+                      if (isCollapsed) {
+                        _collapsedGroups.remove(group.key);
+                      } else {
+                        _collapsedGroups.add(group.key);
+                      }
+                    });
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: isOverdueGroup
+                                  ? c.rose
+                                  : isFinishedGroup
+                                      ? c.emerald
+                                      : c.accent,
+                              shape: BoxShape.circle,
                             ),
                           ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: CyberNoirTheme.surfaceCardElevated,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: CyberNoirTheme.borderSubtle,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              group.title,
+                              style: FinanceTypography.body(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: isOverdueGroup
+                                    ? c.rose
+                                    : isFinishedGroup
+                                        ? c.textSecondary
+                                        : c.textPrimary,
+                              ),
                             ),
                           ),
-                          child: Text(
-                            '${group.tasks.length}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                              color: CyberNoirTheme.textSecondary,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.bgSecondary,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${group.tasks.length}',
+                              style: FinanceTypography.mono(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: c.textTertiary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Icon(
+                            isCollapsed
+                                ? LucideIcons.chevronRight
+                                : LucideIcons.chevronDown,
+                            size: 16,
+                            color: c.textTertiary,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (!isCollapsed) ...[
-                const SizedBox(height: 6),
-                ...group.tasks.map((task) {
-                  final listObj =
-                      task.listId != null ? listLookup[task.listId!] : null;
-                  final showListChip = selectedListId == null &&
-                      listObj != null &&
-                      !listObj.isInbox;
+                if (!isCollapsed) ...[
+                  Divider(height: 1, color: c.glassCardBorder),
+                  for (var i = 0; i < group.tasks.length; i++) ...[
+                    Builder(
+                      builder: (context) {
+                        final task = group.tasks[i];
+                        final listObj = task.listId != null
+                            ? listLookup[task.listId!]
+                            : null;
+                        final showListName = selectedListId == null &&
+                            listObj != null &&
+                            !listObj.isInbox;
+                        final isSelected = selectedIds.contains(task.id);
 
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _SwipeableTaskTile(
-                      task: task,
-                      taskList: showListChip ? listObj : null,
-                      onTap: () => _openTaskDetail(task),
-                      onToggleComplete: () => _handleToggleComplete(task),
-                      onTrash: () => _handleTrashTask(task),
+                        return TdRowSettleIn(
+                          delay: Duration(milliseconds: (i * 22).clamp(0, 160)),
+                          child: _MinimalTaskRow(
+                            task: task,
+                            listName: showListName ? listObj.name : null,
+                            palette: palette,
+                            isSelected: isSelected,
+                            onTap: selectionMode
+                                ? () => toggleSelection(task)
+                                : () => _openTaskDetail(task),
+                            onLongPress: () => toggleSelection(task),
+                            onToggleComplete: () => _handleToggleComplete(task),
+                            onTrash: () => _handleTrashTask(task),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                }),
+                    if (i < group.tasks.length - 1)
+                      Divider(
+                        height: 1,
+                        indent: 50,
+                        endIndent: 16,
+                        color: c.glassCardBorder,
+                      ),
+                  ],
+                ],
               ],
-            ],
+            ),
           ),
         );
       },
@@ -483,28 +624,37 @@ class _TaskGroup {
   final List<Task> tasks;
 }
 
-class _SwipeableTaskTile extends StatelessWidget {
-  const _SwipeableTaskTile({
+class _MinimalTaskRow extends StatelessWidget {
+  const _MinimalTaskRow({
     required this.task,
+    required this.palette,
     required this.onTap,
+    required this.onLongPress,
     required this.onToggleComplete,
     required this.onTrash,
-    this.taskList,
+    this.listName,
+    this.isSelected = false,
   });
 
   final Task task;
-  final TaskList? taskList;
+  final String? listName;
+  final PlannerPalette palette;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
   final VoidCallback onToggleComplete;
   final VoidCallback onTrash;
+  final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     final isDone = task.completed || task.status == TaskStatus.done;
     final isWontDo = task.wontDo || task.status == TaskStatus.wontDo;
     final overdue = isTaskOverdue(task);
     final totalSubtasks = task.subtasks.length;
     final doneSubtasks = task.subtasks.where((s) => s.completed).length;
+    final isNote = task.kind.toUpperCase() == 'NOTE';
+    final hasImage = task.notes.contains('![') && task.notes.contains('](');
     final dateText = formatDueDateDisplay(task.dueDate, dueTime: task.dueTime);
 
     return Dismissible(
@@ -523,28 +673,18 @@ class _SwipeableTaskTile extends StatelessWidget {
       },
       background: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: CyberNoirTheme.emeraldGreen.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: CyberNoirTheme.emeraldGreen.withValues(alpha: 0.35),
-          ),
-        ),
+        color: c.emerald.withValues(alpha: 0.16),
         alignment: Alignment.centerLeft,
         child: Row(
           children: [
-            const Icon(
-              LucideIcons.check,
-              size: 18,
-              color: CyberNoirTheme.emeraldGreen,
-            ),
+            Icon(LucideIcons.check, size: 18, color: c.emerald),
             const SizedBox(width: 8),
             Text(
               isDone ? 'Reopen' : 'Complete',
-              style: const TextStyle(
+              style: FinanceTypography.body(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: CyberNoirTheme.emeraldGreen,
+                color: c.emerald,
               ),
             ),
           ],
@@ -552,133 +692,172 @@ class _SwipeableTaskTile extends StatelessWidget {
       ),
       secondaryBackground: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: CyberNoirTheme.roseRed.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: CyberNoirTheme.roseRed.withValues(alpha: 0.35),
-          ),
-        ),
+        color: c.rose.withValues(alpha: 0.16),
         alignment: Alignment.centerRight,
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               'Trash',
-              style: TextStyle(
+              style: FinanceTypography.body(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: CyberNoirTheme.roseRed,
+                color: c.rose,
               ),
             ),
-            SizedBox(width: 8),
-            Icon(
-              LucideIcons.trash2,
-              size: 18,
-              color: CyberNoirTheme.roseRed,
-            ),
+            const SizedBox(width: 8),
+            Icon(LucideIcons.trash2, size: 18, color: c.rose),
           ],
         ),
       ),
-      child: Material(
-        color: CyberNoirTheme.surfaceCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: CyberNoirTheme.borderSubtle),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 8, 14, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircularTaskCheckbox(
-                  checked: isDone,
-                  wontDo: isWontDo,
-                  priority: task.priority,
-                  onTap: onToggleComplete,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          task.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            height: 1.35,
-                            color: (isDone || isWontDo)
-                                ? CyberNoirTheme.textSecondary
-                                : CyberNoirTheme.textPrimary,
-                            decoration: (isDone || isWontDo)
-                                ? TextDecoration.lineThrough
-                                : TextDecoration.none,
-                          ),
-                        ),
-                        if (dateText.isNotEmpty ||
-                            taskList != null ||
-                            totalSubtasks > 0 ||
-                            task.tags.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              if (dateText.isNotEmpty)
-                                _MetaPill(
-                                  icon: LucideIcons.clock,
-                                  label: dateText,
-                                  color: overdue
-                                      ? CyberNoirTheme.roseRed
-                                      : CyberNoirTheme.textSecondary,
-                                  backgroundColor: overdue
-                                      ? CyberNoirTheme.roseRed
-                                          .withValues(alpha: 0.14)
-                                      : CyberNoirTheme.surfaceCardElevated,
-                                ),
-                              if (taskList != null)
-                                _MetaPill(
-                                  dotColor: parseHexColor(taskList!.color),
-                                  label: taskList!.name,
-                                  color: CyberNoirTheme.textSecondary,
-                                  backgroundColor:
-                                      CyberNoirTheme.surfaceCardElevated,
-                                ),
-                              if (totalSubtasks > 0)
-                                _MetaPill(
-                                  icon: LucideIcons.checkSquare,
-                                  label: '$doneSubtasks/$totalSubtasks',
-                                  color: CyberNoirTheme.textSecondary,
-                                  backgroundColor:
-                                      CyberNoirTheme.surfaceCardElevated,
-                                  tabular: true,
-                                ),
-                              ...task.tags.take(2).map(
-                                    (tag) => _MetaPill(
-                                      icon: LucideIcons.tag,
-                                      label: '#$tag',
-                                      color: CyberNoirTheme.cyanAccent,
-                                      backgroundColor:
-                                          CyberNoirTheme.surfaceCardElevated,
-                                    ),
-                                  ),
-                            ],
-                          ),
-                        ],
-                      ],
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(minHeight: 50),
+          color: isSelected
+              ? c.accent.withValues(alpha: c.isDark ? 0.14 : 0.08)
+              : Colors.transparent,
+          padding: const EdgeInsets.fromLTRB(6, 7, 16, 7),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              BenchoTaskCheckbox(
+                checked: isDone,
+                wontDo: isWontDo,
+                squircle: true,
+                priorityColor: task.priority == PriorityLevel.none
+                    ? c.borderButtonHover
+                    : priorityColor(task.priority),
+                completedColor: c.emerald,
+                semanticLabel: isDone ? 'Mark incomplete' : 'Mark complete',
+                onTap: onToggleComplete,
+              ),
+              const SizedBox(width: 2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      task.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: FinanceTypography.body(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                        color: (isDone || isWontDo)
+                            ? c.textTertiary
+                            : c.textPrimary,
+                      ).copyWith(
+                        decoration: (isDone || isWontDo)
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
+                      ),
                     ),
+                    if (totalSubtasks > 0 ||
+                        isNote ||
+                        hasImage ||
+                        listName != null ||
+                        task.tags.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (isNote)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.accentSoft,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                'Note',
+                                style: FinanceTypography.body(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.accent,
+                                ),
+                              ),
+                            ),
+                          if (hasImage)
+                            Icon(
+                              LucideIcons.image,
+                              size: 12,
+                              color: c.textTertiary,
+                            ),
+                          if (totalSubtasks > 0)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.checkSquare,
+                                  size: 11,
+                                  color: c.textTertiary,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  '$doneSubtasks/$totalSubtasks',
+                                  style: FinanceTypography.mono(
+                                    fontSize: 11.5,
+                                    color: c.textTertiary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (listName != null)
+                            Text(
+                              listName!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: FinanceTypography.body(
+                                fontSize: 11.5,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ...task.tags.take(2).map(
+                                (tag) => Text(
+                                  '#$tag',
+                                  style: FinanceTypography.body(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.sky,
+                                  ),
+                                ),
+                              ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (dateText.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Text(
+                  dateText,
+                  style: FinanceTypography.mono(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDone
+                        ? c.textTertiary
+                        : overdue
+                            ? c.rose
+                            : c.accent,
                   ),
                 ),
               ],
-            ),
+              if (isSelected) ...[
+                const SizedBox(width: 8),
+                Icon(LucideIcons.checkCircle2, size: 17, color: c.accent),
+              ],
+            ],
           ),
         ),
       ),
@@ -689,26 +868,26 @@ class _SwipeableTaskTile extends StatelessWidget {
 class _TrashTaskTile extends StatelessWidget {
   const _TrashTaskTile({
     required this.task,
+    required this.palette,
     required this.onTap,
     required this.onRestore,
     required this.onDeleteForever,
   });
 
   final Task task;
+  final PlannerPalette palette;
   final VoidCallback onTap;
   final VoidCallback onRestore;
   final VoidCallback onDeleteForever;
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     final dateText = formatDueDateDisplay(task.dueDate, dueTime: task.dueTime);
 
-    return Material(
-      color: CyberNoirTheme.surfaceCard,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: CyberNoirTheme.borderSubtle),
-      ),
+    return FinanceGlassCard(
+      borderRadius: 16,
+      padding: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
@@ -724,19 +903,19 @@ class _TrashTaskTile extends StatelessWidget {
                       task.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: FinanceTypography.body(
                         fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: CyberNoirTheme.textSecondary,
+                        fontWeight: FontWeight.w600,
+                        color: c.textSecondary,
                       ),
                     ),
                     if (dateText.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         dateText,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: CyberNoirTheme.textMuted,
+                        style: FinanceTypography.mono(
+                          fontSize: 12,
+                          color: c.textTertiary,
                         ),
                       ),
                     ],
@@ -745,10 +924,10 @@ class _TrashTaskTile extends StatelessWidget {
               ),
               IconButton(
                 onPressed: onRestore,
-                icon: const Icon(
+                icon: Icon(
                   LucideIcons.rotateCcw,
                   size: 18,
-                  color: CyberNoirTheme.emeraldGreen,
+                  color: c.emerald,
                 ),
                 tooltip: 'Restore task',
                 constraints: const BoxConstraints(
@@ -758,10 +937,10 @@ class _TrashTaskTile extends StatelessWidget {
               ),
               IconButton(
                 onPressed: onDeleteForever,
-                icon: const Icon(
+                icon: Icon(
                   LucideIcons.trash2,
                   size: 18,
-                  color: CyberNoirTheme.roseRed,
+                  color: c.rose,
                 ),
                 tooltip: 'Delete permanently',
                 constraints: const BoxConstraints(
@@ -777,81 +956,28 @@ class _TrashTaskTile extends StatelessWidget {
   }
 }
 
-class _MetaPill extends StatelessWidget {
-  const _MetaPill({
-    required this.label,
-    required this.color,
-    required this.backgroundColor,
-    this.icon,
-    this.dotColor,
-    this.tabular = false,
-  });
-
-  final String label;
-  final Color color;
-  final Color backgroundColor;
-  final IconData? icon;
-  final Color? dotColor;
-  final bool tabular;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: color),
-            const SizedBox(width: 4),
-          ] else if (dotColor != null) ...[
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: dotColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 5),
-          ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              fontFeatures:
-                  tabular ? const [FontFeature.tabularFigures()] : null,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _EmptyTasksView extends StatelessWidget {
   const _EmptyTasksView({
     required this.isTrashView,
     required this.smartView,
     required this.selectedListId,
+    required this.selectedDate,
     required this.searchQuery,
+    required this.bottomClearance,
     this.onQuickAdd,
   });
 
   final bool isTrashView;
   final SmartView smartView;
   final String? selectedListId;
+  final String? selectedDate;
   final String searchQuery;
+  final double bottomClearance;
   final VoidCallback? onQuickAdd;
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     final IconData icon;
     final String title;
     final String subtitle;
@@ -864,6 +990,10 @@ class _EmptyTasksView extends StatelessWidget {
       icon = LucideIcons.trash2;
       title = 'Trash is empty';
       subtitle = 'Deleted tasks stay here until you restore or remove them.';
+    } else if (selectedDate != null) {
+      icon = LucideIcons.calendar;
+      title = 'Nothing scheduled';
+      subtitle = 'Tap + to add a task for this day.';
     } else if (selectedListId == null && smartView == SmartView.completed) {
       icon = LucideIcons.checkSquare;
       title = 'No completed tasks yet';
@@ -893,66 +1023,63 @@ class _EmptyTasksView extends StatelessWidget {
       builder: (context, constraints) {
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.only(bottom: bottomClearance),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - bottomClearance).clamp(180.0, 9999.0),
+            ),
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: CyberNoirTheme.surfaceCard,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: CyberNoirTheme.borderSubtle),
-                      ),
-                      child: Icon(
-                        icon,
-                        size: 24,
-                        color: CyberNoirTheme.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: CyberNoirTheme.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: CyberNoirTheme.textSecondary,
-                      ),
-                    ),
-                    if (canAdd) ...[
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        height: 44,
-                        child: FilledButton.icon(
-                          onPressed: onQuickAdd,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: CyberNoirTheme.primaryViolet,
-                            foregroundColor: CyberNoirTheme.textPrimary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(LucideIcons.plus, size: 16),
-                          label: const Text('New task'),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: FinanceGlassCard(
+                  borderRadius: 22,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: c.accentSoft,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: c.glassCardBorder),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 24,
+                          color: c.accent,
                         ),
                       ),
+                      const SizedBox(height: 16),
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: FinanceTypography.display(
+                          fontSize: 17,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        subtitle,
+                        textAlign: TextAlign.center,
+                        style: FinanceTypography.body(
+                          fontSize: 13.5,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                      if (canAdd) ...[
+                        const SizedBox(height: 20),
+                        BoardButton(
+                          variant: 'primary',
+                          leadingIcon: LucideIcons.plus,
+                          label: 'New task',
+                          onPressed: onQuickAdd,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

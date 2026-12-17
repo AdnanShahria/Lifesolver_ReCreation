@@ -1,24 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../_core/theme.dart';
+import '../../finance/theme/finance_theme.dart';
+import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/task_list.dart';
 import '../providers/planner_providers.dart';
 import '../widgets/planner_ui_helpers.dart';
 
-/// Modal bottom sheet for creating a new custom Planner [TaskList].
+/// Finance-styled modal bottom sheet for creating a new custom Planner [TaskList].
 class CreateListSheet extends ConsumerStatefulWidget {
-  const CreateListSheet({super.key});
+  const CreateListSheet({super.key, this.initialFolderId});
 
-  static Future<TaskList?> show(BuildContext context) {
-    return showModalBottomSheet<TaskList>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: CyberNoirTheme.surfaceCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (_) => const CreateListSheet(),
+  final String? initialFolderId;
+
+  static Future<TaskList?> show(
+    BuildContext context, {
+    String? initialFolderId,
+  }) {
+    return FinanceModalSheet.show<TaskList>(
+      context,
+      builder: (_) => CreateListSheet(initialFolderId: initialFolderId),
     );
   }
 
@@ -29,8 +31,15 @@ class CreateListSheet extends ConsumerStatefulWidget {
 class _CreateListSheetState extends ConsumerState<CreateListSheet> {
   final _nameController = TextEditingController();
   String _selectedColor = kPlannerListColorPalette.first;
+  String? _selectedFolderId;
   bool _isSubmitting = false;
   String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedFolderId = widget.initialFolderId;
+  }
 
   @override
   void dispose() {
@@ -55,8 +64,10 @@ class _CreateListSheetState extends ConsumerState<CreateListSheet> {
       final created = await ref.read(plannerListsProvider.notifier).createList(
             name: name,
             color: _selectedColor,
+            folderId: _selectedFolderId,
           );
       if (!mounted) return;
+      HapticFeedback.lightImpact();
       Navigator.of(context).pop(created);
     } catch (err) {
       if (!mounted) return;
@@ -72,213 +83,155 @@ class _CreateListSheetState extends ConsumerState<CreateListSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final c = FinanceColors.of(context);
+    final folders =
+        ref.watch(plannerListsProvider).valueOrNull?.folders ?? const <TaskFolder>[];
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 20),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: CyberNoirTheme.borderSubtle,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+    return FinanceModalSheet(
+      title: 'New List',
+      titleLeading: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: parseHexColor(_selectedColor).withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: parseHexColor(_selectedColor).withValues(alpha: 0.4),
+          ),
+        ),
+        child: Icon(
+          LucideIcons.listTodo,
+          size: 15,
+          color: parseHexColor(_selectedColor),
+        ),
+      ),
+      footer: Row(
+        children: [
+          BoardButton(
+            label: 'Cancel',
+            variant: 'secondary',
+            onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: BoardButton(
+              label: 'Create list',
+              leadingIcon: LucideIcons.plus,
+              loading: _isSubmitting,
+              onPressed: _isSubmitting ? null : _submit,
+            ),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FieldLabel('List Name'),
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+            onSubmitted: (_) => _submit(),
+            style: TextStyle(fontSize: 15, color: c.textPrimary),
+            decoration: const InputDecoration(
+              hintText: 'e.g. Product Sprint, Shopping',
+            ),
+          ),
+          if (folders.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const FieldLabel('Folder (Optional)'),
+            DropdownButtonFormField<String?>(
+              initialValue: _selectedFolderId,
+              isExpanded: true,
+              dropdownColor: c.bgPrimary,
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('No folder'),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'New list',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: CyberNoirTheme.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    icon: const Icon(
-                      LucideIcons.x,
-                      size: 20,
-                      color: CyberNoirTheme.textSecondary,
-                    ),
-                    tooltip: 'Close',
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _nameController,
-                autofocus: true,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  if (_errorText != null) {
-                    setState(() => _errorText = null);
-                  }
-                },
-                onSubmitted: (_) => _submit(),
-                style: const TextStyle(
-                  fontSize: 16,
-                  color: CyberNoirTheme.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  hintText: 'List name',
-                  hintStyle: const TextStyle(
-                    fontSize: 16,
-                    color: CyberNoirTheme.textMuted,
-                  ),
-                  filled: true,
-                  fillColor: CyberNoirTheme.surfaceCardElevated,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide:
-                        const BorderSide(color: CyberNoirTheme.borderSubtle),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide:
-                        const BorderSide(color: CyberNoirTheme.borderSubtle),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide:
-                        const BorderSide(color: CyberNoirTheme.primaryViolet),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Color',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: CyberNoirTheme.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: kPlannerListColorPalette.map((hex) {
-                  final color = parseHexColor(hex);
-                  final isSelected =
-                      _selectedColor.toUpperCase() == hex.toUpperCase();
-                  return Semantics(
-                    button: true,
-                    selected: isSelected,
-                    label: 'List color $hex',
-                    child: InkWell(
-                      onTap: _isSubmitting
-                          ? null
-                          : () => setState(() => _selectedColor = hex),
-                      borderRadius: BorderRadius.circular(22),
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Center(
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: color,
-                              shape: BoxShape.circle,
-                              border: isSelected
-                                  ? Border.all(
-                                      color: CyberNoirTheme.textPrimary,
-                                      width: 2.5,
-                                    )
-                                  : null,
-                            ),
-                            child: isSelected
-                                ? const Icon(
-                                    LucideIcons.check,
-                                    size: 16,
-                                    color: CyberNoirTheme.textPrimary,
-                                  )
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              if (_errorText != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: CyberNoirTheme.roseRed.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: CyberNoirTheme.roseRed.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Text(
-                    _errorText!,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: CyberNoirTheme.textPrimary,
-                    ),
+                ...folders.map(
+                  (f) => DropdownMenuItem<String?>(
+                    value: f.id,
+                    child: Text(f.name),
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
-              SizedBox(
-                height: 48,
-                child: FilledButton(
-                  onPressed: _isSubmitting ? null : _submit,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: CyberNoirTheme.primaryViolet,
-                    foregroundColor: CyberNoirTheme.textPrimary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+              onChanged: _isSubmitting
+                  ? null
+                  : (val) => setState(() => _selectedFolderId = val),
+            ),
+          ],
+          const SizedBox(height: 14),
+          const FieldLabel('Color'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: kPlannerListColorPalette.map((hex) {
+              final color = parseHexColor(hex);
+              final isSelected =
+                  _selectedColor.toUpperCase() == hex.toUpperCase();
+              return Semantics(
+                button: true,
+                selected: isSelected,
+                label: 'List color $hex',
+                child: TdPressable(
+                  onTap: _isSubmitting
+                      ? null
+                      : () => setState(() => _selectedColor = hex),
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: isSelected
+                              ? Border.all(
+                                  color: c.textPrimary,
+                                  width: 2.5,
+                                )
+                              : null,
+                        ),
+                        child: isSelected
+                            ? const Icon(
+                                LucideIcons.check,
+                                size: 15,
+                                color: Colors.white,
+                              )
+                            : null,
+                      ),
                     ),
                   ),
-                  child: _isSubmitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: CyberNoirTheme.textPrimary,
-                          ),
-                        )
-                      : const Text(
-                          'Create list',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
                 ),
-              ),
-            ],
+              );
+            }).toList(),
           ),
-        ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: c.roseSoft,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.rose.withValues(alpha: 0.4)),
+              ),
+              child: Text(
+                _errorText!,
+                style: TextStyle(fontSize: 13, color: c.textPrimary),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

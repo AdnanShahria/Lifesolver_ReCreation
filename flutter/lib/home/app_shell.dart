@@ -14,9 +14,13 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Planner hosts its own Finance-parity floating pill nav + secondary action dock.
+    final hideShellBottomBar = navigationShell.currentIndex == 1;
     return Scaffold(
       body: navigationShell,
-      bottomNavigationBar: Container(
+      bottomNavigationBar: hideShellBottomBar
+          ? null
+          : Container(
         decoration: const BoxDecoration(
           border: Border(
             top: BorderSide(color: CyberNoirTheme.borderSubtle),

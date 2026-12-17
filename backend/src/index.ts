@@ -220,6 +220,34 @@ app.get('/api/billing/plans', async (c) => {
 app.route('/api/admin', adminRouter);
 app.route('/adm/api', adminRouter);
 
+// ── R2 Public Media CDN Serving ───────────────────
+app.get('/cdn/:key{.*}', async (c) => {
+  const rawKey = c.req.param('key');
+  if (!rawKey || rawKey.includes('..')) {
+    return c.notFound();
+  }
+  if (!c.env.R2_BUCKET) {
+    return jsonError(c, 'R2 storage not configured', 'STORAGE_UNAVAILABLE', 503);
+  }
+  const obj = await c.env.R2_BUCKET.get(rawKey);
+  if (!obj) {
+    return c.notFound();
+  }
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  if (!headers.get('Content-Type')) {
+    headers.set('Content-Type', 'application/octet-stream');
+  }
+  if (obj.httpEtag) {
+    headers.set('ETag', obj.httpEtag);
+  }
+  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  if (obj.size) {
+    headers.set('Content-Length', String(obj.size));
+  }
+  return new Response(obj.body, { headers });
+});
+
 // ── Single-Worker SPA Static Asset Fallback ──────
 app.all('/api/*', (c) => jsonError(c, 'API route not found', 'NOT_FOUND', 404));
 app.all('/adm/api/*', (c) => jsonError(c, 'API route not found', 'NOT_FOUND', 404));

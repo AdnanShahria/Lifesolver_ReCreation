@@ -17,7 +17,7 @@ import {
   ChevronDown,
   Repeat
 } from 'lucide-react';
-import type { PriorityLevel, RecurrencePattern, TaskStatus } from '../types';
+import type { PriorityLevel, RecurrencePattern, TaskKind, TaskStatus } from '../types';
 import { useTaskLists, useCreateTask, getIsoDate } from '../hooks/usePlanner';
 import { cx } from '@/utils/cx';
 
@@ -28,6 +28,9 @@ interface CreateTaskModalProps {
   defaultDueDate?: string | null;
   defaultPriority?: PriorityLevel;
   defaultStatus?: TaskStatus;
+  defaultTitle?: string;
+  defaultTags?: string[];
+  defaultKind?: TaskKind;
   onTaskCreated?: (taskId: string) => void;
 }
 
@@ -58,6 +61,9 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   defaultDueDate,
   defaultPriority = 'medium',
   defaultStatus = 'todo',
+  defaultTitle = '',
+  defaultTags,
+  defaultKind = 'TEXT',
   onTaskCreated
 }) => {
   const { data: lists = [] } = useTaskLists();
@@ -72,6 +78,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   const [dueTime, setDueTime] = useState<string>('');
   const [listId, setListId] = useState<string>(defaultListId || '');
   const [status, setStatus] = useState<TaskStatus>(defaultStatus);
+  const [kind, setKind] = useState<TaskKind>(defaultKind);
   const [orbitmailNotify, setOrbitmailNotify] = useState(false);
 
   // Compact inline pill popovers
@@ -92,7 +99,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setTitle('');
+      setTitle(defaultTitle || '');
       setNotes('');
       setPriority(defaultPriority);
       setDueDate(
@@ -109,8 +116,9 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       setRepeatFrom('due_date');
       setListId(defaultListId || '');
       setStatus(defaultStatus);
+      setKind(defaultKind);
       setRecurrence('none');
-      setTags([]);
+      setTags(defaultTags ? [...defaultTags] : []);
       setTagInput('');
       setExpectedCost('');
       setBudgetCategory('');
@@ -123,7 +131,16 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         titleInputRef.current?.focus();
       }, 40);
     }
-  }, [isOpen, defaultListId, defaultDueDate, defaultPriority, defaultStatus]);
+  }, [
+    isOpen,
+    defaultListId,
+    defaultDueDate,
+    defaultPriority,
+    defaultStatus,
+    defaultTitle,
+    defaultTags,
+    defaultKind
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -220,6 +237,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       const created = await createTaskMutation.mutateAsync({
         title: effectiveTitle || title.trim(),
         priority: effectivePriority,
+        kind,
         dueDate: effectiveDueDate || undefined,
         dueTime: isAllDay ? undefined : dueTime || undefined,
         isAllDay,

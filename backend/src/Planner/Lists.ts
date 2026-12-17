@@ -12,6 +12,7 @@ import {
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import { resolveTodayIso, addDaysToIso } from './Tasks';
+import { ensureStarterPlannerData } from './Seed';
 import type { Env, AppVariables } from '../types';
 
 export const listsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -60,6 +61,63 @@ const updateColumnSchema = z.object({
   orderIndex: z.number().int().optional()
 });
 
+async function loadListsOverview(db: ReturnType<typeof getDb>, userId: string, todayStr: string) {
+  const tomorrowStr = addDaysToIso(todayStr, 1);
+  const next7DaysStr = addDaysToIso(todayStr, 7);
+
+  const [folders, rawLists, columnRows, taskCounts, smartCountRow] = await Promise.all([
+    db
+      .select()
+      .from(taskFoldersTable)
+      .where(eq(taskFoldersTable.userId, userId))
+      .orderBy(asc(taskFoldersTable.orderIndex), asc(taskFoldersTable.createdAt)),
+    db
+      .select()
+      .from(taskListsTable)
+      .where(eq(taskListsTable.userId, userId))
+      .orderBy(asc(taskListsTable.orderIndex), asc(taskListsTable.createdAt)),
+    db
+      .select({ column: taskColumnsTable })
+      .from(taskColumnsTable)
+      .innerJoin(taskListsTable, eq(taskColumnsTable.listId, taskListsTable.id))
+      .where(eq(taskListsTable.userId, userId))
+      .orderBy(asc(taskColumnsTable.orderIndex)),
+    db
+      .select({
+        listId: tasksTable.listId,
+        activeCount: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        totalCount: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} != 'trashed' THEN 1 ELSE 0 END), 0)`
+      })
+      .from(tasksTable)
+      .where(eq(tasksTable.userId, userId))
+      .groupBy(tasksTable.listId),
+    db
+      .select({
+        today: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) <= ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        todayOnly: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) = ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        overdue: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) < ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        tomorrow: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) = ${tomorrowStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        next7Days: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) >= ${todayStr} AND substr(${tasksTable.dueDate}, 1, 10) <= ${next7DaysStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        all: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        inProgress: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'in_progress' THEN 1 ELSE 0 END), 0)`,
+        completed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' THEN 1 ELSE 0 END), 0)`,
+        completedToday: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' AND ${tasksTable.completedAt} IS NOT NULL AND substr(${tasksTable.completedAt}, 1, 10) = ${todayStr} THEN 1 ELSE 0 END), 0)`,
+        wontDo: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'wont_do' THEN 1 ELSE 0 END), 0)`,
+        trashed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'trashed' THEN 1 ELSE 0 END), 0)`,
+        orbitmail: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.contextType} = 'orbitmail' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        q1: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'urgent' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        q2: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'high' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        q3: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'medium' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
+        q4: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} IN ('low', 'none') AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`
+      })
+      .from(tasksTable)
+      .where(eq(tasksTable.userId, userId))
+      .get()
+  ]);
+
+  return { folders, rawLists, columnRows, taskCounts, smartCountRow };
+}
+
 // ── GET / (List User Lists + Folders + Counts) ──────
 listsRoute.get('/', async (c) => {
   try {
@@ -67,59 +125,31 @@ listsRoute.get('/', async (c) => {
     const db = getDb(c.env);
 
     const todayStr = resolveTodayIso(c.req.query('today'));
-    const tomorrowStr = addDaysToIso(todayStr, 1);
-    const next7DaysStr = addDaysToIso(todayStr, 7);
 
     // Run folders, lists, columns, per-list counts, and smart view counts in a single parallel roundtrip
-    const [folders, rawLists, columnRows, taskCounts, smartCountRow] = await Promise.all([
-      db
-        .select()
-        .from(taskFoldersTable)
-        .where(eq(taskFoldersTable.userId, userId))
-        .orderBy(asc(taskFoldersTable.orderIndex), asc(taskFoldersTable.createdAt)),
-      db
-        .select()
-        .from(taskListsTable)
-        .where(eq(taskListsTable.userId, userId))
-        .orderBy(asc(taskListsTable.orderIndex), asc(taskListsTable.createdAt)),
-      db
-        .select({ column: taskColumnsTable })
-        .from(taskColumnsTable)
-        .innerJoin(taskListsTable, eq(taskColumnsTable.listId, taskListsTable.id))
-        .where(eq(taskListsTable.userId, userId))
-        .orderBy(asc(taskColumnsTable.orderIndex)),
-      db
-        .select({
-          listId: tasksTable.listId,
-          activeCount: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          totalCount: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} != 'trashed' THEN 1 ELSE 0 END), 0)`
-        })
-        .from(tasksTable)
-        .where(eq(tasksTable.userId, userId))
-        .groupBy(tasksTable.listId),
-      db
-        .select({
-          today: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) <= ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          todayOnly: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) = ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          overdue: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) < ${todayStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          tomorrow: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) = ${tomorrowStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          next7Days: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.dueDate} IS NOT NULL AND substr(${tasksTable.dueDate}, 1, 10) >= ${todayStr} AND substr(${tasksTable.dueDate}, 1, 10) <= ${next7DaysStr} AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          all: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          inProgress: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'in_progress' THEN 1 ELSE 0 END), 0)`,
-          completed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' THEN 1 ELSE 0 END), 0)`,
-          completedToday: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'done' AND ${tasksTable.completedAt} IS NOT NULL AND substr(${tasksTable.completedAt}, 1, 10) = ${todayStr} THEN 1 ELSE 0 END), 0)`,
-          wontDo: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'wont_do' THEN 1 ELSE 0 END), 0)`,
-          trashed: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.status} = 'trashed' THEN 1 ELSE 0 END), 0)`,
-          orbitmail: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.contextType} = 'orbitmail' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          q1: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'urgent' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          q2: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'high' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          q3: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} = 'medium' AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`,
-          q4: sql<number>`COALESCE(SUM(CASE WHEN ${tasksTable.priority} IN ('low', 'none') AND ${tasksTable.status} NOT IN ('done', 'wont_do', 'archived', 'trashed') THEN 1 ELSE 0 END), 0)`
-        })
-        .from(tasksTable)
-        .where(eq(tasksTable.userId, userId))
-        .get()
-    ]);
+    let { folders, rawLists, columnRows, taskCounts, smartCountRow } = await loadListsOverview(
+      db,
+      userId,
+      todayStr
+    );
+
+    // First-visit onboarding: only when user has no folders, no non-Inbox lists, and 0 tasks
+    const hasCustomLists = rawLists.some((l) => l.isInbox !== 1);
+    const totalAnyTasks =
+      Number(smartCountRow?.all || 0) +
+      Number(smartCountRow?.completed || 0) +
+      Number(smartCountRow?.wontDo || 0) +
+      Number(smartCountRow?.trashed || 0);
+    if (!hasCustomLists && folders.length === 0 && totalAnyTasks === 0) {
+      const seedResult = await ensureStarterPlannerData(db, userId);
+      if (seedResult.seeded) {
+        ({ folders, rawLists, columnRows, taskCounts, smartCountRow } = await loadListsOverview(
+          db,
+          userId,
+          todayStr
+        ));
+      }
+    }
 
     let lists = rawLists;
 

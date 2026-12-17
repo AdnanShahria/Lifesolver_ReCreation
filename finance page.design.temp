@@ -1,0 +1,204 @@
+# Finance Page & Cross-Module UI/UX Design Blueprint (`finance page.design.temp`)
+
+> **Canonical Source of Truth** for LifeSolver's Finance & Planner Flutter design system.
+> Derived directly from:
+> - `flutter/lib/finance/theme/finance_theme.dart`
+> - `flutter/lib/finance/widgets/finance_ui_primitives.dart`
+> - `flutter/lib/finance/widgets/finance_top_nav.dart`
+> - `flutter/lib/finance/widgets/finance_action_dock.dart`
+> - `flutter/lib/finance/widgets/finance_views_drawer.dart`
+> - `flutter/lib/finance/widgets/rollable_calendar_strip.dart`
+> - `flutter/lib/home/finance_shell_screen.dart`
+> - `frontend/src/index.css`
+> - `frontend/src/components/libraries/transitions/transitions.css`
+> - `frontend/src/components/libraries/bencho/{BenchoTaskCheckbox.tsx,BenchoBatchDock.tsx,RollableCalendarStrip.tsx}`
+> - `frontend/src/components/libraries/aceternity/SpotlightCard.tsx`
+> - `frontend/src/components/libraries/obsidian/MagneticButton.tsx`
+> - `frontend/src/components/libraries/astryx/AstryxPrimitives.tsx`
+> - `frontend/src/components/base/{popover/popover.tsx,dropdown/menu-styles.ts}`
+
+---
+
+## 1. Color Tokens (`FinanceColors`)
+
+Implemented as `ThemeExtension<FinanceColors>` in `flutter/lib/finance/theme/finance_theme.dart`.
+Access via `FinanceColors.of(context)`.
+
+### 1.1 Surface, Glass, Text & Hairline Tokens (Light vs Dark)
+
+| Token | Light ARGB Hex | Light Visual | Dark ARGB Hex | Dark Visual | Role |
+|---|---|---|---|---|---|
+| `canvasBg` | `0xFFE9EEF5` | `#E9EEF5` | `0xFF000000` | `#000000` | Root scaffold & push-canvas backdrop |
+| `bgFull` | `0xFFFFFFFF` | `#FFFFFF` | `0xFF050507` | `#050507` | Modal sheets (`FinanceModalSheet`) |
+| `bgPrimary` | `0xFFFFFFFF` | `#FFFFFF` | `0xFF121318` | `#121318` | Primary surface, drawer, popovers |
+| `bgSecondary` | `0xFFF7F7F7` | `#F7F7F7` | `0xFF0D0E12` | `#0D0E12` | Inset surfaces, secondary buttons, inactive chips |
+| `bgTertiary` | `0xFFEBEBEB` | `#EBEBEB` | `0xFF1A1C24` | `#1A1C24` | Input fills, segmented tracks |
+| `glassCardBg` | `0xD9FFFFFF` | `rgba(255,255,255,0.85)` | `0xF012141B` | `rgba(18,20,27,0.94)` | Frosted glass card backdrop |
+| `glassCardBorder` | `0xC7FFFFFF` | `rgba(255,255,255,0.78)` | `0x21FFFFFF` | `rgba(255,255,255,0.13)` | 1px glass hairline border |
+| `glassPillBg` | `0xCCFFFFFF` | `rgba(255,255,255,0.80)` | `0xEB13151C` | `rgba(19,21,28,0.92)` | Top/bottom frosted pill capsules |
+| `textPrimary` | `0xFF0A0A0A` | `#0A0A0A` | `0xFFFAFAFA` | `#FAFAFA` | Primary headings, body, active labels |
+| `textSecondary` | `0xFF737373` | `#737373` | `0xFFA1A1AA` | `#A1A1AA` | Subtitles, inactive tab labels |
+| `textTertiary` | `0xFFA3A3A3` | `#A3A3A3` | `0xFF71717A` | `#71717A` | Placeholders, section micro-headers |
+| `separator` | `0xFFEBEBEB` | `#EBEBEB` | `0x12FFFFFF` | `rgba(255,255,255,0.07)` | 1px dividers & inset borders |
+| `borderButton` | `0xFFEBEBEB` | `#EBEBEB` | `0x1FFFFFFF` | `rgba(255,255,255,0.12)` | Control & menu hairline borders |
+| `borderButtonHover` | `0xFFD4D4D4` | `#D4D4D4` | `0x38FFFFFF` | `rgba(255,255,255,0.22)` | Focused / hovered control border |
+| `shadowColor` | `0x0F0F172A` | `rgba(15,23,42,0.06)` | `0xB3000000` | `rgba(0,0,0,0.70)` | Ambient card & dock elevation shadow |
+
+### 1.2 Surface Gradients
+
+- **`cardSurfaceGradient`** (`LinearGradient`, `Alignment.topLeft` -> `Alignment.bottomRight`):
+  - **Light**: `[Color(0xE6FFFFFF), Color(0xCCF6F8FB)]`
+  - **Dark**: `[Color(0xF2181A22), Color(0xEE111319), Color(0xF50B0C10)]`, `stops: [0.0, 0.52, 1.0]`
+- **`pillSurfaceGradient`** (`LinearGradient`, `Alignment.topLeft` -> `Alignment.bottomRight`):
+  - **Light**: `[Color(0xD9FFFFFF), Color(0xC2F1F5F9)]`
+  - **Dark**: `[Color(0xEB191B23), Color(0xEB0E1015)]`
+
+### 1.3 Semantic Accent Palette
+
+| Accent | Light Solid | Light Soft (`~12%`) | Dark Solid | Dark Soft (`~14–18%`) | Usage |
+|---|---|---|---|---|---|
+| `accent` | `0xFF8B5CF6` | `0x1F8B5CF6` | `0xFF8B5CF6` | `0x2E8B5CF6` | Primary brand violet (`accentHover`: `0xFF7C3AED`) |
+| `emerald` | `0xFF059669` | `0x1F10B981` | `0xFF34D399` | `0x2410B981` | Income, positive delta, Regular ledger, completion |
+| `rose` | `0xFFE11D48` | `0x1FF43F5E` | `0xFFFB7185` | `0x24F43F5E` | Expense, overdue bills, danger/delete |
+| `amber` | `0xFFD97706` | `0x1FF59E0B` | `0xFFFBBF24` | `0x24F59E0B` | Budgets, high priority, warnings |
+| `sky` | `0xFF0284C7` | `0x1F0EA5E9` | `0xFF38BDF8` | `0x240EA5E9` | Overview accent, Tomorrow reschedule, Planner |
+| `teal` | `0xFF0D9488` | `0x1F14B8A6` | `0xFF2DD4BF` | `0x2414B8A6` | Savings Pots |
+| `indigo` | `0xFF4F46E5` | `0x1F6366F1` | `0xFF818CF8` | `0x246366F1` | Capital ledger mode, Loans |
+| `fuchsia` | `0xFFC026D3` | `0x1FD946EF` | `0xFFE879F9` | `0x24D946EF` | Categories |
+| `blue` | `0xFF2563EB` | `0x1F3B82F6` | `0xFF60A5FA` | `0x243B82F6` | Wallets |
+| `cyan` | `0xFF06B6D4` | — | `0xFF22D3EE` | — | Overview primary FAB (`+`) & live highlights |
+
+### 1.4 Tab Accent Mapping (`FinanceTabMeta`)
+
+| Tab | Icon (`LucideIcons`) | Light Accent / Pill Bg | Dark Accent / Pill Bg |
+|---|---|---|---|
+| `overview` (Overview) | `sparkles` | `0xFF0369A1` / `0x240EA5E9` | `0xFF7DD3FC` / `0x2E38BDF8` |
+| `ledger` (Activity) | `wallet` | `0xFF047857` / `0x2410B981` | `0xFF6EE7B7` / `0x2E34D399` |
+| `budgets` (Budget) | `target` | `0xFFB45309` / `0x24F59E0B` | `0xFFFCD34D` / `0x2EFBBF24` |
+| `savings` (Pots) | `piggyBank` | `0xFF0F766E` / `0x2414B8A6` | `0xFF5EEAD4` / `0x2E2DD4BF` |
+| `bills` (Bills) | `creditCard` | `0xFFBE123C` / `0x24F43F5E` | `0xFFFDA4AF` / `0x2EFB7185` |
+| `analytics` (Analytics) | `barChart3` | `0xFF6D28D9` / `0x248B5CF6` | `0xFFC4B5FD` / `0x2EA78BFA` |
+| `categories` (Categories) | `tags` | `0xFFA21CAF` / `0x24D946EF` | `0xFFF0ABFC` / `0x2EE879F9` |
+| `wallets` (Wallets) | `walletCards` | `0xFF1D4ED8` / `0x243B82F6` | `0xFF93C5FD` / `0x2E60A5FA` |
+| `loans` (Loans) | `handCoins` | `0xFF4338CA` / `0x246366F1` | `0xFFA5B4FC` / `0x2E818CF8` |
+
+---
+
+## 2. Typography (`FinanceTheme` & `FinanceTypography`)
+
+| Role | Font Family | Scale & Weights | Features / Tracking | Helper |
+|---|---|---|---|---|
+| **Display (`headlineMedium`)** | `Plus Jakarta Sans` | `22px`, `w700` | `letterSpacing: -0.45` | `Theme.of(context).textTheme.headlineMedium` |
+| **Title Large (`titleLarge`)** | `Plus Jakarta Sans` | `18px`, `w600` | `letterSpacing: -0.3` | `FinanceTypography.display()` (defaults `18px`, `w700`, `-0.3`) |
+| **Title Medium (`titleMedium`)** | `Plus Jakarta Sans` | `15px`, `w600` | `letterSpacing: -0.2` | Sheet header `16px`, `w600`, Calendar month `19px`, `w700`, `-0.35` |
+| **Body Large (`bodyLarge`)** | `Inter` | `14px`, `w500` | `color: textPrimary` | `Theme.of(context).textTheme.bodyLarge` |
+| **Body Medium (`bodyMedium`)** | `Inter` | `13px`, `w400` | `color: textSecondary` | `FinanceTypography.body()` (defaults `13px`, `w500`) |
+| **Label Medium (`labelMedium`)** | `Inter` | `12px`, `w600` | `color: textSecondary` | `FieldLabel`, chip & nav labels (`10–12px`) |
+| **Tabular Figures (`mono`)** | `JetBrains Mono` | `10–14px+`, `w600`/`w700` | `FontFeature.tabularFigures()` | `FinanceTypography.mono()` — currency, counts, badges, day numbers |
+
+---
+
+## 3. Radii, Blur Sigmas & Elevation
+
+### 3.1 Border Radii Scale
+
+| Radius | Component / Usage |
+|---|---|
+| `28 * t` | Push-canvas scaled main viewport during sidebar reveal (`FinanceShellScreen`) |
+| `26` (top vertical) | `FinanceModalSheet` (`BorderRadius.vertical(top: Radius.circular(26))`, drag handle `36x4`) |
+| `22` | `_InlineFinanceSearchPanel` (`FinanceGlassCard(borderRadius: 22)`) & `TotalBalanceHeroCard` |
+| `18` | Elevated confirmation dialogs (`AlertDialog`) & feature cards |
+| `16` | `FinanceGlassCard`, `SpotlightCard`, `AstryxInsetSurface`, `MENU_POPOVER_SURFACE` |
+| `14` | `BoardPopoverMenu` compact (`MENU_POPOVER_COMPACT`), vertical selector tiles |
+| `12` | Drawer nav rows (`FinanceViewsDrawer`), inline search result tiles |
+| `10` | `BoardSegmentedControl` outer track, `InputDecorationTheme`, `BoardMenuRow` highlight (concentric `4px` inside `14px` compact popover) |
+| `7` | `BoardSegmentedControl` sliding thumb |
+| `999` | Capsule docks & pills (`FinanceTopNav`, `FinanceGlassPill`, `BoardButton`, `FinanceActionDock`, `_MobileBottomNavDock`, currency chips) |
+
+### 3.2 Backdrop Blur Sigmas (`ImageFilter.blur`)
+
+| Sigma (`sigmaX`, `sigmaY`) | Component |
+|---|---|
+| `12` | `FinanceGlassPill` (compact glass status/meta pills) |
+| `16` | `FinanceGlassCard`, `SpotlightCard`, frosted `BoardPopoverMenu` |
+| `20` | `FinanceTopNav`, `FinanceActionDock` left `40px` menu button & right toolbar pill |
+| `22` | `FinanceActionDock` expanded inline search capsule (`46px` height) |
+| `24` | `_MobileBottomNavDock` primary floating bottom navigation (`58px` height) |
+
+### 3.3 Elevation & Shadow Specs
+
+- **Glass Card (`FinanceGlassCard`, `SpotlightCard`)**: `color: c.shadowColor`, `blurRadius: c.isDark ? 24 : 18`, `offset: Offset(0, 6)`
+- **Glass Pill (`FinanceGlassPill`)**: `color: c.shadowColor`, `blurRadius: 8`, `offset: Offset(0, 2)`
+- **Sticky Top Nav (`FinanceTopNav`)**: `color: isDark ? Colors.black @ 0.55 : 0x1A0F172A`, `blurRadius: 24`, `offset: Offset(0, 6)`
+- **Action Dock & Bottom Nav**: `color: isDark ? Colors.black @ 0.65 : 0x240F172A`, `blurRadius: 24`, `offset: Offset(0, 8–10)`
+- **Modal Sheet (`FinanceModalSheet`)**: `color: Colors.black @ (isDark ? 0.55 : 0.16)`, `blurRadius: 28`, `offset: Offset(0, -8)`
+- **Push-Canvas Edge Shadow**: `color: Colors.black @ (0.55 * t)`, `blurRadius: 36`, `offset: Offset(-12, 8)`
+
+---
+
+## 4. Structural & Navigation Architecture
+
+### 4.1 Sticky Top Nav (`FinanceTopNav`)
+- **Outer Capsule**: `height: 42px`, `padding: EdgeInsets.all(4)`, `borderRadius: 999`, `blur: 20`, `color: c.glassPillBg`, `border: isDark ? c.glassCardBorder : Colors.white @ 0.75`.
+- **Tab Pills**: `height: 32px`, `padding: symmetric(horizontal: 13)`, `marginRight: 3`, `borderRadius: 999`, `AnimatedContainer(220ms, Cubic(0.16, 1, 0.3, 1))`. Active pill uses `meta.darkPillBg`/`lightPillBg` + `activeColor @ 0.35` border.
+- **Icon Micro-Animation (`AnimatedFinanceTabIcon`)**: `320ms` `TweenSequence` on activation:
+  - Scale: `1.0 -> 0.82` (28%, `easeOut`) -> `1.18` (42%, `easeOutBack`) -> `1.0` (30%, `easeOutCubic`)
+  - Tilt (radians): `0.0 -> -0.09` (35%) -> `+0.04` (35%) -> `0.0` (30%)
+  - Reduced-motion safe (`MediaQuery.maybeDisableAnimationsOf(context)`).
+- **Auto-Scroll**: `Scrollable.ensureVisible(ctx, alignment: 0.5, duration: 260ms, curve: Cubic(0.16, 1, 0.3, 1))`.
+- **Badges**: `JetBrains Mono` `10px w700` pills for `overdueBillsCount` (`c.roseSoft`/`c.rose`) and `activeLoansCount` (`c.bgSecondary`/`c.textSecondary`).
+
+### 4.2 Rollable Calendar Strip (`RollableCalendarStrip`)
+- **Header Row**: `<` (`28x28` `TdPressable`), `MMMM yyyy` (`19px w700`, `-0.35` tracking; tap clears selected date), `>`, right-aligned `-Expense` (`c.rose`) `|` `Income` (`c.emerald`) in `FinanceTypography.mono(12px, w600)`.
+- **Track**: `height: 64px`, `ListView.separated` (`horizontal`, `padding: horizontal 8`, `separator: 4px`).
+- **Day Pill**: `width: 46px` (`50px` stride), weekday (`11px w500`), `32x32` circular `AnimatedContainer(220ms, Cubic(0.16, 1, 0.3, 1))` with `c.accent` fill + `0.35` glow (`blurRadius: 10, offset: (0, 2)`) when selected, `c.accent @ 0.5` `1.2px` ring on `todayIso`, and `4x4` bottom transaction dot (`c.accent` or `c.emerald`).
+- **Edge Fade**: `ShaderMask` with `BlendMode.dstIn` and horizontal `LinearGradient`:
+  - `colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent]`
+  - `stops: [0.0, 0.05, 0.95, 1.0]`
+- **Auto-Center**: Scrolls active/today day into viewport center (`280ms`, `Cubic(0.16, 1, 0.3, 1)`).
+
+### 4.3 Push-Canvas Sidebar (`FinanceShellScreen` + `FinanceViewsDrawer`)
+- **Controller**: `duration: 280ms`, forward `Cubic(0.16, 1, 0.3, 1)`, reverse `Curves.easeInCubic`.
+- **Drawer Width**: `(screenWidth * 0.78).clamp(250.0, 310.0)` (standalone modal `show()` uses `0.84.clamp(240, 320)`).
+- **Canvas Transform**:
+  - `scale = 1.0 - 0.10 * t` (pivoted `Alignment.centerLeft`)
+  - `translateX = drawerWidth * t`
+  - `radius = 28.0 * t`
+  - Backdrop parallax: `left = -24.0 * (1.0 - t)`, `opacity = t`
+  - Tap or swipe-left (`primaryVelocity < -150`) on darkened overlay (`Colors.black @ 0.14 * t`) closes drawer.
+- **Drawer Contents**: `FINANCE VIEWS` header, 9 view rows (`12px` radius, `c.bgSecondary` + `c.borderButton` active), `APPEARANCE` (`BoardSegmentedControl<ThemeMode>` Light/Dark), `CURRENCY` (`Wrap` of `999` chips), and `Back to LifeSolver Hub` footer.
+
+### 4.4 Secondary Action Dock (`FinanceActionDock`)
+- **Placement**: `bottom: bottomNavHeight + floatingBottomOffset + 10.0` (or `viewInsets.bottom + 10.0` when inline search is open with soft keyboard).
+- **Left Trigger**: `40x40` circular frosted button (`blur: 20`, `pillSurfaceGradient`, `LucideIcons.menu`).
+- **Right Contextual Pill**: `AnimatedSwitcher(140ms, fade + scale 0.96 -> 1.0)`, `padding: 4`, `blur: 20`, `radius: 999`. Houses `32x32` `_SecondaryCircleBtn` (`search`, `slidersHorizontal`, `settings`) and `_PrimaryCircleBtn` (`+`, dynamic gradient from tab accent), plus `28px` `Regular` (`0xFF059669`) / `Capital` (`0xFF4F46E5`) sub-mode toggle on Ledger.
+- **Inline Search State**: Expands into full-width `46px` capsule (`blur: 22`, `border: c.accent @ 0.45`) paired with `_InlineFinanceSearchPanel` (`radius: 22`, scope chips, `maxHeight: (screenHeight - viewInsetBottom) * 0.52`).
+
+### 4.5 Primary Floating Bottom Nav (`_MobileBottomNavDock`)
+- **Geometry**: `height: 58px`, `padding: horizontal 6, vertical 5`, `radius: 999`, `blur: 24`, `pillSurfaceGradient`.
+- **Bottom Margin**: `bottomSafe > 0 ? bottomSafe + 4.0 : 10.0` (scrollable tab content reserves `bottomClearance = 58 + floatingBottomOffset + 76`).
+- **5 Slots**: `Home` (`/home`), `Planner` (`/planner`), `Finance` (active: `c.accent @ 0.16` pill), `Copilot` (`/module/copilot`), `Apps` (opens `LifeSolver OS` 2-col vertical switcher sheet). Each slot uses `AnimatedFinanceTabIcon(size: 16)` + `10px w600` label.
+
+---
+
+## 5. CSS / React-to-Flutter Conversion Table
+
+| Library | Web Source / CSS Recipe | Motion / Visual Spec | Flutter Equivalent Widget |
+|---|---|---|---|
+| **Transitions.dev** | `.td-popover-enter` / `@keyframes td-pop-in` | `190ms`, `cubic-bezier(0.16, 1, 0.3, 1)`, `opacity 0->1`, `translateY(6px->0)`, `scale(0.95–0.97->1)`, reduced-motion safe | `TdPopoverReveal` |
+| **Transitions.dev** | `.td-badge-enter` / `@keyframes td-spring-badge` | `260ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `scale 0.86 -> 1.03 -> 1.0`, `translateY(3px->0)` | `TdSpringBadge` |
+| **Transitions.dev** | `.td-row-settle` / `@keyframes td-row-settle-in` | `220ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `translateY(5px -> -1px -> 0)`, `scale(0.985 -> 1.003 -> 1)` | `TdRowSettleIn` |
+| **Transitions.dev** | `.td-section-collapse` | `180ms`, `cubic-bezier(0.16, 1, 0.3, 1)` height/fade expand | `TdSectionCollapse` (`AnimatedCrossFade`) |
+| **Transitions.dev** | `.td-pressable` | `120ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `:active scale(0.97)` | `TdPressable` (`AnimatedScale` + `HapticFeedback.selectionClick`) |
+| **Transitions.dev** | `.ls-marquee-mask` / edge fade mask | Horizontal `mask-image: linear-gradient(transparent -> black -> transparent)` | `ShaderMask` (`BlendMode.dstIn`) |
+| **Bencho** | `BenchoTaskCheckbox.tsx` | `44x44` hit target, priority ring, `380ms` burst (`0.6->1.75`, `opacity 0.55->0`), `220ms` SVG stroke `pathLength 0->1`, `0.88` tap scale | `BenchoTaskCheckbox` (`CustomPainter` stroke + spring scale + `HapticFeedback.lightImpact`) |
+| **Bencho** | `BenchoBatchDock.tsx` | Frosted floating pill dock (`backdrop-blur-xl`), spring slide/fade entrance, count badge + Complete / Today / Tomorrow / Priority / Delete / Clear | `BenchoBatchDock` (`TdPopoverReveal` + `BackdropFilter` + `FinanceColors`) |
+| **Bencho** | `RollableCalendarStrip.tsx` | `64px` scrollable day strip, `46px` pills, active `32px` circle, edge fade | `RollableCalendarStrip` |
+| **BoardUI** | `popover.tsx` + `menu-styles.ts` (`MENU_POPOVER_SURFACE`, `MENU_POPOVER_COMPACT`, `MENU_ITEM`) | `16px` (`p-2.5`) or `14px` compact (`p-1`) surface, `10px` concentric row radius (`px-2 py-1.5`), `1px` `border-button-default`, `bg-primary`, `150ms` scale/fade | `BoardPopoverMenu`, `BoardMenuRow`, `BoardMenuDivider` |
+| **BoardUI** | `SegmentedControl` | `10px` track, `3px` inset padding, `7px` sliding thumb (`200ms`, `Cubic(0.16, 1, 0.3, 1)`) | `BoardSegmentedControl<T>` (`AnimatedPositioned`) |
+| **BoardUI** | `Button` (`primary`, `secondary`, `danger`, `ghost`) | `999` capsule, vertical accent gradient, `42px` height | `BoardButton` |
+| **BoardUI** | `Modal` (mobile sheet) | `rounded-t-[26px]`, `36x4` grab handle, `bgFull`, header + divider + scroll body | `FinanceModalSheet` |
+| **Aceternity UI** | `SpotlightCard.tsx` | Pointer-tracking `radial-gradient` overlay (`280px` circle) over glass card | `SpotlightCard` (`Listener` + `_SpotlightPainter`) |
+| **ObsidianUI** | `MagneticButton.tsx` | Damped spring pointer attraction (`stiffness: 360, damping: 24, mass: 0.4`, `strength: 0.22`) + `whileTap scale(0.96)` | `ObsidianMagneticButton` (`SpringSimulation` + `AnimatedScale`) |
+| **ObsidianUI** | `FlipCounter` | `200ms`, `Cubic(0.16, 1, 0.3, 1)`, vertical `y: 8 -> 0` + fade for tabular figures | `FlipCounter` (`AnimatedSwitcher`) |
+| **Meta Astryx** | `AstryxSurface` (`glass`, `elevated`, `inset`) | Deterministic `16px` glass / elevated / inset card surfaces bridged to semantic tokens | `FinanceGlassCard`, `AstryxInsetSurface` |

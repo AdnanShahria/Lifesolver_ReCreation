@@ -43,13 +43,56 @@ INSERT OR IGNORE INTO subscriptions (
   datetime('now')
 );
 
--- 4. Sample Planner Tasks
+-- 4. Planner Folders, Lists, Kanban Columns, Tasks & Subtasks
+INSERT OR IGNORE INTO task_folders (
+  id, user_id, name, order_index, is_collapsed, created_at
+) VALUES
+('fld_seed_work', 'usr_orbit_master_01', 'Work & Projects', 0, 0, datetime('now')),
+('fld_seed_personal', 'usr_orbit_master_01', 'Personal Life', 1, 0, datetime('now'));
+
+INSERT OR IGNORE INTO task_lists (
+  id, user_id, name, color, icon, folder_id, is_inbox, view_mode, order_index, is_archived, created_at
+) VALUES
+('lst_seed_inbox', 'usr_orbit_master_01', 'Inbox', '#8b5cf6', 'inbox', NULL, 1, 'list', 0, 0, datetime('now')),
+('lst_seed_sprint', 'usr_orbit_master_01', 'Product Sprint', '#6366f1', 'rocket', 'fld_seed_work', 0, 'kanban', 1, 0, datetime('now')),
+('lst_seed_habits', 'usr_orbit_master_01', 'Daily Habits', '#10b981', 'check-circle', 'fld_seed_personal', 0, 'list', 2, 0, datetime('now')),
+('lst_seed_learning', 'usr_orbit_master_01', 'Learning', '#06b6d4', 'book-open', 'fld_seed_personal', 0, 'list', 3, 0, datetime('now'));
+
+INSERT OR IGNORE INTO task_columns (
+  id, list_id, name, order_index
+) VALUES
+('col_seed_backlog', 'lst_seed_sprint', 'Backlog', 0),
+('col_seed_doing', 'lst_seed_sprint', 'Doing', 1),
+('col_seed_review', 'lst_seed_sprint', 'Review', 2);
+
 INSERT OR IGNORE INTO tasks (
-  id, user_id, title, description, status, priority, due_date, estimated_duration, actual_duration, created_at
-) VALUES 
-('tsk_sample_01', 'usr_orbit_master_01', 'Architect Cloudflare D1 Relational Engine', 'Verify all tables with foreign keys and compound indexes', 'done', 'high', date('now'), 90, 90, datetime('now')),
-('tsk_sample_02', 'usr_orbit_master_01', 'Build Cyber-Violet Authentication System', 'Web Crypto PBKDF2 with 100,000 iterations & HMAC-SHA256 JWTs', 'done', 'high', date('now'), 120, 120, datetime('now')),
-('tsk_sample_03', 'usr_orbit_master_01', 'Connect Planner Kanban & Time Blocking', 'Hierarchical subtasks with drag-and-drop orchestration', 'in-progress', 'medium', date('now', '+1 day'), 60, 15, datetime('now'));
+  id, user_id, list_id, column_id, title, description, status, priority, kind, due_date, start_time, end_time, estimated_duration, actual_duration, recurrence_rule, progress, labels, order_index, created_at
+) VALUES
+('tsk_sample_01', 'usr_orbit_master_01', 'lst_seed_sprint', 'col_seed_review', 'Architect Cloudflare D1 Relational Engine', 'Verify all tables with foreign keys and compound indexes', 'done', 'high', 'TEXT', date('now'), NULL, NULL, 90, 90, NULL, 100, '["architecture","d1"]', 0, datetime('now')),
+('tsk_sample_02', 'usr_orbit_master_01', 'lst_seed_sprint', 'col_seed_review', 'Build Cyber-Violet Authentication System', 'Web Crypto PBKDF2 with 100,000 iterations & HMAC-SHA256 JWTs', 'done', 'high', 'TEXT', date('now'), NULL, NULL, 120, 120, NULL, 100, '["auth","security"]', 1, datetime('now')),
+('tsk_sample_03', 'usr_orbit_master_01', 'lst_seed_sprint', 'col_seed_doing', 'Connect Planner Kanban & Time Blocking', 'Hierarchical subtasks with drag-and-drop orchestration', 'in_progress', 'medium', 'CHECKLIST', date('now', '+1 day'), '14:00', '15:00', 60, 15, NULL, 33, '["planner","kanban"]', 2, datetime('now')),
+('tsk_sample_04', 'usr_orbit_master_01', 'lst_seed_sprint', 'col_seed_doing', 'Ship Planner Media & Voice Capture', 'R2 image attachments and Workers AI Whisper voice transcription', 'in_progress', 'urgent', 'TEXT', date('now'), '10:00', '11:30', 90, 30, NULL, 50, '["r2","ai"]', 3, datetime('now')),
+('tsk_sample_05', 'usr_orbit_master_01', 'lst_seed_sprint', 'col_seed_backlog', 'Polish Calendar Time-Blocking Drag Targets', 'Snap 15-minute intervals and respect user timezone offsets', 'todo', 'medium', 'TEXT', date('now', '+2 days'), NULL, NULL, 45, 0, NULL, 0, '["calendar","ui"]', 4, datetime('now')),
+('tsk_sample_06', 'usr_orbit_master_01', 'lst_seed_inbox', NULL, 'Q4 Product Roadmap Ideas', 'Capture mobile offline sync, OrbitMail digest, and focus mode enhancements', 'todo', 'low', 'NOTE', NULL, NULL, NULL, 30, 0, NULL, 0, '["notes","roadmap"]', 0, datetime('now')),
+('tsk_sample_07', 'usr_orbit_master_01', 'lst_seed_habits', NULL, 'Evening Wind-Down & Tomorrow Prep', 'Review top 3 priorities and clear Inbox before sleep', 'todo', 'medium', 'CHECKLIST', date('now'), '21:30', '22:00', 30, 0, 'daily', 0, '["routine","evening"]', 0, datetime('now')),
+('tsk_sample_08', 'usr_orbit_master_01', 'lst_seed_learning', NULL, 'Study Cloudflare Workers AI Whisper & Vectorize', 'Benchmark edge audio transcription latency and embedding search', 'todo', 'medium', 'TEXT', date('now', '+3 days'), NULL, NULL, 60, 0, NULL, 0, '["cloudflare","ai"]', 0, datetime('now'));
+
+-- Repair legacy seed rows if already present from earlier seed runs
+UPDATE tasks SET status = 'in_progress' WHERE status = 'in-progress';
+UPDATE tasks SET list_id = 'lst_seed_sprint', column_id = 'col_seed_review', labels = COALESCE(labels, '["architecture","d1"]') WHERE id = 'tsk_sample_01' AND list_id IS NULL;
+UPDATE tasks SET list_id = 'lst_seed_sprint', column_id = 'col_seed_review', labels = COALESCE(labels, '["auth","security"]') WHERE id = 'tsk_sample_02' AND list_id IS NULL;
+UPDATE tasks SET list_id = 'lst_seed_sprint', column_id = 'col_seed_doing', kind = 'CHECKLIST', labels = COALESCE(labels, '["planner","kanban"]'), progress = 33 WHERE id = 'tsk_sample_03' AND list_id IS NULL;
+
+INSERT OR IGNORE INTO task_subtasks (
+  id, task_id, title, is_completed, order_index, due_date, created_at
+) VALUES
+('sub_sample_01', 'tsk_sample_03', 'Wire Kanban column drag-and-drop API', 1, 0, date('now'), datetime('now')),
+('sub_sample_02', 'tsk_sample_03', 'Sync task progress rollup with subtask toggles', 0, 1, date('now', '+1 day'), datetime('now')),
+('sub_sample_03', 'tsk_sample_03', 'Verify mobile quick-add sheet task creation', 0, 2, date('now', '+1 day'), datetime('now')),
+('sub_sample_04', 'tsk_sample_04', 'Add R2 image upload endpoint and /cdn route', 1, 0, date('now'), datetime('now')),
+('sub_sample_05', 'tsk_sample_04', 'Hook Workers AI Whisper transcription fallback', 0, 1, date('now'), datetime('now')),
+('sub_sample_06', 'tsk_sample_07', 'Review tomorrow top 3 priorities', 0, 0, date('now'), datetime('now')),
+('sub_sample_07', 'tsk_sample_07', 'Clear Inbox to zero', 0, 1, date('now'), datetime('now'));
 
 -- 5. Sample Habits
 INSERT OR IGNORE INTO habits (
