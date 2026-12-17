@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false, Position = 0)]
-    [ValidateSet('emulator-local', 'emulator-prod', 'phone', 'apk-fast', 'apk-release', 'web', 'doctor', 'ota-release')]
+    [ValidateSet('emulator-local', 'emulator-prod', 'phone', 'phone-rebuild', 'apk-fast', 'apk-release', 'web', 'doctor', 'ota-release')]
     [string]$Mode,
 
     [Parameter(Mandatory = $false)]
@@ -28,6 +28,9 @@ param(
 
     [Parameter(Mandatory = $false)]
     [switch]$NoOpenExplorer,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$ForceRebuild,
 
     [Parameter(Mandatory = $false)]
     [switch]$Help
@@ -167,7 +170,7 @@ function Remove-StaleFlutterLocks {
     }
 }
 
-function Ensure-FlutterReady {
+function Initialize-FlutterReady {
     param(
         [switch]$AutoCompleteCache,
         [switch]$Interactive
@@ -204,7 +207,7 @@ function Ensure-FlutterReady {
     return $flutterExe
 }
 
-function Ensure-AndroidPlatform {
+function Initialize-AndroidPlatform {
     param([Parameter(Mandatory = $true)][string]$FlutterExe)
 
     $androidDir = Join-Path $FlutterDir 'android'
@@ -317,7 +320,7 @@ function Get-AdbDevices {
     return $devices
 }
 
-function Ensure-EmulatorBooted {
+function Start-AndroidEmulator {
     param(
         [Parameter(Mandatory = $true)][string]$AdbExe,
         [string]$PreferredAvd
@@ -398,6 +401,142 @@ function Invoke-AdbReverse {
     }
 }
 
+function Optimize-AndroidDebugSession {
+    param(
+        [Parameter(Mandatory = $true)][string]$AdbExe,
+        [Parameter(Mandatory = $true)][string]$TargetDeviceId,
+        [string]$PackageName = 'app.lifesolver.lifesolver'
+    )
+
+    try {
+        Invoke-NativeQuiet -Executable $AdbExe -Arguments @('-s', $TargetDeviceId, 'shell', 'dumpsys', 'deviceidle', 'whitelist', "+$PackageName") | Out-Null
+        Invoke-NativeQuiet -Executable $AdbExe -Arguments @('-s', $TargetDeviceId, 'shell', 'settings', 'put', 'global', 'stay_on_while_plugged_in', '3') | Out-Null
+
+        $freezerLines = Invoke-NativeQuiet -Executable $AdbExe -Arguments @('-s', $TargetDeviceId, 'shell', 'settings', 'get', 'global', 'cached_apps_freezer')
+        $freezerState = (($freezerLines | Out-String)).Trim()
+        if ($freezerState -ne 'disabled') {
+            Invoke-NativeQuiet -Executable $AdbExe -Arguments @('-s', $TargetDeviceId, 'shell', 'settings', 'put', 'global', 'cached_apps_freezer', 'disabled') | Out-Null
+            $verifyLines = Invoke-NativeQuiet -Executable $AdbExe -Arguments @('-s', $TargetDeviceId, 'shell', 'settings', 'get', 'global', 'cached_apps_freezer')
+            $verifyState = (($verifyLines | Out-String)).Trim()
+            if ($verifyState -eq 'disabled') {
+                Write-Success "Disabled cached_apps_freezer on $TargetDeviceId to prevent background freeze disconnects."
+            } else {
+                Write-Warn "Could not disable cached_apps_freezer (current: $verifyState). On ColorOS/OPPO, disable App Quick Freeze & allow background activity for $PackageName in Settings."
+            }
+        } else {
+            Write-Success "Debug keep-alive applied ($PackageName whitelisted, stay_on_while_plugged_in=3, cached_apps_freezer=disabled)."
+        }
+    } catch {
+        Write-Warn "Could not apply Android debug session optimizations for ${TargetDeviceId}: $($_.Exception.Message)"
+        Write-Warn "If disconnects persist on ColorOS/OPPO, allow background activity and disable App Quick Freeze for $PackageName in phone Settings."
+    }
+}
+
+function Test-AndroidDebugAppInstalled {
+    param(
+        [Parameter(Mandatory = $true)][string]$AdbExe,
+        [Parameter(Mandatory = $true)][string]$TargetDeviceId,
+        [string]$PackageName = 'app.lifesolver.lifesolver'
+    )
+
+    try {
+        $lines = Invoke-NativeQuiet -Executable $AdbExe -Arguments @('-s', $TargetDeviceId, 'shell', 'dumpsys', 'package', $PackageName)
+        $text = ($lines | Out-String)
+        $hasPkg = ($text -match [regex]::Escape("Package [$PackageName]")) -or ($text -match 'versionName=')
+        $isDebuggable = $text -match 'flags=\[[^\]]*DEBUGGABLE'
+        return ($hasPkg -and $isDebuggable)
+    } catch {
+        return $false
+    }
+}
+
+function Save-PhoneInstallStamp {
+    param([Parameter(Mandatory = $true)][string]$TargetDeviceId)
+
+    try {
+        $dartToolDir = Join-Path $FlutterDir '.dart_tool'
+        if (-not (Test-Path $dartToolDir)) {
+            New-Item -ItemType Directory -Path $dartToolDir -Force | Out-Null
+        }
+        $safeId = ($TargetDeviceId -replace '[^a-zA-Z0-9_-]', '_')
+        $stampPath = Join-Path $dartToolDir "last_phone_install_$safeId.stamp"
+        (Get-Date).ToUniversalTime().ToString('o') | Set-Content -Path $stampPath -Encoding UTF8
+    } catch {
+        Write-Warn "Could not save phone install timestamp: $($_.Exception.Message)"
+    }
+}
+
+function Test-NativeRebuildRequired {
+    param([Parameter(Mandatory = $true)][string]$TargetDeviceId)
+
+    $safeId = ($TargetDeviceId -replace '[^a-zA-Z0-9_-]', '_')
+    $stampPath = Join-Path $FlutterDir ".dart_tool\last_phone_install_$safeId.stamp"
+    $debugApkPath = Join-Path $FlutterDir 'build\app\outputs\flutter-apk\app-debug.apk'
+
+    $refTime = $null
+    if (Test-Path $stampPath) {
+        $refTime = (Get-Item $stampPath).LastWriteTime
+    }
+    if (Test-Path $debugApkPath) {
+        $apkTime = (Get-Item $debugApkPath).LastWriteTime
+        if (($null -eq $refTime) -or ($apkTime -gt $refTime)) {
+            $refTime = $apkTime
+        }
+    }
+
+    if ($null -eq $refTime) {
+        return [PSCustomObject]@{
+            Required = $true
+            Reason   = 'No previous debug build/install stamp found'
+        }
+    }
+
+    foreach ($fileRel in @('pubspec.yaml', 'pubspec.lock')) {
+        $filePath = Join-Path $FlutterDir $fileRel
+        if ((Test-Path $filePath) -and ((Get-Item $filePath).LastWriteTime -gt $refTime)) {
+            return [PSCustomObject]@{
+                Required = $true
+                Reason   = "$fileRel changed since last install"
+            }
+        }
+    }
+
+    $assetsDir = Join-Path $FlutterDir 'assets'
+    if (Test-Path $assetsDir) {
+        $newerAsset = Get-ChildItem -Path $assetsDir -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -gt $refTime } |
+            Select-Object -First 1
+        if ($newerAsset) {
+            return [PSCustomObject]@{
+                Required = $true
+                Reason   = "Asset changed ($($newerAsset.Name))"
+            }
+        }
+    }
+
+    $androidDir = Join-Path $FlutterDir 'android'
+    if (Test-Path $androidDir) {
+        $newerAndroid = Get-ChildItem -Path $androidDir -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object {
+                ($_.FullName -notmatch '\\(\.gradle|build|\.cxx|\.idea)\\') -and
+                ($_.Name -ne 'local.properties') -and
+                ($_.LastWriteTime -gt $refTime)
+            } |
+            Select-Object -First 1
+        if ($newerAndroid) {
+            return [PSCustomObject]@{
+                Required = $true
+                Reason   = "Android native file changed ($($newerAndroid.Name))"
+            }
+        }
+    }
+
+    return [PSCustomObject]@{
+        Required = $false
+        Reason   = 'No pubspec/assets/android changes'
+    }
+}
+
 function Invoke-FlutterInAppDir {
     param(
         [Parameter(Mandatory = $true)][string]$FlutterExe,
@@ -424,40 +563,42 @@ function Invoke-FlutterInAppDir {
     }
 }
 
-function Run-EmulatorMode {
+function Start-EmulatorMode {
     param([switch]$ProdApi)
 
     $label = if ($ProdApi) { 'Cloudflare Prod API' } else { "Local Dev API :$LocalApiPort" }
     Write-Section "Run on Android Emulator ($label)"
 
-    $flutterExe = Ensure-FlutterReady -AutoCompleteCache
-    Ensure-AndroidPlatform -FlutterExe $flutterExe
+    $flutterExe = Initialize-FlutterReady -AutoCompleteCache
+    Initialize-AndroidPlatform -FlutterExe $flutterExe
     $adbExe = Resolve-AdbExe
-    $emuId = Ensure-EmulatorBooted -AdbExe $adbExe -PreferredAvd $Avd
+    $emuId = Start-AndroidEmulator -AdbExe $adbExe -PreferredAvd $Avd
 
     if (-not $ProdApi) {
         Invoke-AdbReverse -AdbExe $adbExe -TargetDeviceId $emuId -Port $LocalApiPort
     }
 
-    $args = @('run', '-d', $emuId)
+    $flutterArgs = @('run', '-d', $emuId)
     if ($ProdApi) {
-        $args += '--dart-define=USE_PROD_API=true'
+        $flutterArgs += '--dart-define=USE_PROD_API=true'
         Write-Info 'API Target: Cloudflare Production'
     } else {
         Write-Info "API Target: Local Wrangler Dev (:$LocalApiPort)"
     }
 
-    $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments $args
+    $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments $flutterArgs
     if ($code -ne 0) {
         throw "flutter run exited with code $code."
     }
 }
 
-function Run-PhoneMode {
+function Start-PhoneMode {
+    param([switch]$ForceRebuildInstall)
+
     Write-Section 'Run on Connected Physical Phone (USB / ADB)'
 
-    $flutterExe = Ensure-FlutterReady -AutoCompleteCache
-    Ensure-AndroidPlatform -FlutterExe $flutterExe
+    $flutterExe = Initialize-FlutterReady -AutoCompleteCache
+    Initialize-AndroidPlatform -FlutterExe $flutterExe
     $adbExe = Resolve-AdbExe
 
     $allDevices = @(Get-AdbDevices -AdbExe $adbExe)
@@ -499,12 +640,50 @@ function Run-PhoneMode {
 
     Write-Success "Target physical device: $targetId"
     Invoke-AdbReverse -AdbExe $adbExe -TargetDeviceId $targetId -Port $LocalApiPort
+    Optimize-AndroidDebugSession -AdbExe $adbExe -TargetDeviceId $targetId
     Write-Info 'API Target: Cloudflare Production (https://lifesolver.orbitsaas.cloud)'
 
+    $pkg = 'app.lifesolver.lifesolver'
+    $useForce = $ForceRebuild.IsPresent -or $ForceRebuildInstall.IsPresent
+    $debugInstalled = $false
+    $rebuildCheck = $null
+
+    if (-not $useForce) {
+        $debugInstalled = Test-AndroidDebugAppInstalled -AdbExe $adbExe -TargetDeviceId $targetId -PackageName $pkg
+        if ($debugInstalled) {
+            $rebuildCheck = Test-NativeRebuildRequired -TargetDeviceId $targetId
+        }
+    }
+
+    if ((-not $useForce) -and $debugInstalled -and ($null -ne $rebuildCheck) -and (-not $rebuildCheck.Required)) {
+        Write-Success "Already installed (debug) & $($rebuildCheck.Reason) - fast updating via flutter attach (no reinstall)!"
+        Write-Info "Press 'r' (Hot Reload) or 'R' (Hot Restart) once attached. Use '3F' or -ForceRebuild to force a full APK reinstall."
+
+        Invoke-NativeQuiet -Executable $adbExe -Arguments @('-s', $targetId, 'shell', 'am', 'force-stop', $pkg) | Out-Null
+        Invoke-NativeQuiet -Executable $adbExe -Arguments @('-s', $targetId, 'shell', 'am', 'start', '-n', "$pkg/.MainActivity") | Out-Null
+        Start-Sleep -Milliseconds 600
+
+        $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments @('attach', '-d', $targetId, '--app-id', $pkg, '--dart-define=USE_PROD_API=true')
+        if ($code -ne 0) {
+            throw "flutter attach exited with code $code."
+        }
+        return
+    }
+
+    if ($useForce) {
+        Write-Info 'Force rebuild requested - running full Gradle build & APK install.'
+    } elseif (-not $debugInstalled) {
+        Write-Info "Debug build of $pkg not detected on $targetId - running full Gradle build & APK install."
+    } elseif ($null -ne $rebuildCheck) {
+        Write-Info "$($rebuildCheck.Reason) - running full Gradle build & APK install."
+    }
+
+    Write-Info "Tip: If USB/ADB disconnects mid-session, run 'flutter attach -d $targetId' in flutter/ to reconnect without rebuilding."
     $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments @('run', '-d', $targetId, '--dart-define=USE_PROD_API=true')
     if ($code -ne 0) {
         throw "flutter run exited with code $code."
     }
+    Save-PhoneInstallStamp -TargetDeviceId $targetId
 }
 
 function Open-ApkInExplorer {
@@ -530,8 +709,8 @@ function Invoke-ApkBuild {
     $modeLabel = if ($Release) { 'Release APK (Production API, ARM64)' } else { 'Fast Debug APK (ARM64)' }
     Write-Section $modeLabel
 
-    $flutterExe = Ensure-FlutterReady -AutoCompleteCache
-    Ensure-AndroidPlatform -FlutterExe $flutterExe
+    $flutterExe = Initialize-FlutterReady -AutoCompleteCache
+    Initialize-AndroidPlatform -FlutterExe $flutterExe
 
     $buildArgs = @('build', 'apk')
     if ($Release) {
@@ -579,6 +758,9 @@ function Invoke-ApkBuild {
             if ($LASTEXITCODE -eq 0) {
                 Write-Success "APK installed successfully on $target."
                 $installed = $true
+                if (-not $Release) {
+                    Save-PhoneInstallStamp -TargetDeviceId $target
+                }
             } else {
                 Write-Warn "adb install -r failed on $target (exit code $LASTEXITCODE)."
             }
@@ -596,17 +778,17 @@ function Invoke-ApkBuild {
     }
 }
 
-function Run-WebMode {
+function Start-WebMode {
     Write-Section "Run Flutter App on Localhost (Chrome Web :$WebPort)"
 
-    $flutterExe = Ensure-FlutterReady -AutoCompleteCache
+    $flutterExe = Initialize-FlutterReady -AutoCompleteCache
     $code = Invoke-FlutterInAppDir -FlutterExe $flutterExe -Arguments @('run', '-d', 'chrome', "--web-port=$WebPort")
     if ($code -ne 0) {
         throw "flutter run -d chrome exited with code $code."
     }
 }
 
-function Run-DoctorAndRepair {
+function Invoke-DoctorAndRepair {
     Write-Section 'Setup / Repair Flutter SDK, Android Platforms & Doctor'
 
     $flutterExe = Resolve-FlutterExe
@@ -627,7 +809,7 @@ function Run-DoctorAndRepair {
 
     $androidDir = Join-Path $FlutterDir 'android'
     if (-not (Test-Path $androidDir)) {
-        Ensure-AndroidPlatform -FlutterExe $flutterExe
+        Initialize-AndroidPlatform -FlutterExe $flutterExe
     } else {
         Write-Success "flutter/android already exists ($androidDir)."
     }
@@ -681,14 +863,15 @@ function Invoke-SelectedMode {
     param([Parameter(Mandatory = $true)][string]$TargetMode)
 
     switch ($TargetMode) {
-        'emulator-local' { Run-EmulatorMode }
-        'emulator-prod'  { Run-EmulatorMode -ProdApi }
-        'phone'          { Run-PhoneMode }
+        'emulator-local' { Start-EmulatorMode }
+        'emulator-prod'  { Start-EmulatorMode -ProdApi }
+        'phone'          { Start-PhoneMode }
+        'phone-rebuild'  { Start-PhoneMode -ForceRebuildInstall }
         'apk-fast'       { Invoke-ApkBuild }
         'apk-release'    { Invoke-ApkBuild -Release }
         'ota-release'    { Invoke-OtaRelease }
-        'web'            { Run-WebMode }
-        'doctor'         { Run-DoctorAndRepair }
+        'web'            { Start-WebMode }
+        'doctor'         { Invoke-DoctorAndRepair }
         default          { throw "Unsupported mode: $TargetMode" }
     }
 }
@@ -704,7 +887,7 @@ function Show-Banner {
     Write-Host ''
     Write-Host '  1. Emulator (Local API)'
     Write-Host '  2. Emulator (Production API)'
-    Write-Host '  3. Physical Phone (USB - Production API)'
+    Write-Host '  3. Physical Phone (USB - Smart Fast Update) [3F = Force Reinstall]'
     Write-Host '  4. Fast Debug APK'
     Write-Host '  5. Release APK (ARM64)'
     Write-Host '  6. Web (Chrome :8090)'
@@ -763,7 +946,8 @@ Usage:
 Modes:
   emulator-local        Run on Android Emulator targeting Local Dev API (:8788)
   emulator-prod         Run on Android Emulator targeting Cloudflare Prod API
-  phone                 Run on connected physical Android phone (USB / Cloudflare Prod API)
+  phone                 Run on connected physical Android phone (auto fast-attach if already installed)
+  phone-rebuild         Force full Gradle rebuild & APK reinstall on connected physical phone
   apk-fast              Build single-ABI ARM64 debug APK (Prod API) + auto-install + open folder
   apk-release           Build ARM64 release APK (prod API) + auto-install or open folder
   web                   Run Flutter web app on localhost:8090 (Chrome)
@@ -773,6 +957,7 @@ Optional flags:
   -Avd <name>           Preferred AVD name (default: Medium_Phone_API_37.0)
   -DeviceId <id>        Specific ADB device serial
   -NoOpenExplorer       Skip opening Windows Explorer after APK builds
+  -ForceRebuild         Force full Gradle rebuild & APK reinstall in phone mode
 '@
 }
 
@@ -796,7 +981,7 @@ try {
             $fExe = Resolve-FlutterExe
             $cache = Get-FlutterCachePaths -FlutterExe $fExe
             if (-not (Test-Path $cache.DartExe)) {
-                Ensure-FlutterReady -Interactive | Out-Null
+                Initialize-FlutterReady -Interactive | Out-Null
             }
         } catch {
             Write-Warn $_.Exception.Message
@@ -809,10 +994,11 @@ try {
 
         $trimmed = $choice.Trim().ToUpperInvariant()
         $modeMap = @{
-            '1' = 'emulator-local'
-            '2' = 'emulator-prod'
-            '3' = 'phone'
-            '4' = 'apk-fast'
+            '1'  = 'emulator-local'
+            '2'  = 'emulator-prod'
+            '3'  = 'phone'
+            '3F' = 'phone-rebuild'
+            '4'  = 'apk-fast'
             '5' = 'apk-release'
             '6' = 'web'
             '7' = 'doctor'

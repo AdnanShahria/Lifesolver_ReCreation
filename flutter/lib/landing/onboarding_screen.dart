@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/theme.dart';
 import '../auth/providers/auth_provider.dart';
+import 'widgets/onboarding_controls.dart';
+import 'widgets/onboarding_hero_bento.dart';
+import 'widgets/onboarding_models.dart';
+import 'widgets/onboarding_spotlight_backdrop.dart';
 
+/// Four-slide LifeSolver onboarding experience built with BoardUI dark tokens,
+/// Aceternity radial spotlighting, Obsidian Bento hero cards, and Transitions.dev motion.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -15,79 +22,49 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  double _pageOffset = 0.0;
   bool _isSubmitting = false;
 
-  static const List<_OnboardingSlide> _slides = [
-    _OnboardingSlide(
-      eyebrow: 'PERSONAL OPERATING SYSTEM',
-      title: 'LifeSolver OS',
-      description:
-          'All 8 personal verticals in one calm command center. Move from daily tasks to finances without switching tools.',
-      icon: LucideIcons.layoutGrid,
-      accent: CyberNoirTheme.primaryViolet,
-      highlights: [
-        '8 integrated life modules in one workspace',
-        'Calm dark surface tuned for daily focus',
-        'Instant switch between Planner and Finance',
-      ],
-    ),
-    _OnboardingSlide(
-      eyebrow: 'EXECUTION & CLARITY',
-      title: 'Planner OS',
-      description:
-          'Organize your week with Smart views, Kanban boards, Eisenhower Matrix quadrants, and structured subtasks.',
-      icon: LucideIcons.checkSquare,
-      accent: CyberNoirTheme.indigoAccent,
-      highlights: [
-        'Inbox, Today, Tomorrow & Next 7 Days views',
-        'Sectioned Kanban columns with drag reorder',
-        'Priority Matrix to focus on what matters',
-      ],
-    ),
-    _OnboardingSlide(
-      eyebrow: 'CASHFLOW & GUARDRAILS',
-      title: 'Unified Finance',
-      description:
-          'Track multi-account ledgers, category budgets, and spending analytics in a clear daily ledger.',
-      icon: LucideIcons.wallet,
-      accent: CyberNoirTheme.cyanAccent,
-      highlights: [
-        'Banks, mobile wallets & cash accounts',
-        'Visual category breakdown & monthly trends',
-        'Guardrails to keep spending on track',
-      ],
-    ),
-    _OnboardingSlide(
-      eyebrow: 'SECURITY FIRST',
-      title: 'Private by Design',
-      description:
-          'Your session stays protected with encrypted device token storage and code-verified account recovery.',
-      icon: LucideIcons.shieldCheck,
-      accent: CyberNoirTheme.emeraldGreen,
-      highlights: [
-        'Hardware-backed secure token storage',
-        '6-digit OTP verification & password reset',
-        'Sign in with email or Google account',
-      ],
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _pageController.addListener(_handleScroll);
+  }
+
+  void _handleScroll() {
+    if (!_pageController.hasClients) return;
+    final page = _pageController.page;
+    if (page == null) return;
+    setState(() => _pageOffset = page);
+  }
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _pageController
+      ..removeListener(_handleScroll)
+      ..dispose();
     super.dispose();
   }
 
-  Future<void> _goToNextPage() async {
-    if (_currentPage >= _slides.length - 1) return;
-    final disableAnimations = MediaQuery.of(context).disableAnimations;
-    final target = _currentPage + 1;
+  Color _interpolatedAccent() {
+    const slides = kOnboardingSlides;
+    final clamped = _pageOffset.clamp(0.0, (slides.length - 1).toDouble());
+    final low = clamped.floor();
+    final high = clamped.ceil();
+    final t = clamped - low;
+    return Color.lerp(slides[low].accent, slides[high].accent, t) ??
+        slides[low].accent;
+  }
+
+  Future<void> _animateToPage(int target) async {
+    if (target < 0 || target >= kOnboardingSlides.length) return;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (disableAnimations) {
       _pageController.jumpToPage(target);
     } else {
       await _pageController.animateToPage(
         target,
-        duration: const Duration(milliseconds: 280),
+        duration: const Duration(milliseconds: 320),
         curve: Curves.easeOutCubic,
       );
     }
@@ -109,134 +86,162 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final disableAnimations = MediaQuery.of(context).disableAnimations;
-    final isLastSlide = _currentPage == _slides.length - 1;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final isLastSlide = _currentPage == kOnboardingSlides.length - 1;
+    final activeSlide = kOnboardingSlides[_currentPage];
+    final spotlightColor = _interpolatedAccent();
 
-    return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 12, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${_currentPage + 1} of ${_slides.length}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: CyberNoirTheme.textSecondary,
-                        ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: CyberNoirTheme.boardBgFull,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: CyberNoirTheme.boardBgFull,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: CyberNoirTheme.boardBgFull,
+        body: OnboardingSpotlightBackdrop(
+          accentColor: spotlightColor,
+          pageOffset: _pageOffset,
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  children: [
+                    OnboardingStepBar(
+                      currentIndex: _currentPage,
+                      totalCount: kOnboardingSlides.length,
+                      accentColor: activeSlide.accent,
+                      isLastSlide: isLastSlide,
+                      isSubmitting: _isSubmitting,
+                      reduceMotion: reduceMotion,
+                      onSkip: () => _finishAndNavigate('/login'),
+                    ),
+                    Expanded(
+                      child: PageView.builder(
+                        controller: _pageController,
+                        itemCount: kOnboardingSlides.length,
+                        onPageChanged: (index) {
+                          if (!reduceMotion) {
+                            HapticFeedback.selectionClick();
+                          }
+                          setState(() => _currentPage = index);
+                        },
+                        itemBuilder: (context, index) {
+                          final parallax = (index - _pageOffset).clamp(-1.0, 1.0);
+                          return _SlideView(
+                            slide: kOnboardingSlides[index],
+                            isActive: index == _currentPage,
+                            parallaxOffset: parallax,
+                            reduceMotion: reduceMotion,
+                          );
+                        },
                       ),
-                      if (!isLastSlide)
-                        TextButton(
-                          onPressed: _isSubmitting
-                              ? null
-                              : () => _finishAndNavigate('/login'),
-                          child: const Text('Skip'),
-                        )
-                      else
-                        const SizedBox(height: 44),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: PageView.builder(
-                    controller: _pageController,
-                    itemCount: _slides.length,
-                    onPageChanged: (index) {
-                      setState(() => _currentPage = index);
-                    },
-                    itemBuilder: (context, index) {
-                      return _SlideView(slide: _slides[index]);
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(_slides.length, (index) {
-                          final active = index == _currentPage;
-                          return Semantics(
-                            label: 'Slide ${index + 1} of ${_slides.length}',
-                            selected: active,
-                            child: AnimatedContainer(
-                              duration: disableAnimations
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 6, 24, 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OnboardingPageIndicator(
+                            currentIndex: _currentPage,
+                            totalCount: kOnboardingSlides.length,
+                            accentColor: activeSlide.accent,
+                            reduceMotion: reduceMotion,
+                            onSelectPage: _animateToPage,
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 112,
+                            child: AnimatedSwitcher(
+                              duration: reduceMotion
                                   ? Duration.zero
                                   : const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              margin: const EdgeInsets.symmetric(horizontal: 4),
-                              height: 8,
-                              width: active ? 24 : 8,
-                              decoration: BoxDecoration(
-                                color: active
-                                    ? _slides[_currentPage].accent
-                                    : CyberNoirTheme.borderSubtle,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                          );
-                        }),
-                      ),
-                      const SizedBox(height: 24),
-                      if (!isLastSlide)
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: _isSubmitting ? null : _goToNextPage,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text('Next'),
-                                SizedBox(width: 8),
-                                Icon(LucideIcons.arrowRight, size: 18),
-                              ],
-                            ),
-                          ),
-                        )
-                      else ...[
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: _isSubmitting
-                                ? null
-                                : () => _finishAndNavigate('/register'),
-                            child: _isSubmitting
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              child: !isLastSlide
+                                  ? Column(
+                                      key: const ValueKey('onboarding-next'),
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        OnboardingActionButton(
+                                          label: 'Next',
+                                          trailingIcon: LucideIcons.arrowRight,
+                                          gradientTop: activeSlide.ctaTop,
+                                          gradientBottom: activeSlide.ctaBottom,
+                                          onPressed: _isSubmitting
+                                              ? null
+                                              : () => _animateToPage(
+                                                    _currentPage + 1,
+                                                  ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        TextButton(
+                                          onPressed: _isSubmitting
+                                              ? null
+                                              : () => _finishAndNavigate('/login'),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                CyberNoirTheme.textSecondary,
+                                          ),
+                                          child: const Text(
+                                            'Already have an account? Log in',
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      key: const ValueKey('onboarding-finish'),
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        OnboardingActionButton(
+                                          label: 'Get started',
+                                          trailingIcon: LucideIcons.arrowRight,
+                                          gradientTop: activeSlide.ctaTop,
+                                          gradientBottom: activeSlide.ctaBottom,
+                                          isLoading: _isSubmitting,
+                                          onPressed: _isSubmitting
+                                              ? null
+                                              : () =>
+                                                  _finishAndNavigate('/register'),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: OutlinedButton(
+                                            onPressed: _isSubmitting
+                                                ? null
+                                                : () =>
+                                                    _finishAndNavigate('/login'),
+                                            style: OutlinedButton.styleFrom(
+                                              backgroundColor:
+                                                  CyberNoirTheme.boardCard,
+                                              side: const BorderSide(
+                                                color:
+                                                    CyberNoirTheme.boardBorder,
+                                              ),
+                                              minimumSize: const Size(44, 50),
+                                              shape: const RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.all(
+                                                  Radius.circular(999),
+                                                ),
+                                              ),
+                                            ),
+                                            child: const Text('Log in'),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  )
-                                : const Text('Get started'),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton(
-                            onPressed: _isSubmitting
-                                ? null
-                                : () => _finishAndNavigate('/login'),
-                            child: const Text('Log in'),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -246,87 +251,99 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 }
 
 class _SlideView extends StatelessWidget {
-  const _SlideView({required this.slide});
+  const _SlideView({
+    required this.slide,
+    required this.isActive,
+    required this.parallaxOffset,
+    required this.reduceMotion,
+  });
 
-  final _OnboardingSlide slide;
+  final OnboardingSlideData slide;
+  final bool isActive;
+  final double parallaxOffset;
+  final bool reduceMotion;
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: slide.accent.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: slide.accent.withValues(alpha: 0.35)),
-            ),
-            child: Icon(slide.icon, size: 32, color: slide.accent),
+          OnboardingHeroBento(
+            slide: slide,
+            parallaxOffset: parallaxOffset,
+            reduceMotion: reduceMotion,
           ),
-          const SizedBox(height: 28),
-          Text(
-            slide.eyebrow,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
-              color: slide.accent,
-            ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: slide.accent,
+                  boxShadow: [
+                    BoxShadow(
+                      color: slide.accent.withValues(alpha: 0.6),
+                      blurRadius: 6,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  slide.eyebrow,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.9,
+                    color: slide.accent,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(
             slide.title,
-            style: Theme.of(context).textTheme.headlineMedium,
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.6,
+              height: 1.15,
+              color: CyberNoirTheme.textPrimary,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             slide.description,
             style: const TextStyle(
-              fontSize: 16,
+              fontSize: 15,
               color: CyberNoirTheme.textSecondary,
-              height: 1.5,
+              height: 1.48,
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: CyberNoirTheme.surfaceCard,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: CyberNoirTheme.borderSubtle),
+              color: CyberNoirTheme.boardCard,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: CyberNoirTheme.boardSeparator),
             ),
             child: Column(
               children: [
                 for (int i = 0; i < slide.highlights.length; i++) ...[
                   if (i > 0) const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          LucideIcons.checkCircle,
-                          size: 18,
-                          color: slide.accent,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          slide.highlights[i],
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: CyberNoirTheme.textPrimary,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ],
+                  _HighlightRow(
+                    text: slide.highlights[i],
+                    accent: slide.accent,
+                    index: i,
+                    isActive: isActive,
+                    reduceMotion: reduceMotion,
                   ),
                 ],
               ],
@@ -338,20 +355,72 @@ class _SlideView extends StatelessWidget {
   }
 }
 
-class _OnboardingSlide {
-  const _OnboardingSlide({
-    required this.eyebrow,
-    required this.title,
-    required this.description,
-    required this.icon,
+class _HighlightRow extends StatelessWidget {
+  const _HighlightRow({
+    required this.text,
     required this.accent,
-    required this.highlights,
+    required this.index,
+    required this.isActive,
+    required this.reduceMotion,
   });
 
-  final String eyebrow;
-  final String title;
-  final String description;
-  final IconData icon;
+  final String text;
   final Color accent;
-  final List<String> highlights;
+  final int index;
+  final bool isActive;
+  final bool reduceMotion;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: accent.withValues(alpha: 0.14),
+            border: Border.all(color: accent.withValues(alpha: 0.36)),
+          ),
+          child: Icon(
+            LucideIcons.check,
+            size: 13,
+            color: accent,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 14,
+              color: CyberNoirTheme.textPrimary,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (reduceMotion || !isActive) return row;
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('hl-$index-$text'),
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: 240 + (index * 70)),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(0, (1.0 - value) * 8.0),
+            child: child,
+          ),
+        );
+      },
+      child: row,
+    );
+  }
 }
