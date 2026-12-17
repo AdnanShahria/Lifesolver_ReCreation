@@ -23,7 +23,6 @@ import '../finance/screens/finance_wallets_tab.dart';
 import '../finance/sheets/add_transaction_sheet.dart';
 import '../finance/sheets/bill_sheet.dart';
 import '../finance/sheets/budget_sheet.dart';
-import '../finance/sheets/finance_search_sheet.dart';
 import '../finance/sheets/loan_sheet.dart';
 import '../finance/sheets/manage_account_sheet.dart';
 import '../finance/sheets/repayment_sheet.dart';
@@ -31,13 +30,14 @@ import '../finance/sheets/savings_action_sheet.dart';
 import '../finance/sheets/savings_pot_sheet.dart';
 import '../finance/sheets/transfer_funds_sheet.dart';
 import '../finance/theme/finance_theme.dart';
+import '../finance/utils/finance_categories.dart';
 import '../finance/widgets/finance_action_dock.dart';
 import '../finance/widgets/finance_top_nav.dart';
 import '../finance/widgets/finance_ui_primitives.dart';
 import '../finance/widgets/finance_views_drawer.dart';
 
 /// Hosts the full 9-tab Finance mobile experience matching Web `FinancePage.tsx`
-/// + `FinanceTopNav` + `FinanceActionDock` + `FinanceSidebar` drawer + `Sidebar` mobile dock.
+/// + `FinanceTopNav` + `FinanceActionDock` + push-canvas `FinanceViewsDrawer` + floating pill dock.
 class FinanceShellScreen extends ConsumerStatefulWidget {
   const FinanceShellScreen({super.key});
 
@@ -45,18 +45,86 @@ class FinanceShellScreen extends ConsumerStatefulWidget {
   ConsumerState<FinanceShellScreen> createState() => _FinanceShellScreenState();
 }
 
-class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen> {
+class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
+    with SingleTickerProviderStateMixin {
   final ValueNotifier<int> _ledgerFilterTrigger = ValueNotifier<int>(0);
+  late final PageController _pageController;
+  late final AnimationController _menuCtrl;
+  late final Animation<double> _menuAnim;
+
+  bool _isAnimatingPage = false;
+  bool _isSearchOpen = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  String _searchScope = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(
+      initialPage: ref.read(financeTabProvider).index,
+    );
+    _menuCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
+    _menuAnim = CurvedAnimation(
+      parent: _menuCtrl,
+      curve: const Cubic(0.16, 1, 0.3, 1),
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
 
   @override
   void dispose() {
     _ledgerFilterTrigger.dispose();
+    _pageController.dispose();
+    _menuCtrl.dispose();
+    _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  void _openMenu() {
+    HapticFeedback.selectionClick();
+    if (_isSearchOpen) _closeInlineSearch();
+    _menuCtrl.forward();
+  }
+
+  void _closeMenu() {
+    _menuCtrl.reverse();
+  }
+
+  void _toggleMenu() {
+    if (_menuCtrl.value > 0.5) {
+      _closeMenu();
+    } else {
+      _openMenu();
+    }
   }
 
   void _selectTab(FinanceTab tab) {
     HapticFeedback.selectionClick();
     ref.read(financeTabProvider.notifier).state = tab;
+    _animatePageTo(tab);
+  }
+
+  Future<void> _animatePageTo(FinanceTab tab) async {
+    if (!_pageController.hasClients) return;
+    final target = tab.index;
+    final current = _pageController.page?.round() ?? _pageController.initialPage;
+    if (current == target) return;
+
+    _isAnimatingPage = true;
+    try {
+      await _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 280),
+        curve: const Cubic(0.16, 1, 0.3, 1),
+      );
+    } finally {
+      _isAnimatingPage = false;
+    }
   }
 
   Future<void> _refreshAll() async {
@@ -124,36 +192,38 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen> {
     RepaymentSheet.show(ctx, loan: loan, currency: currency);
   }
 
-  void _openSearchModal(BuildContext ctx) {
+  void _openInlineSearch() {
     final activeTab = ref.read(financeTabProvider);
-    final currency = ref.read(financeCurrencyProvider);
-    final accounts = ref.read(accountsProvider).valueOrNull ?? const <FinancialAccount>[];
-    final transactions = ref.read(ledgerProvider).valueOrNull?.transactions ?? const <TransactionItem>[];
-    final budgets = ref.read(budgetsProvider).valueOrNull?.budgets ?? const <BudgetModel>[];
-    final pots = ref.read(savingsProvider).valueOrNull?.savings ?? const <SavingsPot>[];
-    final bills = ref.read(billsProvider).valueOrNull?.bills ?? const <BillModel>[];
-    final loans = ref.read(loansProvider).valueOrNull?.loans ?? const <LoanModel>[];
+    setState(() {
+      switch (activeTab) {
+        case FinanceTab.wallets:
+          _searchScope = 'accounts';
+          break;
+        case FinanceTab.ledger:
+        case FinanceTab.budgets:
+        case FinanceTab.savings:
+        case FinanceTab.bills:
+        case FinanceTab.loans:
+          _searchScope = activeTab.name;
+          break;
+        default:
+          _searchScope = 'all';
+      }
+      _isSearchOpen = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isSearchOpen) {
+        _searchFocusNode.requestFocus();
+      }
+    });
+  }
 
-    FinanceSearchSheet.show(
-      ctx,
-      defaultScope: activeTab,
-      currency: currency,
-      accounts: accounts,
-      transactions: transactions,
-      budgets: budgets,
-      pots: pots,
-      bills: bills,
-      loans: loans,
-      onSelectTab: _selectTab,
-      onInspectAccount: (acc) => _openEditAccount(ctx, acc, 'details'),
-      onRepayLoan: (loan) => _openRepayModal(ctx, loan, currency),
-      onDepositPot: (pot) => _openSavingsAction(ctx, pot, 'deposit', currency),
-      onPayBill: (bill) async {
-        try {
-          await ref.read(billsProvider.notifier).payBill(bill.id);
-        } catch (_) {}
-      },
-    );
+  void _closeInlineSearch() {
+    _searchFocusNode.unfocus();
+    setState(() {
+      _isSearchOpen = false;
+      _searchCtrl.clear();
+    });
   }
 
   void _showAppsVerticalsSheet(BuildContext ctx) {
@@ -350,6 +420,12 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen> {
     );
 
     final activeTab = ref.watch(financeTabProvider);
+    ref.listen<FinanceTab>(financeTabProvider, (prev, next) {
+      if (prev != next) {
+        _animatePageTo(next);
+      }
+    });
+
     final ledgerSubMode = ref.watch(financeLedgerSubModeProvider);
     final ledgerFilterActive = ref.watch(financeLedgerHasFiltersProvider);
     final currency = ref.watch(financeCurrencyProvider);
@@ -368,8 +444,20 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen> {
       child: Builder(
         builder: (themedCtx) {
           final c = FinanceColors.of(themedCtx);
-          final bottomSafe = MediaQuery.paddingOf(themedCtx).bottom;
-          const bottomNavHeight = 62.0;
+          final mq = MediaQuery.of(themedCtx);
+          final bottomSafe = mq.padding.bottom;
+          final viewInsetBottom = mq.viewInsets.bottom;
+          final screenWidth = mq.size.width;
+          final screenHeight = mq.size.height;
+          final drawerWidth = (screenWidth * 0.78).clamp(250.0, 310.0);
+
+          const bottomNavHeight = 58.0;
+          final floatingBottomOffset = bottomSafe > 0 ? bottomSafe + 4.0 : 10.0;
+          final actionDockBottom =
+              _isSearchOpen && viewInsetBottom > 0
+                  ? viewInsetBottom + 10.0
+                  : bottomNavHeight + floatingBottomOffset + 10.0;
+          final bottomClearance = bottomNavHeight + floatingBottomOffset + 76.0;
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle(
@@ -382,172 +470,314 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen> {
             child: Scaffold(
               backgroundColor: c.canvasBg,
               resizeToAvoidBottomInset: false,
-            body: Stack(
-              children: [
-                // ── Main Content Column (Sticky TopNav + Active Tab Viewport) ──
-                Column(
-                  children: [
-                    SafeArea(
-                      bottom: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-                        child: FinanceTopNav(
-                          activeTab: activeTab,
-                          onSelectTab: _selectTab,
-                          overdueBillsCount: overdueBillsCount,
-                          activeLoansCount: activeLoansCount,
+              body: AnimatedBuilder(
+                animation: _menuAnim,
+                builder: (animCtx, mainChild) {
+                  final t = _menuAnim.value;
+                  final isMenuVisible = t > 0.001;
+                  final canvasScale = 1.0 - 0.10 * t;
+                  final canvasTranslateX = drawerWidth * t;
+                  final canvasRadius = 28.0 * t;
+
+                  return Stack(
+                    children: [
+                      // ── 1. Slide-Over Push-Canvas Side Menu Backdrop (#9) ──
+                      if (isMenuVisible)
+                        Positioned(
+                          left: -24.0 * (1.0 - t),
+                          top: 0,
+                          bottom: 0,
+                          width: drawerWidth,
+                          child: Opacity(
+                            opacity: t.clamp(0.0, 1.0),
+                            child: FinanceViewsDrawer(
+                              activeTab: activeTab,
+                              onSelectTab: _selectTab,
+                              overdueBillsCount: overdueBillsCount,
+                              activeLoansCount: activeLoansCount,
+                              onClose: _closeMenu,
+                            ),
+                          ),
+                        ),
+
+                      // ── 2. Main Finance Canvas (slides right & scales smoothly) ──
+                      Transform.translate(
+                        offset: Offset(canvasTranslateX, 0.0),
+                        child: Transform.scale(
+                          scale: canvasScale,
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                          decoration: BoxDecoration(
+                            color: c.canvasBg,
+                            borderRadius: BorderRadius.circular(canvasRadius),
+                            border: t > 0.02
+                                ? Border.all(
+                                    color: c.glassCardBorder.withValues(alpha: t.clamp(0.0, 1.0)),
+                                  )
+                                : null,
+                            boxShadow: t > 0.02
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.55 * t),
+                                      blurRadius: 36,
+                                      offset: const Offset(-12, 8),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(canvasRadius),
+                            child: Stack(
+                              children: [
+                                mainChild!,
+                                if (t > 0.05)
+                                  Positioned.fill(
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _closeMenu,
+                                      onHorizontalDragEnd: (details) {
+                                        if ((details.primaryVelocity ?? 0) < -150) {
+                                          _closeMenu();
+                                        }
+                                      },
+                                      child: Container(
+                                        color: Colors.black.withValues(alpha: 0.14 * t),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    Expanded(
-                      child: IndexedStack(
-                        index: activeTab.index,
-                        children: [
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceOverviewTab(
-                              onOpenTransactionModal: (type, [isSpecial = 0]) =>
-                                  _openTransactionModal(themedCtx, type, isSpecial),
-                              onEditTransaction: (tx) => _openEditTransaction(themedCtx, tx),
-                              onAddNewAccount: () => _openAddAccount(themedCtx),
-                              onEditAccount: (acc, section) =>
-                                  _openEditAccount(themedCtx, acc, section),
-                              onTransfer: (acc) => _openTransfer(themedCtx, acc),
-                              onSwitchTab: _selectTab,
+                    ],
+                  );
+                },
+                child: Stack(
+                  children: [
+                    // ── Main Content Column (Sticky TopNav + Swipeable PageView) ──
+                    Column(
+                      children: [
+                        SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+                            child: FinanceTopNav(
+                              activeTab: activeTab,
+                              onSelectTab: _selectTab,
+                              overdueBillsCount: overdueBillsCount,
+                              activeLoansCount: activeLoansCount,
                             ),
                           ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceLedgerTab(
-                              onOpenCreateModal: () => _openTransactionModal(
-                                themedCtx,
-                                'expense',
-                                ledgerSubMode,
+                        ),
+                        Expanded(
+                          child: PageView(
+                            controller: _pageController,
+                            physics: const BouncingScrollPhysics(),
+                            onPageChanged: (index) {
+                              if (_isAnimatingPage) return;
+                              final nextTab = FinanceTab.values[index];
+                              if (ref.read(financeTabProvider) != nextTab) {
+                                HapticFeedback.selectionClick();
+                                ref.read(financeTabProvider.notifier).state = nextTab;
+                              }
+                            },
+                            children: [
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceOverviewTab(
+                                  onOpenTransactionModal: (type, [isSpecial = 0]) =>
+                                      _openTransactionModal(themedCtx, type, isSpecial),
+                                  onEditTransaction: (tx) => _openEditTransaction(themedCtx, tx),
+                                  onAddNewAccount: () => _openAddAccount(themedCtx),
+                                  onEditAccount: (acc, section) =>
+                                      _openEditAccount(themedCtx, acc, section),
+                                  onTransfer: (acc) => _openTransfer(themedCtx, acc),
+                                  onSwitchTab: _selectTab,
+                                ),
                               ),
-                              onEditTransaction: (tx) => _openEditTransaction(themedCtx, tx),
-                              filterTrigger: _ledgerFilterTrigger,
-                            ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceLedgerTab(
+                                  onOpenCreateModal: () => _openTransactionModal(
+                                    themedCtx,
+                                    'expense',
+                                    ledgerSubMode,
+                                  ),
+                                  onEditTransaction: (tx) => _openEditTransaction(themedCtx, tx),
+                                  filterTrigger: _ledgerFilterTrigger,
+                                ),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceBudgetsTab(
+                                  onAddBudget: () => _openBudgetModal(themedCtx),
+                                  onEditBudget: (b) => _openBudgetModal(themedCtx, b),
+                                ),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceSavingsTab(
+                                  onAddPot: () => _openSavingsPotModal(themedCtx),
+                                  onEditPot: (pot) => _openSavingsPotModal(themedCtx, pot),
+                                  onOpenActionModal: (pot, action) =>
+                                      _openSavingsAction(themedCtx, pot, action, currency),
+                                ),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceBillsTab(
+                                  onAddBill: () => _openBillModal(themedCtx),
+                                  onEditBill: (bill) => _openBillModal(themedCtx, bill),
+                                ),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: const FinanceAnalyticsTab(),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: const FinanceCategoriesTab(),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceWalletsTab(
+                                  onAddWallet: () => _openAddAccount(themedCtx),
+                                  onEditWallet: (acc, {String section = 'details'}) =>
+                                      _openEditAccount(themedCtx, acc, section),
+                                  onTransfer: (acc) => _openTransfer(themedCtx, acc),
+                                ),
+                              ),
+                              _KeepAliveTabScrollWrapper(
+                                onRefresh: _refreshAll,
+                                bottomClearance: bottomClearance,
+                                child: FinanceLoansTab(
+                                  onAddLoan: () => _openLoanModal(themedCtx),
+                                  onEditLoan: (loan) => _openLoanModal(themedCtx, loan),
+                                  onOpenRepayModal: (loan) =>
+                                      _openRepayModal(themedCtx, loan, currency),
+                                ),
+                              ),
+                            ],
                           ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceBudgetsTab(
-                              onAddBudget: () => _openBudgetModal(themedCtx),
-                              onEditBudget: (b) => _openBudgetModal(themedCtx, b),
-                            ),
+                        ),
+                      ],
+                    ),
+
+                    // ── Thumb-Reach Inline Search Backdrop & Live Results Panel (#2) ──
+                    if (_isSearchOpen) ...[
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _closeInlineSearch,
+                          child: Container(
+                            color: Colors.black.withValues(alpha: 0.55),
                           ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceSavingsTab(
-                              onAddPot: () => _openSavingsPotModal(themedCtx),
-                              onEditPot: (pot) => _openSavingsPotModal(themedCtx, pot),
-                              onOpenActionModal: (pot, action) =>
-                                  _openSavingsAction(themedCtx, pot, action, currency),
-                            ),
-                          ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceBillsTab(
-                              onAddBill: () => _openBillModal(themedCtx),
-                              onEditBill: (bill) => _openBillModal(themedCtx, bill),
-                            ),
-                          ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: const FinanceAnalyticsTab(),
-                          ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: const FinanceCategoriesTab(),
-                          ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceWalletsTab(
-                              onAddWallet: () => _openAddAccount(themedCtx),
-                              onEditWallet: (acc, {String section = 'details'}) =>
-                                  _openEditAccount(themedCtx, acc, section),
-                              onTransfer: (acc) => _openTransfer(themedCtx, acc),
-                            ),
-                          ),
-                          _TabScrollWrapper(
-                            onRefresh: _refreshAll,
-                            bottomClearance: bottomNavHeight + bottomSafe + 78,
-                            child: FinanceLoansTab(
-                              onAddLoan: () => _openLoanModal(themedCtx),
-                              onEditLoan: (loan) => _openLoanModal(themedCtx, loan),
-                              onOpenRepayModal: (loan) =>
-                                  _openRepayModal(themedCtx, loan, currency),
-                            ),
-                          ),
-                        ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: actionDockBottom + 54.0,
+                        child: _InlineFinanceSearchPanel(
+                          query: _searchCtrl.text,
+                          scope: _searchScope,
+                          maxHeight: ((screenHeight - viewInsetBottom) * 0.52)
+                              .clamp(200.0, 420.0),
+                          currency: currency,
+                          onScopeChanged: (s) => setState(() => _searchScope = s),
+                          onClose: _closeInlineSearch,
+                          onSelectTab: (tab) {
+                            _closeInlineSearch();
+                            _selectTab(tab);
+                          },
+                          onInspectAccount: (acc) {
+                            _closeInlineSearch();
+                            _openEditAccount(themedCtx, acc, 'details');
+                          },
+                          onRepayLoan: (loan) {
+                            _closeInlineSearch();
+                            _openRepayModal(themedCtx, loan, currency);
+                          },
+                          onDepositPot: (pot) {
+                            _closeInlineSearch();
+                            _openSavingsAction(themedCtx, pot, 'deposit', currency);
+                          },
+                          onPayBill: (bill) async {
+                            _closeInlineSearch();
+                            try {
+                              await ref.read(billsProvider.notifier).payBill(bill.id);
+                            } catch (_) {}
+                          },
+                        ),
+                      ),
+                    ],
+
+                    // ── Contextual Floating Action Dock / Thumb-Reach Search Pill ──
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: actionDockBottom,
+                      child: FinanceActionDock(
+                        activeTab: activeTab,
+                        ledgerSubMode: ledgerSubMode,
+                        onChangeLedgerSubMode: (mode) =>
+                            ref.read(financeLedgerSubModeProvider.notifier).state = mode,
+                        ledgerFilterActive: ledgerFilterActive,
+                        onOpenMobileSidebar: _toggleMenu,
+                        onOpenSearch: _openInlineSearch,
+                        onAddTransaction: () => _openTransactionModal(
+                          themedCtx,
+                          'expense',
+                          activeTab == FinanceTab.ledger ? ledgerSubMode : 0,
+                        ),
+                        onAddWallet: () => _openAddAccount(themedCtx),
+                        onOpenLedgerFilters: () => _ledgerFilterTrigger.value++,
+                        onOpenBudgetSettings: () => FinanceBudgetsTab.showSettingsSheet(
+                          themedCtx,
+                          ref,
+                          () => _openBudgetModal(themedCtx),
+                        ),
+                        onAddBudget: () => _openBudgetModal(themedCtx),
+                        onAddSavingsPot: () => _openSavingsPotModal(themedCtx),
+                        onAddBill: () => _openBillModal(themedCtx),
+                        onAddLoan: () => _openLoanModal(themedCtx),
+                        onAddCategory: () => FinanceCategoriesTab.showCategoryEditorSheet(
+                          themedCtx,
+                          ref,
+                        ),
+                        isSearchOpen: _isSearchOpen,
+                        searchController: _searchCtrl,
+                        searchFocusNode: _searchFocusNode,
+                        onCloseSearch: _closeInlineSearch,
+                        onSearchChanged: (_) => setState(() {}),
+                      ),
+                    ),
+
+                    // ── Floating Pill Bottom Navigation Dock (#1 + #3) ──
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: floatingBottomOffset,
+                      child: _MobileBottomNavDock(
+                        onHome: () => context.go('/home'),
+                        onPlanner: () => context.go('/planner'),
+                        onCopilot: () => context.go('/module/copilot'),
+                        onApps: () => _showAppsVerticalsSheet(themedCtx),
                       ),
                     ),
                   ],
                 ),
-
-                // ── Contextual Floating Action Dock (above Bottom Adaptive Dock) ──
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: bottomNavHeight + bottomSafe + 10,
-                  child: FinanceActionDock(
-                    activeTab: activeTab,
-                    ledgerSubMode: ledgerSubMode,
-                    onChangeLedgerSubMode: (mode) =>
-                        ref.read(financeLedgerSubModeProvider.notifier).state = mode,
-                    ledgerFilterActive: ledgerFilterActive,
-                    onOpenMobileSidebar: () => FinanceViewsDrawer.show(
-                      themedCtx,
-                      activeTab: activeTab,
-                      onSelectTab: _selectTab,
-                      overdueBillsCount: overdueBillsCount,
-                      activeLoansCount: activeLoansCount,
-                    ),
-                    onOpenSearch: () => _openSearchModal(themedCtx),
-                    onAddTransaction: () => _openTransactionModal(
-                      themedCtx,
-                      'expense',
-                      activeTab == FinanceTab.ledger ? ledgerSubMode : 0,
-                    ),
-                    onAddWallet: () => _openAddAccount(themedCtx),
-                    onOpenLedgerFilters: () => _ledgerFilterTrigger.value++,
-                    onOpenBudgetSettings: () => FinanceBudgetsTab.showSettingsSheet(
-                      themedCtx,
-                      ref,
-                      () => _openBudgetModal(themedCtx),
-                    ),
-                    onAddBudget: () => _openBudgetModal(themedCtx),
-                    onAddSavingsPot: () => _openSavingsPotModal(themedCtx),
-                    onAddBill: () => _openBillModal(themedCtx),
-                    onAddLoan: () => _openLoanModal(themedCtx),
-                    onAddCategory: () => FinanceCategoriesTab.showCategoryEditorSheet(
-                      themedCtx,
-                      ref,
-                    ),
-                  ),
-                ),
-
-                // ── Fixed Mobile Bottom Adaptive Navigation Dock (Web Sidebar.tsx md:hidden) ──
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: _MobileBottomNavDock(
-                    onHome: () => context.go('/home'),
-                    onPlanner: () => context.go('/planner'),
-                    onCopilot: () => context.go('/module/copilot'),
-                    onApps: () => _showAppsVerticalsSheet(themedCtx),
-                  ),
-                ),
-              ],
-            ),
+              ),
             ),
           );
         },
@@ -556,25 +786,35 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen> {
   }
 }
 
-class _TabScrollWrapper extends StatelessWidget {
+class _KeepAliveTabScrollWrapper extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final double bottomClearance;
   final Widget child;
 
-  const _TabScrollWrapper({
+  const _KeepAliveTabScrollWrapper({
     required this.onRefresh,
     required this.bottomClearance,
     required this.child,
   });
 
   @override
+  State<_KeepAliveTabScrollWrapper> createState() => _KeepAliveTabScrollWrapperState();
+}
+
+class _KeepAliveTabScrollWrapperState extends State<_KeepAliveTabScrollWrapper>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: widget.onRefresh,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        padding: EdgeInsets.fromLTRB(10, 6, 10, bottomClearance),
-        child: child,
+        padding: EdgeInsets.fromLTRB(10, 6, 10, widget.bottomClearance),
+        child: widget.child,
       ),
     );
   }
@@ -596,16 +836,31 @@ class _MobileBottomNavDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
-    final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
-    return ClipRect(
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: Container(
-          padding: EdgeInsets.fromLTRB(8, 6, 8, bottomSafe > 0 ? bottomSafe : 6),
+          height: 58,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
           decoration: BoxDecoration(
-            color: c.bgPrimary.withValues(alpha: 0.9),
-            border: Border(top: BorderSide(color: c.separator)),
+            color: c.glassPillBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: c.isDark
+                  ? c.glassCardBorder
+                  : Colors.white.withValues(alpha: 0.78),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: c.isDark
+                    ? Colors.black.withValues(alpha: 0.65)
+                    : const Color(0x240F172A),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Row(
             children: [
@@ -683,19 +938,21 @@ class _BottomNavSlot extends StatelessWidget {
               onTap!();
             },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 5),
         decoration: BoxDecoration(
-          color: isActive ? activeColor.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          color: isActive ? activeColor.withValues(alpha: 0.16) : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              icon,
+            AnimatedFinanceTabIcon(
+              icon: icon,
               size: 16,
               color: isActive ? activeColor : c.textSecondary,
+              isActive: isActive,
             ),
             const SizedBox(height: 2),
             Text(
@@ -710,6 +967,518 @@ class _BottomNavSlot extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _InlineFinanceSearchPanel extends ConsumerWidget {
+  final String query;
+  final String scope;
+  final double maxHeight;
+  final String currency;
+  final ValueChanged<String> onScopeChanged;
+  final VoidCallback onClose;
+  final ValueChanged<FinanceTab> onSelectTab;
+  final ValueChanged<FinancialAccount> onInspectAccount;
+  final ValueChanged<LoanModel> onRepayLoan;
+  final ValueChanged<SavingsPot> onDepositPot;
+  final ValueChanged<BillModel> onPayBill;
+
+  const _InlineFinanceSearchPanel({
+    required this.query,
+    required this.scope,
+    required this.maxHeight,
+    required this.currency,
+    required this.onScopeChanged,
+    required this.onClose,
+    required this.onSelectTab,
+    required this.onInspectAccount,
+    required this.onRepayLoan,
+    required this.onDepositPot,
+    required this.onPayBill,
+  });
+
+  static const _scopes = [
+    (id: 'all', label: 'All'),
+    (id: 'ledger', label: 'Activity'),
+    (id: 'accounts', label: 'Accounts'),
+    (id: 'budgets', label: 'Budgets'),
+    (id: 'savings', label: 'Pots'),
+    (id: 'bills', label: 'Bills'),
+    (id: 'loans', label: 'Loans'),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = FinanceColors.of(context);
+    final q = query.trim().toLowerCase();
+
+    final accounts = ref.watch(accountsProvider).valueOrNull ?? const <FinancialAccount>[];
+    final transactions =
+        ref.watch(ledgerProvider).valueOrNull?.transactions ?? const <TransactionItem>[];
+    final budgets = ref.watch(budgetsProvider).valueOrNull?.budgets ?? const <BudgetModel>[];
+    final pots = ref.watch(savingsProvider).valueOrNull?.savings ?? const <SavingsPot>[];
+    final bills = ref.watch(billsProvider).valueOrNull?.bills ?? const <BillModel>[];
+    final loans = ref.watch(loansProvider).valueOrNull?.loans ?? const <LoanModel>[];
+
+    final matchedAccounts = (scope == 'all' || scope == 'accounts')
+        ? accounts
+            .where((a) =>
+                q.isEmpty ||
+                a.name.toLowerCase().contains(q) ||
+                a.type.toLowerCase().contains(q) ||
+                (a.subtype ?? '').toLowerCase().contains(q) ||
+                a.currency.toLowerCase().contains(q))
+            .take(5)
+            .toList()
+        : <FinancialAccount>[];
+
+    final matchedTx = (scope == 'all' || scope == 'ledger')
+        ? transactions
+            .where((t) =>
+                q.isEmpty ||
+                t.category.toLowerCase().contains(q) ||
+                (t.payee ?? '').toLowerCase().contains(q) ||
+                (t.description ?? '').toLowerCase().contains(q) ||
+                (t.accountName ?? '').toLowerCase().contains(q))
+            .take(6)
+            .toList()
+        : <TransactionItem>[];
+
+    final matchedBudgets = (scope == 'all' || scope == 'budgets')
+        ? budgets
+            .where((b) =>
+                q.isEmpty ||
+                b.name.toLowerCase().contains(q) ||
+                (b.category ?? '').toLowerCase().contains(q))
+            .take(5)
+            .toList()
+        : <BudgetModel>[];
+
+    final matchedPots = (scope == 'all' || scope == 'savings')
+        ? pots
+            .where((p) =>
+                q.isEmpty ||
+                p.name.toLowerCase().contains(q) ||
+                (p.category ?? '').toLowerCase().contains(q))
+            .take(5)
+            .toList()
+        : <SavingsPot>[];
+
+    final matchedBills = (scope == 'all' || scope == 'bills')
+        ? bills
+            .where((b) =>
+                q.isEmpty ||
+                b.name.toLowerCase().contains(q) ||
+                b.category.toLowerCase().contains(q))
+            .take(5)
+            .toList()
+        : <BillModel>[];
+
+    final matchedLoans = (scope == 'all' || scope == 'loans')
+        ? loans
+            .where((l) =>
+                q.isEmpty ||
+                l.personName.toLowerCase().contains(q) ||
+                (l.notes ?? '').toLowerCase().contains(q))
+            .take(5)
+            .toList()
+        : <LoanModel>[];
+
+    final totalCount = matchedAccounts.length +
+        matchedTx.length +
+        matchedBudgets.length +
+        matchedPots.length +
+        matchedBills.length +
+        matchedLoans.length;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: FinanceGlassCard(
+        borderRadius: 22,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header row
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(LucideIcons.search, size: 14, color: c.accent),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Search Finance',
+                      style: FinanceTypography.display(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '$totalCount ${totalCount == 1 ? 'result' : 'results'}',
+                  style: FinanceTypography.mono(
+                    fontSize: 11,
+                    color: c.textTertiary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Scope chips
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: _scopes.map((s) {
+                  final selected = scope == s.id;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onScopeChanged(s.id);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        height: 26,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: selected ? c.accent : c.bgTertiary,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: selected ? c.accent : c.separator,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          s.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: selected ? Colors.white : c.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // Live scrollable results
+            Flexible(
+              child: totalCount == 0
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.searchX, size: 22, color: c.textTertiary),
+                          const SizedBox(height: 6),
+                          Text(
+                            'No matching finance records',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (matchedAccounts.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Accounts', matchedAccounts.length),
+                            const SizedBox(height: 6),
+                            ...matchedAccounts.map((acc) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: TdPressable(
+                                    onTap: () => onInspectAccount(acc),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 9),
+                                      decoration: BoxDecoration(
+                                        gradient: acc.cardGradient,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(acc.iconData, size: 15, color: Colors.white),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              acc.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            formatFinanceCurrency(
+                                                acc.currentBalance, acc.currency),
+                                            style: FinanceTypography.mono(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                )),
+                            const SizedBox(height: 6),
+                          ],
+                          if (matchedTx.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Activity', matchedTx.length),
+                            const SizedBox(height: 6),
+                            ...matchedTx.map((tx) {
+                              final style = FinanceCategoryUtils.getCategoryStyle(tx.category);
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: TdPressable(
+                                  onTap: () => onSelectTab(FinanceTab.ledger),
+                                  child: AstryxInsetSurface(
+                                    borderRadius: 12,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 28,
+                                          height: 28,
+                                          decoration: BoxDecoration(
+                                            color: c.isDark ? style.darkBg : style.lightBg,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(style.icon, size: 13, color: style.color),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                tx.displayTitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: c.textPrimary,
+                                                ),
+                                              ),
+                                              Text(
+                                                '${tx.category} · ${tx.date}',
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  color: c.textTertiary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Text(
+                                          '${tx.isIncome ? '+' : '-'}${formatFinanceCurrency(tx.amount, currency)}',
+                                          style: FinanceTypography.mono(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: tx.isIncome ? c.emerald : c.rose,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                            const SizedBox(height: 6),
+                          ],
+                          if (matchedBudgets.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Budgets', matchedBudgets.length),
+                            const SizedBox(height: 6),
+                            ...matchedBudgets.map((b) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: TdPressable(
+                                    onTap: () => onSelectTab(FinanceTab.budgets),
+                                    child: AstryxInsetSurface(
+                                      borderRadius: 12,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 8),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              b.name,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: c.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${formatFinanceCurrency(b.currentAmount, currency)} / ${formatFinanceCurrency(b.targetAmount, currency)}',
+                                            style: FinanceTypography.mono(
+                                              fontSize: 11.5,
+                                              color: c.amber,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                )),
+                            const SizedBox(height: 6),
+                          ],
+                          if (matchedPots.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Savings Pots', matchedPots.length),
+                            const SizedBox(height: 6),
+                            ...matchedPots.map((pot) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: AstryxInsetSurface(
+                                    borderRadius: 12,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            pot.name,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        TdPressable(
+                                          onTap: () => onDepositPot(pot),
+                                          child: Text(
+                                            '+ Deposit',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.teal,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )),
+                            const SizedBox(height: 6),
+                          ],
+                          if (matchedBills.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Bills', matchedBills.length),
+                            const SizedBox(height: 6),
+                            ...matchedBills.map((bill) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: AstryxInsetSurface(
+                                    borderRadius: 12,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${bill.name} · ${formatFinanceCurrency(bill.amount, currency)}',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        if (bill.status != 'paid')
+                                          TdPressable(
+                                            onTap: () => onPayBill(bill),
+                                            child: Text(
+                                              'Pay',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: c.emerald,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                )),
+                            const SizedBox(height: 6),
+                          ],
+                          if (matchedLoans.isNotEmpty) ...[
+                            _inlineSectionHeader(c, 'Loans', matchedLoans.length),
+                            const SizedBox(height: 6),
+                            ...matchedLoans.map((loan) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: AstryxInsetSurface(
+                                    borderRadius: 12,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${loan.personName} · ${formatFinanceCurrency(loan.remainingAmount, currency)}',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        if (loan.status != 'settled')
+                                          TdPressable(
+                                            onTap: () => onRepayLoan(loan),
+                                            child: Text(
+                                              'Repay',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: c.indigo,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                )),
+                          ],
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _inlineSectionHeader(FinanceColors c, String title, int count) {
+    return Text(
+      '$title ($count)',
+      style: TextStyle(
+        fontSize: 10.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.4,
+        color: c.textTertiary,
       ),
     );
   }

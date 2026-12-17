@@ -11,6 +11,8 @@ export const budgetsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>
 
 budgetsRoute.use('*', authMiddleware);
 
+export const MONTHLY_BUDGET_CATEGORY = '__monthly_overall__';
+
 const createBudgetSchema = z.object({
   name: z.string().trim().min(1, 'Budget name is required'),
   targetAmount: z.number().positive('Target budget must be greater than zero'),
@@ -26,6 +28,12 @@ const createBudgetSchema = z.object({
 });
 
 const updateBudgetSchema = createBudgetSchema.partial();
+
+const upsertMonthlyBudgetSchema = z.object({
+  targetAmount: z.number().positive('Target budget must be greater than zero'),
+  warningThreshold: z.number().int().min(1).max(100).optional().default(80),
+  notes: z.string().trim().optional().nullable()
+});
 
 export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: string) {
   const currentMonthPrefix = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
@@ -52,7 +60,16 @@ export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: str
       .groupBy(financeTable.budgetId, financeTable.category)
   ]);
 
-  const enhancedBudgets = budgets.map((b) => {
+  const totalMonthlyExpenses = expenseGroups.reduce((acc, row) => acc + Number(row.total || 0), 0);
+
+  const monthlyBudgetRow = budgets.find(
+    (b) => (b.category || '').trim().toLowerCase() === MONTHLY_BUDGET_CATEGORY
+  );
+  const categoryRows = budgets.filter(
+    (b) => (b.category || '').trim().toLowerCase() !== MONTHLY_BUDGET_CATEGORY
+  );
+
+  const enhancedBudgets = categoryRows.map((b) => {
     let actualSpent = 0;
     const targetCat = (b.category || '').trim().toLowerCase();
     for (const row of expenseGroups) {
@@ -76,16 +93,43 @@ export async function fetchBudgetsData(db: ReturnType<typeof getDb>, userId: str
     };
   });
 
-  const totalTarget = enhancedBudgets.reduce((acc, b) => acc + b.targetAmount, 0);
-  const totalSpent = enhancedBudgets.reduce((acc, b) => acc + b.currentAmount, 0);
+  const enhancedMonthlyBudget = monthlyBudgetRow
+    ? (() => {
+        const threshold = monthlyBudgetRow.warningThreshold ?? 80;
+        const percent =
+          monthlyBudgetRow.targetAmount > 0
+            ? Math.min(Math.round((totalMonthlyExpenses / monthlyBudgetRow.targetAmount) * 100), 999)
+            : 0;
+        const status = percent >= 100 ? 'exceeded' : percent >= threshold ? 'warning' : 'on-track';
+        return {
+          ...monthlyBudgetRow,
+          rollover: Boolean(monthlyBudgetRow.rollover),
+          currentAmount: totalMonthlyExpenses,
+          percentSpent: percent,
+          status,
+          remaining: Math.max(0, monthlyBudgetRow.targetAmount - totalMonthlyExpenses)
+        };
+      })()
+    : null;
+
+  const categoryAllocated = enhancedBudgets.reduce((acc, b) => acc + b.targetAmount, 0);
+  const totalTarget = enhancedMonthlyBudget ? enhancedMonthlyBudget.targetAmount : categoryAllocated;
+  const totalSpent = totalMonthlyExpenses;
 
   return {
+    monthlyBudget: enhancedMonthlyBudget,
     budgets: enhancedBudgets,
     overview: {
       totalTarget,
       totalSpent,
       totalRemaining: Math.max(0, totalTarget - totalSpent),
-      overallPercent: totalTarget > 0 ? Math.round((totalSpent / totalTarget) * 100) : 0
+      overallPercent: totalTarget > 0 ? Math.round((totalSpent / totalTarget) * 100) : 0,
+      monthlyBudgetAmount: enhancedMonthlyBudget ? enhancedMonthlyBudget.targetAmount : 0,
+      totalMonthlyExpenses,
+      categoryAllocated,
+      unallocatedBudget: enhancedMonthlyBudget
+        ? Math.max(0, enhancedMonthlyBudget.targetAmount - categoryAllocated)
+        : 0
     }
   };
 }
@@ -145,6 +189,89 @@ budgetsRoute.post('/budgets', async (c) => {
   } catch (error: any) {
     console.error('Create budget error:', error);
     return jsonError(c, error?.message || 'Failed to create budget', 'BUDGET_ERROR', 500);
+  }
+});
+
+// ── PUT /budgets/monthly ──────────────────────────────────────────
+budgetsRoute.put('/budgets/monthly', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const body = await c.req.json();
+    const parsed = upsertMonthlyBudgetSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid monthly budget data', 'VALIDATION_ERROR', 400);
+    }
+
+    const db = getDb(c.env);
+    const existing = await db
+      .select()
+      .from(budgetsTable)
+      .where(
+        and(
+          eq(budgetsTable.userId, userId),
+          eq(budgetsTable.type, 'budget'),
+          eq(budgetsTable.category, MONTHLY_BUDGET_CATEGORY)
+        )
+      )
+      .get();
+
+    if (existing) {
+      await db
+        .update(budgetsTable)
+        .set({
+          name: 'Monthly Budget',
+          targetAmount: parsed.data.targetAmount,
+          warningThreshold: parsed.data.warningThreshold,
+          notes: parsed.data.notes ?? existing.notes
+        })
+        .where(eq(budgetsTable.id, existing.id));
+
+      const updated = await db
+        .select()
+        .from(budgetsTable)
+        .where(eq(budgetsTable.id, existing.id))
+        .get();
+
+      return jsonOk(c, {
+        monthlyBudget: updated ? { ...updated, rollover: Boolean(updated.rollover) } : null,
+        message: 'Monthly budget updated successfully'
+      });
+    }
+
+    const id = `bdg_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const startDate = new Date().toISOString().slice(0, 10);
+    const newMonthlyBudget = {
+      id,
+      userId,
+      name: 'Monthly Budget',
+      type: 'budget',
+      targetAmount: parsed.data.targetAmount,
+      currentAmount: 0,
+      category: MONTHLY_BUDGET_CATEGORY,
+      period: 'monthly',
+      durationDays: 30,
+      warningThreshold: parsed.data.warningThreshold,
+      rollover: 0,
+      notes: parsed.data.notes || null,
+      isSpecial: 0,
+      startDate,
+      endDate: null,
+      deadlineDate: null
+    };
+
+    await db.insert(budgetsTable).values(newMonthlyBudget);
+
+    return jsonOk(
+      c,
+      {
+        monthlyBudget: { ...newMonthlyBudget, rollover: false },
+        message: 'Monthly budget saved successfully'
+      },
+      201
+    );
+  } catch (error: any) {
+    console.error('Upsert monthly budget error:', error);
+    return jsonError(c, error?.message || 'Failed to save monthly budget', 'BUDGET_ERROR', 500);
   }
 });
 

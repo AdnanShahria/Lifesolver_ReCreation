@@ -79,7 +79,7 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
     final parts = widget.monthKey.split('-');
     final year = int.tryParse(parts.first) ?? DateTime.now().year;
     final month = parts.length > 1 ? (int.tryParse(parts[1]) ?? 1) : 1;
-    return DateFormat('MMM yyyy').format(DateTime(year, month, 1));
+    return DateFormat('MMMM yyyy').format(DateTime(year, month, 1));
   }
 
   void _scrollToTarget() {
@@ -95,7 +95,7 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
     final idx = days.indexWhere((d) => d.iso == targetIso);
     if (idx < 0) return;
 
-    const itemWidth = 46.0; // 42 + 4 gap
+    const itemWidth = 50.0; // 46 + 4 gap
     final viewport = _scrollController.position.viewportDimension;
     final targetOffset =
         (idx * itemWidth - viewport / 2 + itemWidth / 2).clamp(
@@ -115,19 +115,20 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
     final days = _buildDays();
     final monthLabel = _formatMonthYear();
 
-    return FinanceGlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Column(
-        children: [
-          // Top bar: < Month Year > | -Expense | Income
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Top bar: < Month Year > | -Expense | Income
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+          child: Row(
             children: [
               TdPressable(
                 onTap: widget.onPrevMonth,
                 child: SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: Icon(LucideIcons.chevronLeft, size: 16, color: c.textSecondary),
+                  width: 28,
+                  height: 28,
+                  child: Icon(LucideIcons.chevronLeft, size: 17, color: c.textSecondary),
                 ),
               ),
               GestureDetector(
@@ -136,10 +137,11 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   child: Text(
                     monthLabel,
-                    style: FinanceTypography.mono(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                    style: FinanceTypography.display(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
                       color: c.textPrimary,
+                      letterSpacing: -0.35,
                     ),
                   ),
                 ),
@@ -147,9 +149,9 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
               TdPressable(
                 onTap: widget.onNextMonth,
                 child: SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: Icon(LucideIcons.chevronRight, size: 16, color: c.textSecondary),
+                  width: 28,
+                  height: 28,
+                  child: Icon(LucideIcons.chevronRight, size: 17, color: c.textSecondary),
                 ),
               ),
               const Spacer(),
@@ -177,111 +179,121 @@ class _RollableCalendarStripState extends State<RollableCalendarStrip> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          // Horizontal scroll date pills with soft edge fade
-          SizedBox(
-            height: 50,
-            child: ShaderMask(
-              shaderCallback: (rect) => const LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  Colors.transparent,
-                  Colors.black,
-                  Colors.black,
-                  Colors.transparent,
-                ],
-                stops: [0.0, 0.05, 0.95, 1.0],
-              ).createShader(rect),
-              blendMode: BlendMode.dstIn,
-              child: ListView.separated(
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                itemCount: days.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 4),
-                itemBuilder: (context, index) {
-                  final day = days[index];
-                  final isSelected = widget.selectedDate == day.iso;
-                  final isToday = day.iso == widget.todayIso;
-                  final hasTx = widget.markedDates.contains(day.iso);
+        ),
+        // Horizontal seamless rolling date strip with soft edge fade
+        SizedBox(
+          height: 64,
+          child: ShaderMask(
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Colors.transparent,
+                Colors.black,
+                Colors.black,
+                Colors.transparent,
+              ],
+              stops: [0.0, 0.05, 0.95, 1.0],
+            ).createShader(rect),
+            blendMode: BlendMode.dstIn,
+            child: ListView.separated(
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              itemCount: days.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 4),
+              itemBuilder: (context, index) {
+                final day = days[index];
+                final isSelected = widget.selectedDate == day.iso;
+                final isToday = day.iso == widget.todayIso;
+                final hasTx = widget.markedDates.contains(day.iso);
 
-                  return GestureDetector(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      if (isSelected && widget.onClearDate != null) {
-                        widget.onClearDate!();
-                      } else {
-                        widget.onSelectDate(day.iso);
-                      }
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: const Cubic(0.16, 1, 0.3, 1),
-                      width: 42,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? const Color(0xFF059669)
-                            : isToday
-                                ? c.emeraldSoft
-                                : c.bgSecondary.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected
-                              ? Colors.transparent
-                              : isToday
-                                  ? c.emerald.withValues(alpha: 0.35)
-                                  : Colors.transparent,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            day.weekday.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w500,
-                              color: isSelected
-                                  ? Colors.white.withValues(alpha: 0.82)
-                                  : c.textTertiary,
-                            ),
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    if (isSelected && widget.onClearDate != null) {
+                      widget.onClearDate!();
+                    } else {
+                      widget.onSelectDate(day.iso);
+                    }
+                  },
+                  child: SizedBox(
+                    width: 46,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          day.weekday,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: isSelected ? c.textPrimary : c.textTertiary,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
+                        ),
+                        const SizedBox(height: 5),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: const Cubic(0.16, 1, 0.3, 1),
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isSelected ? c.accent : Colors.transparent,
+                            border: Border.all(
+                              color: isSelected
+                                  ? Colors.transparent
+                                  : isToday
+                                      ? c.accent.withValues(alpha: 0.5)
+                                      : Colors.transparent,
+                              width: 1.2,
+                            ),
+                            boxShadow: isSelected
+                                ? [
+                                    BoxShadow(
+                                      color: c.accent.withValues(alpha: 0.35),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
                             '${day.dayNum}',
                             style: FinanceTypography.mono(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                               color: isSelected
                                   ? Colors.white
                                   : isToday
-                                      ? c.emerald
+                                      ? c.accent
                                       : c.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Container(
-                            width: 4,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: hasTx
-                                  ? (isSelected ? Colors.white : c.emerald)
-                                  : Colors.transparent,
-                            ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          width: 4,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: hasTx
+                                ? (isSelected ? c.accent : c.emerald)
+                                : Colors.transparent,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 4),
+        Divider(height: 1, color: c.separator),
+      ],
     );
   }
 }

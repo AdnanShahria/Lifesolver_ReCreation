@@ -973,358 +973,375 @@ class FinanceLedgerTabState extends ConsumerState<FinanceLedgerTab> {
                 padding: EdgeInsets.only(
                   bottom: gIdx == dailyGroups.length - 1 ? 0 : 12,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Centered 48x2 Hairline Divider between days
-                    Center(
-                      child: Container(
-                        width: 48,
-                        height: 2,
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        decoration: BoxDecoration(
-                          color: c.separator,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-
-                    // Date Header + Daily Totals
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            group.header,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: c.textSecondary,
+                child: FinanceGlassCard(
+                  borderRadius: 18,
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Date Header + Daily Totals inside the unified Date Card
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              group.header,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: c.textSecondary,
+                              ),
                             ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (group.income > 0) ...[
-                                Text(
-                                  hideBalances
-                                      ? '••••'
-                                      : '+${formatFinanceCurrency(group.income, currency)}',
-                                  style: FinanceTypography.mono(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.emerald,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (group.income > 0) ...[
+                                  Text(
+                                    hideBalances
+                                        ? '••••'
+                                        : '+${formatFinanceCurrency(group.income, currency)}',
+                                    style: FinanceTypography.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.emerald,
+                                    ),
                                   ),
-                                ),
-                                if (group.expense > 0) const SizedBox(width: 8),
+                                  if (group.expense > 0) const SizedBox(width: 8),
+                                ],
+                                if (group.expense > 0)
+                                  Text(
+                                    hideBalances
+                                        ? '••••'
+                                        : '-${formatFinanceCurrency(group.expense, currency)}',
+                                    style: FinanceTypography.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.rose,
+                                    ),
+                                  ),
                               ],
-                              if (group.expense > 0)
-                                Text(
-                                  hideBalances
-                                      ? '••••'
-                                      : '-${formatFinanceCurrency(group.expense, currency)}',
-                                  style: FinanceTypography.mono(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.rose,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Transaction Cards for this Day
-                    ...List.generate(group.items.length, (tIdx) {
-                      final tx = group.items[tIdx];
-                      final catStyle =
-                          FinanceCategoryUtils.getCategoryStyle(tx.category);
-                      final isExpanded = _expandedTxId == tx.id;
-                      final accountName = tx.accountName ??
-                          (tx.accountId != null
-                              ? accountMap[tx.accountId]?.name
-                              : null) ??
-                          'Cash Wallet';
-                      final accountChip =
-                          FinanceCategoryUtils.getAccountChipStyle(accountName);
-                      final noteText = tx.displayNote.trim();
-
-                      return Padding(
-                        padding: EdgeInsets.only(
-                          bottom: tIdx == group.items.length - 1 ? 0 : 10,
+                            ),
+                          ],
                         ),
-                        child: FinanceGlassCard(
-                          borderRadius: 16,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          onTap: () {
-                            setState(() {
-                              _expandedTxId = isExpanded ? null : tx.id;
-                            });
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Compact Default Row
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: c.isDark
-                                          ? catStyle.darkBg
-                                          : catStyle.lightBg,
-                                      border: Border.all(
-                                        color: catStyle.borderColor,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      catStyle.icon,
-                                      size: 16,
-                                      color: catStyle.color,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                      ),
+                      Divider(height: 1, thickness: 0.8, color: c.separator),
+
+                      // Transactions separated by hairline dividers
+                      ...List.generate(group.items.length, (tIdx) {
+                        final tx = group.items[tIdx];
+                        final catStyle =
+                            FinanceCategoryUtils.getCategoryStyle(tx.category);
+                        final isExpanded = _expandedTxId == tx.id;
+                        final accountName = tx.accountName ??
+                            (tx.accountId != null
+                                ? accountMap[tx.accountId]?.name
+                                : null) ??
+                            'Cash Wallet';
+                        final accountChip =
+                            FinanceCategoryUtils.getAccountChipStyle(accountName);
+                        final noteText = tx.displayNote.trim();
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TdPressable(
+                              onTap: () {
+                                setState(() {
+                                  _expandedTxId = isExpanded ? null : tx.id;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    // Compact Default Row
+                                    Row(
                                       children: [
-                                        Text(
-                                          tx.displayTitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                            color: c.textPrimary,
-                                            height: 1.2,
-                                          ),
-                                        ),
-                                        if (tx.category.isNotEmpty) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            tx.category,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w500,
-                                              color: c.textSecondary,
+                                        Container(
+                                          width: 36,
+                                          height: 36,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: c.isDark
+                                                ? catStyle.darkBg
+                                                : catStyle.lightBg,
+                                            border: Border.all(
+                                              color: catStyle.borderColor,
                                             ),
                                           ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        hideBalances
-                                            ? '••••••'
-                                            : '${tx.isIncome ? '+' : '-'}${formatFinanceCurrency(tx.amount, currency)}',
-                                        style: FinanceTypography.mono(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color:
-                                              tx.isIncome ? c.emerald : c.rose,
-                                          height: 1.2,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      ConstrainedBox(
-                                        constraints:
-                                            const BoxConstraints(maxWidth: 112),
-                                        child: Text(
-                                          accountChip.label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: c.textTertiary,
+                                          child: Icon(
+                                            catStyle.icon,
+                                            size: 16,
+                                            color: catStyle.color,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-
-                              // Expanded Details
-                              TdSectionCollapse(
-                                expanded: isExpanded,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 10),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Divider(height: 1, color: c.separator),
-                                      const SizedBox(height: 10),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Flexible(
-                                            child: Wrap(
-                                              spacing: 6,
-                                              runSpacing: 4,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 3,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: accountChip.bgColor,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            999),
-                                                    border: Border.all(
-                                                      color: accountChip
-                                                          .borderColor,
-                                                    ),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        accountChip.icon,
-                                                        size: 12,
-                                                        color:
-                                                            accountChip.color,
-                                                      ),
-                                                      const SizedBox(width: 4),
-                                                      Text(
-                                                        accountChip.label,
-                                                        style: TextStyle(
-                                                          fontSize: 10.5,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          color:
-                                                              accountChip.color,
-                                                        ),
-                                                      ),
-                                                    ],
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                tx.displayTitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: c.textPrimary,
+                                                  height: 1.2,
+                                                ),
+                                              ),
+                                              if (tx.category.isNotEmpty) ...[
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  tx.category,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: c.textSecondary,
                                                   ),
                                                 ),
-                                                if (tx.isSpecial == 1)
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: c.indigoSoft,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              999),
-                                                      border: Border.all(
-                                                        color: c.indigo
-                                                            .withValues(
-                                                                alpha: 0.25),
-                                                      ),
-                                                    ),
-                                                    child: Text(
-                                                      'Capital',
-                                                      style: FinanceTypography
-                                                          .mono(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color: c.indigo,
-                                                      ),
-                                                    ),
-                                                  ),
                                               ],
-                                            ),
+                                            ],
                                           ),
-                                          if (tx.category.isNotEmpty) ...[
-                                            const SizedBox(width: 8),
-                                            TdPressable(
-                                              onTap: () {
-                                                _updateFilterState(() {
-                                                  _categoryFilter =
-                                                      _categoryFilter ==
-                                                              tx.category
-                                                          ? 'all'
-                                                          : tx.category;
-                                                });
-                                              },
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              hideBalances
+                                                  ? '••••••'
+                                                  : '${tx.isIncome ? '+' : '-'}${formatFinanceCurrency(tx.amount, currency)}',
+                                              style: FinanceTypography.mono(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                color: tx.isIncome
+                                                    ? c.emerald
+                                                    : c.rose,
+                                                height: 1.2,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                  maxWidth: 112),
                                               child: Text(
-                                                'Filter: ${tx.category}',
+                                                accountChip.label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   fontSize: 11,
-                                                  fontWeight: FontWeight.w500,
-                                                  color: c.accent,
+                                                  color: c.textTertiary,
                                                 ),
                                               ),
                                             ),
                                           ],
-                                        ],
-                                      ),
-                                      if (noteText.isNotEmpty) ...[
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          noteText,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: c.textSecondary,
-                                          ),
                                         ),
                                       ],
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          if (widget.onEditTransaction !=
-                                              null) ...[
-                                            _LedgerActionBtn(
-                                              icon: LucideIcons.pencil,
-                                              label: 'Edit',
-                                              textColor: c.textPrimary,
-                                              bgColor: c.bgSecondary,
-                                              borderColor: c.separator,
-                                              onTap: () =>
-                                                  widget.onEditTransaction!(tx),
+                                    ),
+
+                                    // Expanded Details
+                                    TdSectionCollapse(
+                                      expanded: isExpanded,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 10),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Divider(height: 1, color: c.separator),
+                                            const SizedBox(height: 10),
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Flexible(
+                                                  child: Wrap(
+                                                    spacing: 6,
+                                                    runSpacing: 4,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment.center,
+                                                    children: [
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 3,
+                                                        ),
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              accountChip.bgColor,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(999),
+                                                          border: Border.all(
+                                                            color: accountChip
+                                                                .borderColor,
+                                                          ),
+                                                        ),
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              accountChip.icon,
+                                                              size: 12,
+                                                              color: accountChip
+                                                                  .color,
+                                                            ),
+                                                            const SizedBox(
+                                                                width: 4),
+                                                            Text(
+                                                              accountChip.label,
+                                                              style: TextStyle(
+                                                                fontSize: 10.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                color:
+                                                                    accountChip
+                                                                        .color,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      if (tx.isSpecial == 1)
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                            horizontal: 6,
+                                                            vertical: 2,
+                                                          ),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: c.indigoSoft,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        999),
+                                                            border: Border.all(
+                                                              color: c.indigo
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.25),
+                                                            ),
+                                                          ),
+                                                          child: Text(
+                                                            'Capital',
+                                                            style:
+                                                                FinanceTypography
+                                                                    .mono(
+                                                              fontSize: 10,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w500,
+                                                              color: c.indigo,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (tx.category.isNotEmpty) ...[
+                                                  const SizedBox(width: 8),
+                                                  TdPressable(
+                                                    onTap: () {
+                                                      _updateFilterState(() {
+                                                        _categoryFilter =
+                                                            _categoryFilter ==
+                                                                    tx.category
+                                                                ? 'all'
+                                                                : tx.category;
+                                                      });
+                                                    },
+                                                    child: Text(
+                                                      'Filter: ${tx.category}',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                        color: c.accent,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
-                                            const SizedBox(width: 6),
+                                            if (noteText.isNotEmpty) ...[
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                noteText,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: c.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                            const SizedBox(height: 8),
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              children: [
+                                                if (widget.onEditTransaction !=
+                                                    null) ...[
+                                                  _LedgerActionBtn(
+                                                    icon: LucideIcons.pencil,
+                                                    label: 'Edit',
+                                                    textColor: c.textPrimary,
+                                                    bgColor: c.bgSecondary,
+                                                    borderColor: c.separator,
+                                                    onTap: () =>
+                                                        widget.onEditTransaction!(
+                                                            tx),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                ],
+                                                _LedgerActionBtn(
+                                                  icon: LucideIcons.trash2,
+                                                  label: 'Delete',
+                                                  textColor: c.rose,
+                                                  bgColor: c.roseSoft,
+                                                  borderColor: c.rose
+                                                      .withValues(alpha: 0.22),
+                                                  onTap: () => _handleDeleteTx(tx),
+                                                ),
+                                              ],
+                                            ),
                                           ],
-                                          _LedgerActionBtn(
-                                            icon: LucideIcons.trash2,
-                                            label: 'Delete',
-                                            textColor: c.rose,
-                                            bgColor: c.roseSoft,
-                                            borderColor:
-                                                c.rose.withValues(alpha: 0.22),
-                                            onTap: () => _handleDeleteTx(tx),
-                                          ),
-                                        ],
+                                        ),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
+                            ),
+                            if (tIdx < group.items.length - 1)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 60, right: 14),
+                                child: Divider(
+                                  height: 1,
+                                  thickness: 0.8,
+                                  color: c.separator,
+                                ),
+                              ),
+                          ],
+                        );
+                      }),
+                    ],
+                  ),
                 ),
               );
             }),

@@ -187,19 +187,17 @@ class _FinanceTopNavState extends State<FinanceTopNav> {
           height: 42,
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: c.isDark
-                ? const Color(0xAD18181B)
-                : Colors.white.withValues(alpha: 0.72),
+            color: c.glassPillBg,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: c.isDark
-                  ? Colors.white.withValues(alpha: 0.15)
+                  ? c.glassCardBorder
                   : Colors.white.withValues(alpha: 0.75),
             ),
             boxShadow: [
               BoxShadow(
                 color: c.isDark
-                    ? Colors.black.withValues(alpha: 0.45)
+                    ? Colors.black.withValues(alpha: 0.55)
                     : const Color(0x1A0F172A),
                 blurRadius: 24,
                 offset: const Offset(0, 6),
@@ -247,10 +245,11 @@ class _FinanceTopNavState extends State<FinanceTopNav> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          meta.icon,
+                        AnimatedFinanceTabIcon(
+                          icon: meta.icon,
                           size: 14,
                           color: isActive ? activeColor : c.textSecondary,
+                          isActive: isActive,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -292,6 +291,103 @@ class _FinanceTopNavState extends State<FinanceTopNav> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Spring micro-animated icon for Finance top & bottom tab bars (#3).
+class AnimatedFinanceTabIcon extends StatefulWidget {
+  final IconData icon;
+  final double size;
+  final Color color;
+  final bool isActive;
+
+  const AnimatedFinanceTabIcon({
+    super.key,
+    required this.icon,
+    required this.size,
+    required this.color,
+    required this.isActive,
+  });
+
+  @override
+  State<AnimatedFinanceTabIcon> createState() => _AnimatedFinanceTabIconState();
+}
+
+class _AnimatedFinanceTabIconState extends State<AnimatedFinanceTabIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+  late final Animation<double> _tilt;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _scale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 0.82).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 28,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 0.82, end: 1.18).chain(CurveTween(curve: Curves.easeOutBack)),
+        weight: 42,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.18, end: 1.0).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 30,
+      ),
+    ]).animate(_ctrl);
+    _tilt = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: -0.09).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 35,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: -0.09, end: 0.04).chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 35,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 0.04, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 30,
+      ),
+    ]).animate(_ctrl);
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedFinanceTabIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      if (!reduceMotion) {
+        _ctrl.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, child) {
+        return Transform.rotate(
+          angle: _tilt.value,
+          child: Transform.scale(
+            scale: _scale.value,
+            child: child,
+          ),
+        );
+      },
+      child: Icon(widget.icon, size: widget.size, color: widget.color),
     );
   }
 }

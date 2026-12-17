@@ -11,8 +11,8 @@ import '../theme/finance_theme.dart';
 import '../utils/finance_custom_meta.dart';
 import '../widgets/finance_ui_primitives.dart';
 
-/// 1-to-1 port of Web `WalletsPanel.tsx` for mobile Finance.
-class FinanceWalletsTab extends ConsumerWidget {
+/// 1-to-1 port of Web `WalletsPanel.tsx` for mobile Finance, with compact expandable rows.
+class FinanceWalletsTab extends ConsumerStatefulWidget {
   final VoidCallback? onAddWallet;
   final void Function(FinancialAccount account, {String section})? onEditWallet;
   final ValueChanged<FinancialAccount?>? onTransfer;
@@ -23,6 +23,23 @@ class FinanceWalletsTab extends ConsumerWidget {
     this.onEditWallet,
     this.onTransfer,
   });
+
+  @override
+  ConsumerState<FinanceWalletsTab> createState() => _FinanceWalletsTabState();
+}
+
+class _FinanceWalletsTabState extends ConsumerState<FinanceWalletsTab> {
+  final Set<String> _expandedWalletIds = {};
+
+  void _toggleWallet(String id) {
+    setState(() {
+      if (_expandedWalletIds.contains(id)) {
+        _expandedWalletIds.remove(id);
+      } else {
+        _expandedWalletIds.add(id);
+      }
+    });
+  }
 
   Uint8List? _decodeDataUrl(String? dataUrl) {
     if (dataUrl == null || dataUrl.isEmpty) return null;
@@ -36,7 +53,7 @@ class FinanceWalletsTab extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
     final currency = ref.watch(financeCurrencyProvider);
     ref.watch(financeMetaVersionProvider);
@@ -52,16 +69,16 @@ class FinanceWalletsTab extends ConsumerWidget {
     );
 
     void triggerAdd() {
-      if (onAddWallet != null) {
-        onAddWallet!();
+      if (widget.onAddWallet != null) {
+        widget.onAddWallet!();
       } else {
         ManageAccountSheet.show(context);
       }
     }
 
     void triggerEdit(FinancialAccount acc, {String section = 'details'}) {
-      if (onEditWallet != null) {
-        onEditWallet!(acc, section: section);
+      if (widget.onEditWallet != null) {
+        widget.onEditWallet!(acc, section: section);
       } else {
         ManageAccountSheet.show(
           context,
@@ -72,8 +89,8 @@ class FinanceWalletsTab extends ConsumerWidget {
     }
 
     void triggerTransfer(FinancialAccount acc) {
-      if (onTransfer != null) {
-        onTransfer!(acc);
+      if (widget.onTransfer != null) {
+        widget.onTransfer!(acc);
       } else {
         TransferFundsSheet.show(context, sourceAccount: acc);
       }
@@ -168,285 +185,402 @@ class FinanceWalletsTab extends ConsumerWidget {
             ),
           )
         else
-          ...activeWallets.map((acc) {
-            final meta = FinanceCustomMetaStore.getAccountVisualMeta(acc.id);
-            final cardImgBytes = _decodeDataUrl(meta.customCardImageDataUrl);
-            final iconImgBytes = _decodeDataUrl(meta.customIconDataUrl);
-            final double creditLimit = acc.creditLimit ?? 0.0;
-            final double creditUsed = acc.creditUsed;
-            final int utilization = creditLimit > 0
-                ? ((creditUsed / creditLimit) * 100).round().clamp(0, 100)
-                : 0;
+          FinanceGlassCard(
+            borderRadius: 20,
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: List.generate(activeWallets.length, (idx) {
+                final acc = activeWallets[idx];
+                final isExpanded = _expandedWalletIds.contains(acc.id);
+                final meta = FinanceCustomMetaStore.getAccountVisualMeta(acc.id);
+                final cardImgBytes = _decodeDataUrl(meta.customCardImageDataUrl);
+                final iconImgBytes = _decodeDataUrl(meta.customIconDataUrl);
+                final double creditLimit = acc.creditLimit ?? 0.0;
+                final double creditUsed = acc.creditUsed;
+                final int utilization = creditLimit > 0
+                    ? ((creditUsed / creditLimit) * 100).round().clamp(0, 100)
+                    : 0;
 
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: FinanceGlassCard(
-                borderRadius: 24,
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // ── .hisab-card visual wallet card ──
-                    Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        gradient: cardImgBytes == null ? acc.cardGradient : null,
-                        image: cardImgBytes != null
-                            ? DecorationImage(
-                                image: MemoryImage(cardImgBytes),
-                                fit: BoxFit.cover,
-                              )
-                            : null,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.20),
+                    // ── Compact Wallet Row with Down Chevron (∨) ──
+                    TdPressable(
+                      onTap: () => _toggleWallet(acc.id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 13,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.16),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          gradient: cardImgBytes != null
-                              ? LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    const Color(0xFF0A0C14).withValues(alpha: 0.58),
-                                    const Color(0xFF0A0C14).withValues(alpha: 0.38),
-                                  ],
-                                )
-                              : null,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Row(
                           children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 36,
-                                        height: 36,
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(alpha: 0.20),
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(alpha: 0.25),
-                                          ),
-                                        ),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: iconImgBytes != null
-                                            ? Image.memory(
-                                                iconImgBytes,
-                                                fit: BoxFit.cover,
-                                              )
-                                            : Icon(
-                                                acc.iconData,
-                                                size: 16,
-                                                color: Colors.white,
-                                              ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              acc.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: FinanceTypography.display(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w700,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 1),
-                                            Text(
-                                              '${acc.typeLabel} · ${acc.currency}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.white.withValues(alpha: 0.80),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                gradient: cardImgBytes == null ? acc.cardGradient : null,
+                                color: cardImgBytes != null ? c.bgTertiary : null,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.16),
                                 ),
-                                const SizedBox(width: 8),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _CardCircleButton(
-                                      icon: LucideIcons.palette,
-                                      tooltip: 'Customize card design',
-                                      onTap: () => triggerEdit(acc, section: 'style'),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    _CardCircleButton(
-                                      icon: LucideIcons.pencil,
-                                      tooltip: 'Edit ${acc.name}',
-                                      onTap: () => triggerEdit(acc, section: 'details'),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: iconImgBytes != null
+                                  ? Image.memory(iconImgBytes, fit: BoxFit.cover)
+                                  : Icon(acc.iconData, size: 17, color: Colors.white),
                             ),
-                            const SizedBox(height: 20),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    formatFinanceCurrency(
-                                      acc.currentBalance,
-                                      acc.currency,
-                                    ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    acc.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: FinanceTypography.mono(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
+                                    style: FinanceTypography.display(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.textPrimary,
                                     ),
                                   ),
-                                ),
-                                if (creditLimit > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.20),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      'Limit ${formatFinanceCurrency(creditLimit, acc.currency)}',
-                                      style: FinanceTypography.mono(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white,
-                                      ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    acc.typeLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: c.textTertiary,
                                     ),
                                   ),
                                 ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    if (creditLimit > 0) ...[
-                      const SizedBox(height: 12),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Column(
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Credit utilization',
-                                  style: FinanceTypography.mono(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                                Text(
-                                  '$utilization%',
-                                  style: FinanceTypography.mono(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 5),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                height: 6,
-                                width: double.infinity,
-                                color: c.bgTertiary,
-                                child: FractionallySizedBox(
-                                  alignment: Alignment.centerLeft,
-                                  widthFactor: (utilization / 100.0).clamp(0.0, 1.0),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: c.indigo,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                  ),
-                                ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 12),
-                    // ── Transfer / Edit / Delete Footer ──
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            _FooterActionPill(
-                              icon: LucideIcons.arrowRightLeft,
-                              label: 'Transfer',
-                              onTap: () => triggerTransfer(acc),
+                            const SizedBox(width: 10),
+                            Text(
+                              formatFinanceCurrency(acc.currentBalance, acc.currency),
+                              style: FinanceTypography.mono(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: acc.currentBalance < 0 ? c.rose : c.textPrimary,
+                              ),
                             ),
                             const SizedBox(width: 8),
-                            _FooterActionPill(
-                              icon: LucideIcons.pencil,
-                              label: 'Edit',
-                              onTap: () => triggerEdit(acc, section: 'details'),
-                            ),
-                          ],
-                        ),
-                        TdPressable(
-                          onTap: () => _confirmDelete(context, ref, acc),
-                          child: Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Center(
+                            AnimatedRotation(
+                              turns: isExpanded ? 0.5 : 0.0,
+                              duration: const Duration(milliseconds: 220),
+                              curve: const Cubic(0.16, 1, 0.3, 1),
                               child: Icon(
-                                LucideIcons.trash2,
-                                size: 15,
+                                LucideIcons.chevronDown,
+                                size: 17,
                                 color: c.textTertiary,
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
+
+                    // ── Expanded Full-Color Visual Wallet Card ──
+                    TdSectionCollapse(
+                      expanded: isExpanded,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // ── .hisab-card visual wallet card ──
+                            Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                gradient: cardImgBytes == null ? acc.cardGradient : null,
+                                image: cardImgBytes != null
+                                    ? DecorationImage(
+                                        image: MemoryImage(cardImgBytes),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : null,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.20),
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.16),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  gradient: cardImgBytes != null
+                                      ? LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            const Color(0xFF0A0C14)
+                                                .withValues(alpha: 0.58),
+                                            const Color(0xFF0A0C14)
+                                                .withValues(alpha: 0.38),
+                                          ],
+                                        )
+                                      : null,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.20),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                    color: Colors.white
+                                                        .withValues(alpha: 0.25),
+                                                  ),
+                                                ),
+                                                clipBehavior: Clip.antiAlias,
+                                                child: iconImgBytes != null
+                                                    ? Image.memory(
+                                                        iconImgBytes,
+                                                        fit: BoxFit.cover,
+                                                      )
+                                                    : Icon(
+                                                        acc.iconData,
+                                                        size: 16,
+                                                        color: Colors.white,
+                                                      ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      acc.name,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: FinanceTypography.display(
+                                                        fontSize: 14,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 1),
+                                                    Text(
+                                                      '${acc.typeLabel} · ${acc.currency}',
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: Colors.white
+                                                            .withValues(alpha: 0.80),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            _CardCircleButton(
+                                              icon: LucideIcons.palette,
+                                              tooltip: 'Customize card design',
+                                              onTap: () =>
+                                                  triggerEdit(acc, section: 'style'),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            _CardCircleButton(
+                                              icon: LucideIcons.pencil,
+                                              tooltip: 'Edit ${acc.name}',
+                                              onTap: () =>
+                                                  triggerEdit(acc, section: 'details'),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 20),
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            formatFinanceCurrency(
+                                              acc.currentBalance,
+                                              acc.currency,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: FinanceTypography.mono(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                        if (creditLimit > 0) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  Colors.white.withValues(alpha: 0.20),
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              'Limit ${formatFinanceCurrency(creditLimit, acc.currency)}',
+                                              style: FinanceTypography.mono(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+
+                            if (creditLimit > 0) ...[
+                              const SizedBox(height: 12),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          'Credit utilization',
+                                          style: FinanceTypography.mono(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                            color: c.textSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '$utilization%',
+                                          style: FinanceTypography.mono(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: Container(
+                                        height: 6,
+                                        width: double.infinity,
+                                        color: c.bgTertiary,
+                                        child: FractionallySizedBox(
+                                          alignment: Alignment.centerLeft,
+                                          widthFactor:
+                                              (utilization / 100.0).clamp(0.0, 1.0),
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: c.indigo,
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
+                            const SizedBox(height: 12),
+                            // ── Transfer / Edit / Delete Footer ──
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    _FooterActionPill(
+                                      icon: LucideIcons.arrowRightLeft,
+                                      label: 'Transfer',
+                                      onTap: () => triggerTransfer(acc),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _FooterActionPill(
+                                      icon: LucideIcons.pencil,
+                                      label: 'Edit',
+                                      onTap: () =>
+                                          triggerEdit(acc, section: 'details'),
+                                    ),
+                                  ],
+                                ),
+                                TdPressable(
+                                  onTap: () => _confirmDelete(context, ref, acc),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Center(
+                                      child: Icon(
+                                        LucideIcons.trash2,
+                                        size: 15,
+                                        color: c.textTertiary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    if (idx < activeWallets.length - 1)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 64, right: 14),
+                        child: Divider(
+                          height: 1,
+                          thickness: 0.8,
+                          color: c.separator,
+                        ),
+                      ),
                   ],
-                ),
-              ),
-            );
-          }),
+                );
+              }),
+            ),
+          ),
       ],
     );
   }

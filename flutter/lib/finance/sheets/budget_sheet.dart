@@ -239,6 +239,12 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
   @override
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
+    final currency = ref.watch(financeCurrencyProvider);
+    final budgetsData = ref.watch(budgetsProvider).valueOrNull;
+    final monthlyBudget = budgetsData?.monthlyBudget;
+    final existingAllocated = (budgetsData?.budgets ?? const <BudgetModel>[])
+        .where((b) => b.id != widget.budgetToEdit?.id)
+        .fold<double>(0.0, (sum, b) => sum + b.targetAmount);
     ref.watch(financeMetaVersionProvider);
     final categoryOptions = _buildCategoryOptions();
     final numFmt = NumberFormat('#,##0');
@@ -268,6 +274,29 @@ class _BudgetSheetState extends ConsumerState<BudgetSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (monthlyBudget != null) ...[
+            AstryxInsetSurface(
+              borderRadius: 12,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(LucideIcons.target, size: 14, color: c.amber),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Monthly Budget: ${formatFinanceCurrency(monthlyBudget.targetAmount, currency)} · Remaining to allocate: ${formatFinanceCurrency((monthlyBudget.targetAmount - existingAllocated).clamp(0.0, double.infinity), currency)}',
+                      style: FinanceTypography.body(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_formError != null) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

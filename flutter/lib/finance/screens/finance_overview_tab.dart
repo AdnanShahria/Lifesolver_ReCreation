@@ -159,8 +159,15 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
     final incomeBarPercent =
         hasCashflow ? (100 - expenseBarPercent).clamp(0, 100) : 0;
 
-    final totalBudgetLimit = budgetsData?.overview.totalTarget ?? 0.0;
-    final totalBudgetSpent = budgetsData?.overview.totalSpent ?? 0.0;
+    final totalBudgetLimit = budgetsData?.monthlyBudget?.targetAmount ??
+        budgetsData?.overview.totalTarget ??
+        0.0;
+    final totalBudgetSpent = totalBudgetLimit > 0
+        ? math.max(
+            budgetsData?.overview.totalMonthlyExpenses ?? 0.0,
+            math.max(budgetsData?.overview.totalSpent ?? 0.0, monthlyExpense),
+          )
+        : 0.0;
     final budgetDifference = totalBudgetLimit - totalBudgetSpent;
     final budgetOverPercentage = totalBudgetLimit > 0
         ? ((totalBudgetSpent / totalBudgetLimit) * 100).round()
@@ -574,8 +581,9 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                     child: TdPressable(
                       onTap: () => _switchTab(FinanceTab.budgets),
                       child: Padding(
-                        padding: const EdgeInsets.all(13),
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
                         child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
@@ -589,11 +597,9 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                         height: 22,
                                         decoration: BoxDecoration(
                                           color: c.amberSoft,
-                                          borderRadius:
-                                              BorderRadius.circular(6),
+                                          borderRadius: BorderRadius.circular(6),
                                           border: Border.all(
-                                            color:
-                                                c.amber.withValues(alpha: 0.22),
+                                            color: c.amber.withValues(alpha: 0.22),
                                           ),
                                         ),
                                         child: Icon(
@@ -610,6 +616,7 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 12,
+                                            height: 1.2,
                                             fontWeight: FontWeight.w600,
                                             color: c.textSecondary,
                                           ),
@@ -625,55 +632,34 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 5),
                             Text(
                               displayMoney(budgetDifference),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: FinanceTypography.mono(
                                 fontSize: 16,
+                                height: 1.2,
                                 fontWeight: FontWeight.w700,
-                                color: budgetDifference < 0
-                                    ? c.rose
-                                    : c.textPrimary,
+                                color: budgetDifference < 0 ? c.rose : c.textPrimary,
                                 letterSpacing: -0.3,
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    displayMoney(totalBudgetSpent),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: FinanceTypography.mono(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: c.textTertiary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    '/ ${displayMoney(totalBudgetLimit)}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: FinanceTypography.mono(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: c.textTertiary,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(height: 5),
+                            Text(
+                              '${displayMoney(totalBudgetSpent)} / ${displayMoney(totalBudgetLimit)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: FinanceTypography.mono(
+                                fontSize: 10.5,
+                                height: 1.2,
+                                fontWeight: FontWeight.w500,
+                                color: c.textTertiary,
+                              ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 5),
                             _ProgressBar(
-                              percent:
-                                  math.min(100, budgetOverPercentage).clamp(0, 100),
+                              percent: math.min(100, budgetOverPercentage).clamp(0, 100),
                               fillColor: totalBudgetSpent > totalBudgetLimit
                                   ? c.rose
                                   : c.amber,
@@ -691,8 +677,9 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                     child: TdPressable(
                       onTap: () => _switchTab(FinanceTab.savings),
                       child: Padding(
-                        padding: const EdgeInsets.all(13),
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
                         child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
@@ -706,11 +693,9 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                         height: 22,
                                         decoration: BoxDecoration(
                                           color: c.tealSoft,
-                                          borderRadius:
-                                              BorderRadius.circular(6),
+                                          borderRadius: BorderRadius.circular(6),
                                           border: Border.all(
-                                            color:
-                                                c.teal.withValues(alpha: 0.22),
+                                            color: c.teal.withValues(alpha: 0.22),
                                           ),
                                         ),
                                         child: Icon(
@@ -727,6 +712,7 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 12,
+                                            height: 1.2,
                                             fontWeight: FontWeight.w600,
                                             color: c.textSecondary,
                                           ),
@@ -742,30 +728,32 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 5),
                             Text(
                               displayMoney(totalSavings),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: FinanceTypography.mono(
                                 fontSize: 16,
+                                height: 1.2,
                                 fontWeight: FontWeight.w700,
                                 color: c.teal,
                                 letterSpacing: -0.3,
                               ),
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 5),
                             Text(
                               '$activeSavingsCount active ${activeSavingsCount == 1 ? 'pot' : 'pots'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: FinanceTypography.mono(
                                 fontSize: 10.5,
+                                height: 1.2,
                                 fontWeight: FontWeight.w500,
                                 color: c.textTertiary,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 5),
                             _ProgressBar(
                               percent: savingsPercent,
                               fillColor: c.teal,
@@ -928,220 +916,239 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
               ),
             )
           else
-            ...List.generate(recentTransactions.length, (idx) {
-              final tx = recentTransactions[idx];
-              final catStyle = FinanceCategoryUtils.getCategoryStyle(tx.category);
-              final isExpanded = _expandedTxId == tx.id;
-              final walletLabel = tx.accountName ?? 'Cash Wallet';
-              final formattedDate = tx.date.isNotEmpty
-                  ? tx.date
-                  : (tx.createdAt != null && tx.createdAt!.length >= 10
-                      ? tx.createdAt!.substring(0, 10)
-                      : '');
+            FinanceGlassCard(
+              borderRadius: 18,
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: List.generate(recentTransactions.length, (idx) {
+                  final tx = recentTransactions[idx];
+                  final catStyle = FinanceCategoryUtils.getCategoryStyle(tx.category);
+                  final isExpanded = _expandedTxId == tx.id;
+                  final walletLabel = tx.accountName ?? 'Cash Wallet';
+                  final formattedDate = tx.date.isNotEmpty
+                      ? tx.date
+                      : (tx.createdAt != null && tx.createdAt!.length >= 10
+                          ? tx.createdAt!.substring(0, 10)
+                          : '');
 
-              return Padding(
-                padding: EdgeInsets.only(bottom: idx == recentTransactions.length - 1 ? 0 : 10),
-                child: FinanceGlassCard(
-                  borderRadius: 16,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  onTap: () {
-                    setState(() {
-                      _expandedTxId = isExpanded ? null : tx.id;
-                    });
-                  },
-                  child: Column(
+                  return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Compact Row
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: c.isDark
-                                  ? catStyle.darkBg
-                                  : catStyle.lightBg,
-                              border: Border.all(color: catStyle.borderColor),
-                            ),
-                            child: Icon(
-                              catStyle.icon,
-                              size: 16,
-                              color: catStyle.color,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  tx.displayTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.textPrimary,
-                                    height: 1.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  tx.category,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                hideBalances
-                                    ? '••••••'
-                                    : '${tx.isIncome ? '+' : '-'}${formatFinanceCurrency(tx.amount, currency)}',
-                                style: FinanceTypography.mono(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: tx.isIncome ? c.emerald : c.rose,
-                                  height: 1.2,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 112),
-                                child: Text(
-                                  walletLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: c.textTertiary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      // Expandable Details
-                      TdSectionCollapse(
-                        expanded: isExpanded,
+                      TdPressable(
+                        onTap: () {
+                          setState(() {
+                            _expandedTxId = isExpanded ? null : tx.id;
+                          });
+                        },
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Divider(height: 1, color: c.separator),
-                              const SizedBox(height: 10),
+                              // Compact Row
                               Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        formattedDate,
-                                        style: FinanceTypography.mono(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                          color: c.textTertiary,
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: c.isDark
+                                          ? catStyle.darkBg
+                                          : catStyle.lightBg,
+                                      border: Border.all(color: catStyle.borderColor),
+                                    ),
+                                    child: Icon(
+                                      catStyle.icon,
+                                      size: 16,
+                                      color: catStyle.color,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          tx.displayTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.textPrimary,
+                                            height: 1.2,
+                                          ),
                                         ),
-                                      ),
-                                      if (tx.isSpecial == 1) ...[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: c.indigoSoft,
-                                            borderRadius:
-                                                BorderRadius.circular(999),
-                                            border: Border.all(
-                                              color: c.indigo
-                                                  .withValues(alpha: 0.25),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'Capital',
-                                            style: FinanceTypography.mono(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w500,
-                                              color: c.indigo,
-                                            ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          tx.category,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: c.textSecondary,
                                           ),
                                         ),
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                  if (tx.description != null &&
-                                      tx.description!.trim().isNotEmpty) ...[
-                                    const SizedBox(width: 10),
-                                    Flexible(
-                                      child: Text(
-                                        tx.description!.trim(),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.right,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: c.textSecondary,
+                                  const SizedBox(width: 10),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        hideBalances
+                                            ? '••••••'
+                                            : '${tx.isIncome ? '+' : '-'}${formatFinanceCurrency(tx.amount, currency)}',
+                                        style: FinanceTypography.mono(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: tx.isIncome ? c.emerald : c.rose,
+                                          height: 1.2,
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  if (widget.onEditTransaction != null) ...[
-                                    _CompactActionChip(
-                                      icon: LucideIcons.pencil,
-                                      label: 'Edit',
-                                      textColor: c.textPrimary,
-                                      bgColor: c.bgSecondary,
-                                      borderColor: c.separator,
-                                      onTap: () =>
-                                          widget.onEditTransaction!(tx),
-                                    ),
-                                    const SizedBox(width: 6),
-                                  ],
-                                  _CompactActionChip(
-                                    icon: LucideIcons.trash2,
-                                    label: 'Delete',
-                                    textColor: c.rose,
-                                    bgColor: c.roseSoft,
-                                    borderColor: c.rose.withValues(alpha: 0.22),
-                                    onTap: () => _handleDeleteTx(tx),
+                                      const SizedBox(height: 2),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(maxWidth: 112),
+                                        child: Text(
+                                          walletLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: c.textTertiary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
+                              ),
+
+                              // Expandable Details
+                              TdSectionCollapse(
+                                expanded: isExpanded,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Divider(height: 1, color: c.separator),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                formattedDate,
+                                                style: FinanceTypography.mono(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: c.textTertiary,
+                                                ),
+                                              ),
+                                              if (tx.isSpecial == 1) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: c.indigoSoft,
+                                                    borderRadius:
+                                                        BorderRadius.circular(999),
+                                                    border: Border.all(
+                                                      color: c.indigo
+                                                          .withValues(alpha: 0.25),
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    'Capital',
+                                                    style: FinanceTypography.mono(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w500,
+                                                      color: c.indigo,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          if (tx.description != null &&
+                                              tx.description!.trim().isNotEmpty) ...[
+                                            const SizedBox(width: 10),
+                                            Flexible(
+                                              child: Text(
+                                                tx.description!.trim(),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: TextAlign.right,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: c.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.end,
+                                        children: [
+                                          if (widget.onEditTransaction != null) ...[
+                                            _CompactActionChip(
+                                              icon: LucideIcons.pencil,
+                                              label: 'Edit',
+                                              textColor: c.textPrimary,
+                                              bgColor: c.bgSecondary,
+                                              borderColor: c.separator,
+                                              onTap: () =>
+                                                  widget.onEditTransaction!(tx),
+                                            ),
+                                            const SizedBox(width: 6),
+                                          ],
+                                          _CompactActionChip(
+                                            icon: LucideIcons.trash2,
+                                            label: 'Delete',
+                                            textColor: c.rose,
+                                            bgColor: c.roseSoft,
+                                            borderColor: c.rose.withValues(alpha: 0.22),
+                                            onTap: () => _handleDeleteTx(tx),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                         ),
                       ),
+                      if (idx < recentTransactions.length - 1)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 60, right: 14),
+                          child: Divider(
+                            height: 1,
+                            thickness: 0.8,
+                            color: c.separator,
+                          ),
+                        ),
                     ],
-                  ),
-                ),
-              );
-            }),
+                  );
+                }),
+              ),
+            ),
         ],
     );
   }

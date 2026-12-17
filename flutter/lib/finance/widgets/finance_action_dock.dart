@@ -24,6 +24,11 @@ class FinanceActionDock extends StatelessWidget {
   final VoidCallback onAddBill;
   final VoidCallback onAddLoan;
   final VoidCallback onAddCategory;
+  final bool isSearchOpen;
+  final TextEditingController? searchController;
+  final FocusNode? searchFocusNode;
+  final VoidCallback? onCloseSearch;
+  final ValueChanged<String>? onSearchChanged;
 
   const FinanceActionDock({
     super.key,
@@ -42,11 +47,98 @@ class FinanceActionDock extends StatelessWidget {
     required this.onAddBill,
     required this.onAddLoan,
     required this.onAddCategory,
+    this.isSearchOpen = false,
+    this.searchController,
+    this.searchFocusNode,
+    this.onCloseSearch,
+    this.onSearchChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
+
+    if (isSearchOpen && searchController != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: c.glassPillBg,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: c.accent.withValues(alpha: 0.45),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: c.isDark
+                      ? Colors.black.withValues(alpha: 0.65)
+                      : const Color(0x280F172A),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(LucideIcons.search, size: 17, color: c.accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: searchController,
+                    focusNode: searchFocusNode,
+                    onChanged: onSearchChanged,
+                    style: TextStyle(fontSize: 13.5, color: c.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: 'Search Finance, Food, bKash...',
+                      hintStyle: TextStyle(fontSize: 13, color: c.textTertiary),
+                      isDense: true,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
+                  ),
+                ),
+                if (searchController!.text.isNotEmpty)
+                  TdPressable(
+                    onTap: () {
+                      searchController!.clear();
+                      onSearchChanged?.call('');
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(LucideIcons.rotateCcw, size: 14, color: c.textTertiary),
+                    ),
+                  ),
+                const SizedBox(width: 4),
+                TdPressable(
+                  onTap: onCloseSearch,
+                  child: Tooltip(
+                    message: 'Close Search',
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: c.isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : Colors.black.withValues(alpha: 0.06),
+                      ),
+                      child: Icon(LucideIcons.x, size: 15, color: c.textPrimary),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -62,18 +154,16 @@ class FinanceActionDock extends StatelessWidget {
                 height: 40,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: c.isDark
-                      ? const Color(0xBD18181B)
-                      : Colors.white.withValues(alpha: 0.78),
+                  color: c.glassPillBg,
                   border: Border.all(
                     color: c.isDark
-                        ? Colors.white.withValues(alpha: 0.15)
+                        ? c.glassCardBorder
                         : Colors.white.withValues(alpha: 0.78),
                   ),
                   boxShadow: [
                     BoxShadow(
                       color: c.isDark
-                          ? Colors.black.withValues(alpha: 0.45)
+                          ? Colors.black.withValues(alpha: 0.55)
                           : const Color(0x240F172A),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
@@ -109,19 +199,17 @@ class FinanceActionDock extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: c.isDark
-                        ? const Color(0xBD18181B)
-                        : Colors.white.withValues(alpha: 0.78),
+                    color: c.glassPillBg,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
                       color: c.isDark
-                          ? Colors.white.withValues(alpha: 0.15)
+                          ? c.glassCardBorder
                           : Colors.white.withValues(alpha: 0.78),
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: c.isDark
-                            ? Colors.black.withValues(alpha: 0.45)
+                            ? Colors.black.withValues(alpha: 0.55)
                             : const Color(0x240F172A),
                         blurRadius: 24,
                         offset: const Offset(0, 10),

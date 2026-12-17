@@ -1,4 +1,6 @@
 class BudgetModel {
+  static const String monthlyOverallCategory = '__monthly_overall__';
+
   final String id;
   final String name;
   final String type; // 'budget' | 'savings'
@@ -13,6 +15,9 @@ class BudgetModel {
   final double percentSpent;
   final String status; // 'on-track' | 'warning' | 'exceeded'
   final double remaining;
+
+  bool get isMonthlyOverall =>
+      (category ?? '').trim().toLowerCase() == monthlyOverallCategory;
 
   const BudgetModel({
     required this.id,
@@ -62,12 +67,20 @@ class BudgetsOverview {
   final double totalSpent;
   final double totalRemaining;
   final double overallPercent;
+  final double monthlyBudgetAmount;
+  final double totalMonthlyExpenses;
+  final double categoryAllocated;
+  final double unallocatedBudget;
 
   const BudgetsOverview({
     required this.totalTarget,
     required this.totalSpent,
     required this.totalRemaining,
     required this.overallPercent,
+    this.monthlyBudgetAmount = 0.0,
+    this.totalMonthlyExpenses = 0.0,
+    this.categoryAllocated = 0.0,
+    this.unallocatedBudget = 0.0,
   });
 
   factory BudgetsOverview.fromJson(Map<String, dynamic> json) {
@@ -76,6 +89,10 @@ class BudgetsOverview {
       totalSpent: (json['totalSpent'] as num?)?.toDouble() ?? 0.0,
       totalRemaining: (json['totalRemaining'] as num?)?.toDouble() ?? 0.0,
       overallPercent: (json['overallPercent'] as num?)?.toDouble() ?? 0.0,
+      monthlyBudgetAmount: (json['monthlyBudgetAmount'] as num?)?.toDouble() ?? 0.0,
+      totalMonthlyExpenses: (json['totalMonthlyExpenses'] as num?)?.toDouble() ?? 0.0,
+      categoryAllocated: (json['categoryAllocated'] as num?)?.toDouble() ?? 0.0,
+      unallocatedBudget: (json['unallocatedBudget'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
@@ -85,23 +102,63 @@ class BudgetsOverview {
 }
 
 class BudgetsResponse {
+  final BudgetModel? monthlyBudget;
   final List<BudgetModel> budgets;
   final BudgetsOverview overview;
 
   const BudgetsResponse({
+    this.monthlyBudget,
     required this.budgets,
     required this.overview,
   });
 
   factory BudgetsResponse.fromJson(Map<String, dynamic> json) {
+    final rawMonthly = json['monthlyBudget'];
+    BudgetModel? monthly = rawMonthly is Map<String, dynamic>
+        ? BudgetModel.fromJson(rawMonthly)
+        : null;
+
     final list = json['budgets'] as List? ?? [];
+    final allParsed = list
+        .whereType<Map<String, dynamic>>()
+        .map(BudgetModel.fromJson)
+        .toList();
+
+    final categoryBudgets = <BudgetModel>[];
+    for (final b in allParsed) {
+      if (b.isMonthlyOverall) {
+        monthly ??= b;
+      } else {
+        categoryBudgets.add(b);
+      }
+    }
+
     final ov = json['overview'] as Map<String, dynamic>? ?? const {};
+    var overview = BudgetsOverview.fromJson(ov);
+    if (monthly != null) {
+      final categoryAllocated =
+          categoryBudgets.fold<double>(0.0, (acc, b) => acc + b.targetAmount);
+      final target = monthly.targetAmount;
+      final spent = overview.totalMonthlyExpenses > 0
+          ? overview.totalMonthlyExpenses
+          : overview.totalSpent;
+      final remaining = (target - spent).clamp(0.0, double.infinity);
+      overview = BudgetsOverview(
+        totalTarget: target,
+        totalSpent: spent,
+        totalRemaining: remaining,
+        overallPercent: target > 0 ? ((spent / target) * 100).roundToDouble() : 0.0,
+        monthlyBudgetAmount: target,
+        totalMonthlyExpenses: spent,
+        categoryAllocated: categoryAllocated,
+        unallocatedBudget: (target - categoryAllocated).clamp(0.0, double.infinity),
+      );
+    }
+
     return BudgetsResponse(
-      budgets: list
-          .whereType<Map<String, dynamic>>()
-          .map(BudgetModel.fromJson)
-          .toList(),
-      overview: BudgetsOverview.fromJson(ov),
+      monthlyBudget: monthly,
+      budgets: categoryBudgets,
+      overview: overview,
     );
   }
 }

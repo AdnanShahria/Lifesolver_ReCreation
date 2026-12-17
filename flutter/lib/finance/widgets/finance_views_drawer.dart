@@ -15,6 +15,7 @@ class FinanceViewsDrawer extends ConsumerWidget {
   final ValueChanged<FinanceTab> onSelectTab;
   final int overdueBillsCount;
   final int activeLoansCount;
+  final VoidCallback? onClose;
 
   const FinanceViewsDrawer({
     super.key,
@@ -22,6 +23,7 @@ class FinanceViewsDrawer extends ConsumerWidget {
     required this.onSelectTab,
     this.overdueBillsCount = 0,
     this.activeLoansCount = 0,
+    this.onClose,
   });
 
   static Future<void> show(
@@ -101,7 +103,7 @@ class FinanceViewsDrawer extends ConsumerWidget {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: onClose ?? () => Navigator.of(context).pop(),
                     icon: Icon(LucideIcons.x, size: 18, color: c.textSecondary),
                   ),
                 ],
@@ -126,7 +128,10 @@ class FinanceViewsDrawer extends ConsumerWidget {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: TdPressable(
-                        onTap: () => onSelectTab(meta.tab),
+                        onTap: () {
+                          onSelectTab(meta.tab);
+                          onClose?.call();
+                        },
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                           decoration: BoxDecoration(
@@ -277,11 +282,16 @@ class FinanceViewsDrawer extends ConsumerWidget {
               padding: const EdgeInsets.all(12),
               child: TdPressable(
                 onTap: () {
-                  Navigator.of(context).pop();
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
+                  if (onClose != null) {
+                    onClose!();
                     context.go('/home');
+                  } else {
+                    Navigator.of(context).pop();
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/home');
+                    }
                   }
                 },
                 child: Container(

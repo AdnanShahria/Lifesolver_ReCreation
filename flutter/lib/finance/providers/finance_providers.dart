@@ -541,6 +541,27 @@ class BudgetsNotifier extends AsyncNotifier<BudgetsResponse> {
     await ref.read(financeApiServiceProvider).deleteBudget(id);
     await refresh();
   }
+
+  Future<BudgetModel> saveMonthlyBudget(
+    double targetAmount, {
+    int warningThreshold = 80,
+  }) async {
+    final existing = state.valueOrNull?.monthlyBudget;
+    final payload = <String, dynamic>{
+      'name': 'Monthly Budget',
+      'targetAmount': targetAmount,
+      'category': BudgetModel.monthlyOverallCategory,
+      'period': 'monthly',
+      'warningThreshold': warningThreshold,
+      'isSpecial': 0,
+    };
+    final api = ref.read(financeApiServiceProvider);
+    final saved = existing != null
+        ? await api.updateBudget(existing.id, payload)
+        : await api.createBudget(payload);
+    await refresh();
+    return saved;
+  }
 }
 
 final budgetsOverviewProvider = FutureProvider<BudgetsOverview>((ref) async {

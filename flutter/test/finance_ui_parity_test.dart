@@ -486,4 +486,130 @@ void main() {
       );
     });
   });
+
+  group('Finance OLED Redesign, Navigation & Core Upgrades Tests', () {
+    test('FinanceColors.dark uses pure pitch-black OLED canvasBg', () {
+      expect(FinanceColors.dark.canvasBg, const Color(0xFF000000));
+    });
+
+    testWidgets('Swiping left on FinanceShellScreen switches from Overview to Activity (#6)', (tester) async {
+      await tester.pumpWidget(wrap(const FinanceShellScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Recent Activity'), findsOneWidget);
+
+      await tester.drag(find.byType(PageView), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+
+      // Activity tab renders the date header from seedTransactions ('12/16 Wednesday' or similar)
+      expect(find.text('Coffee & Lunch'), findsWidgets);
+    });
+
+    testWidgets('Push-canvas side menu opens & closes cleanly (#9)', (tester) async {
+      await tester.pumpWidget(wrap(const FinanceShellScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('FINANCE VIEWS'), findsNothing);
+
+      await tester.tap(find.byIcon(LucideIcons.menu).first);
+      await tester.pumpAndSettle();
+      expect(find.text('FINANCE VIEWS'), findsOneWidget);
+
+      await tester.tap(find.byIcon(LucideIcons.x).first);
+      await tester.pumpAndSettle();
+      expect(find.text('FINANCE VIEWS'), findsNothing);
+    });
+
+    testWidgets('Thumb-reach inline search opens, filters, and closes cleanly (#2)', (tester) async {
+      await tester.pumpWidget(wrap(const FinanceShellScreen()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Search Finance'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search Finance'), findsOneWidget);
+      expect(find.text('Fiber Internet · ৳1,200'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).last, 'Coffee');
+      await tester.pumpAndSettle();
+      expect(find.text('Coffee & Lunch'), findsWidgets);
+
+      await tester.tap(find.byTooltip('Close Search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search Finance'), findsNothing);
+    });
+
+    testWidgets('Overview Budget card renders with zero overflow under TextScaler 1.2', (tester) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 780),
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: wrap(
+            Scaffold(
+              body: SingleChildScrollView(
+                child: FinanceOverviewTab(
+                  onOpenTransactionModal: (_, [__ = 0]) {},
+                  onAddNewAccount: () {},
+                  onEditAccount: (_, __) {},
+                  onTransfer: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Budget'), findsOneWidget);
+      expect(find.text('Savings'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('FinanceBudgetsTab renders real Monthly Budget numbers and opens editor sheet', (tester) async {
+      await tester.pumpWidget(wrap(const Scaffold(body: SingleChildScrollView(child: FinanceBudgetsTab()))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Monthly Budget'), findsOneWidget);
+      expect(find.text('Set Budget'), findsOneWidget);
+      expect(find.text('৳6,000'), findsNothing);
+      expect(find.text('৳622'), findsNothing);
+
+      await tester.tap(find.text('Set Budget'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set Monthly Budget'), findsOneWidget);
+      expect(find.text('Save Monthly Budget'), findsOneWidget);
+    });
+
+    testWidgets('FinanceWalletsTab shows compact rows with down chevron and expands on tap', (tester) async {
+      await tester.pumpWidget(wrap(const Scaffold(body: SingleChildScrollView(child: FinanceWalletsTab()))));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(LucideIcons.chevronDown), findsNWidgets(seedAccounts.length));
+      final rotationsBefore = tester
+          .widgetList<AnimatedRotation>(find.byType(AnimatedRotation))
+          .toList();
+      expect(rotationsBefore.every((r) => r.turns == 0.0), isTrue);
+      final crossFadesBefore = tester
+          .widgetList<AnimatedCrossFade>(find.byType(AnimatedCrossFade))
+          .toList();
+      expect(
+        crossFadesBefore.every((cf) => cf.crossFadeState == CrossFadeState.showFirst),
+        isTrue,
+      );
+
+      await tester.tap(find.text('bKash Personal').first);
+      await tester.pumpAndSettle();
+
+      final rotationsAfter = tester
+          .widgetList<AnimatedRotation>(find.byType(AnimatedRotation))
+          .toList();
+      expect(rotationsAfter.first.turns, 0.5);
+      final crossFadesAfter = tester
+          .widgetList<AnimatedCrossFade>(find.byType(AnimatedCrossFade))
+          .toList();
+      expect(crossFadesAfter.first.crossFadeState, CrossFadeState.showSecond);
+      expect(find.text('Transfer').hitTestable(), findsOneWidget);
+    });
+  });
 }
