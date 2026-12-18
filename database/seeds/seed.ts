@@ -193,5 +193,60 @@ export async function seed(db: ReturnType<typeof drizzle>) {
     { id: 'tpl_seed_05', userId, accountId: 'acc_seed_cash', title: 'Metro & Commute', type: 'expense', amount: 250, category: 'Travel & Transport', payee: 'Metro Rail', description: 'Daily city transit', isSpecial: 0, usageCount: 18 }
   ]).onConflictDoNothing();
 
+  // 13. Mind Study Folders, Keep Notes, Study Canvases & SM-2 Flashcards
+  await db.insert(schema.noteFoldersTable).values([
+    { id: 'nfld_seed_uni', userId, name: 'University', parentFolderId: null, color: '#8b5cf6', icon: 'graduation-cap', orderIndex: 0, isCollapsed: 0 },
+    { id: 'nfld_seed_math', userId, name: 'Calculus & Linear Algebra', parentFolderId: 'nfld_seed_uni', color: '#06b6d4', icon: 'sigma', orderIndex: 1, isCollapsed: 0 },
+    { id: 'nfld_seed_cs', userId, name: 'Systems & AI', parentFolderId: 'nfld_seed_uni', color: '#6366f1', icon: 'cpu', orderIndex: 2, isCollapsed: 0 },
+    { id: 'nfld_seed_personal', userId, name: 'Personal Ideas', parentFolderId: null, color: '#10b981', icon: 'sparkles', orderIndex: 3, isCollapsed: 0 }
+  ]).onConflictDoNothing();
+
+  await db.insert(schema.notesTable).values([
+    {
+      id: 'note_seed_cornell_01',
+      userId,
+      folderId: 'nfld_seed_math',
+      title: 'Eigenvalues & Spectral Theorem (Cornell)',
+      content: 'Summary: Symmetric matrices always have real eigenvalues and orthogonal eigenvectors, allowing clean diagonalization A = QΛQᵀ.',
+      noteType: 'study_canvas',
+      paperPattern: 'cornell',
+      paperColor: '#FFFFFF',
+      studySubject: 'MATH 204',
+      tags: '["study","cornell","linear-algebra"]',
+      isPinned: 1,
+      isFavorite: 1,
+      color: 'violet',
+      serialNumber: 1,
+      lastOpenedAt: new Date().toISOString()
+    },
+    {
+      id: 'note_seed_keep_03',
+      userId,
+      folderId: 'nfld_seed_personal',
+      title: 'Midterm Exam Checklist',
+      content: 'Focus on active recall & past paper drills before Friday.',
+      noteType: 'checklist',
+      checklistJson: JSON.stringify([
+        { id: 'chk_1', text: 'Complete 20 SM-2 Linear Algebra flashcards', checked: true },
+        { id: 'chk_2', text: 'Annotate lecture 7 slides in Study Canvas', checked: false },
+        { id: 'chk_3', text: 'Summarize Raft quorum invariants in Cornell sheet', checked: false }
+      ]),
+      paperPattern: 'none',
+      paperColor: '#FFFFFF',
+      studySubject: 'Exam Prep',
+      tags: '["checklist","midterm"]',
+      isPinned: 1,
+      isFavorite: 0,
+      color: 'cyan',
+      serialNumber: 3,
+      lastOpenedAt: new Date().toISOString()
+    }
+  ]).onConflictDoNothing();
+
+  await db.insert(schema.flashcardsTable).values([
+    { id: 'fc_seed_01', userId, front: 'What does the Spectral Theorem guarantee for a real symmetric matrix A?', back: 'A has only real eigenvalues and can be orthogonally diagonalized as A = QΛQᵀ.', deckName: 'MATH 204', repetitions: 0, interval: 1, easeFactor: 2.5, nextReviewDate: isoOffset(0), noteId: 'note_seed_cornell_01' },
+    { id: 'fc_seed_02', userId, front: 'What quorum size does Raft require for leader election in an N-node cluster?', back: 'Strict majority: floor(N / 2) + 1 nodes.', deckName: 'CS 402', repetitions: 0, interval: 1, easeFactor: 2.5, nextReviewDate: isoOffset(0), noteId: null }
+  ]).onConflictDoNothing();
+
   console.log('✅ LifeSolver Database seed complete.');
 }

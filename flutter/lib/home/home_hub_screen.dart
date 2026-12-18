@@ -264,7 +264,7 @@ class HomeHubScreen extends ConsumerWidget {
                           ),
                         ),
                         Text(
-                          '2 active • 6 upcoming',
+                          '3 active • 5 upcoming',
                           style: TextStyle(
                             fontSize: 14,
                             color: CyberNoirTheme.textSecondary,
@@ -293,8 +293,8 @@ class HomeHubScreen extends ConsumerWidget {
                       module: module,
                       onTap: () {
                         if (module.isAvailable && module.route != null) {
-                          if (module.route == '/finance') {
-                            context.push('/finance');
+                          if (module.route == '/finance' || module.route == '/mind') {
+                            context.push(module.route!);
                           } else {
                             context.go(module.route!);
                           }

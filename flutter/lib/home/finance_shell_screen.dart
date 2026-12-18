@@ -234,7 +234,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
 
     const verticals = [
       (key: 'planner', label: 'Planner', sub: 'Tasks & sprints', icon: LucideIcons.checkSquare, color: Color(0xFF0284C7), route: '/planner', active: true),
-      (key: 'mind', label: 'Mind', sub: 'Notes & second brain', icon: LucideIcons.brain, color: Color(0xFF7C3AED), route: '/module/mind', active: false),
+      (key: 'mind', label: 'Mind', sub: 'Notes, Canvas & Study', icon: LucideIcons.brain, color: Color(0xFF7C3AED), route: '/mind', active: true),
       (key: 'finance', label: 'Finance', sub: 'Ledger & budgets', icon: LucideIcons.walletCards, color: Color(0xFF059669), route: '/finance', active: true),
       (key: 'health', label: 'Health', sub: 'Workouts & sleep', icon: LucideIcons.activity, color: Color(0xFFE11D48), route: '/module/health', active: false),
       (key: 'focus', label: 'Focus', sub: 'Pomodoro & blocks', icon: LucideIcons.target, color: Color(0xFFD97706), route: '/module/focus', active: false),

@@ -10,6 +10,7 @@ import { jsonOk, jsonError } from './_core/response';
 import { authRouter } from './Auth';
 import { plannerRouter } from './Planner';
 import { financeRouter } from './Finance';
+import { mindRouter } from './Mind';
 import { adminRouter } from './Admin/AdminRouter';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -115,6 +116,7 @@ app.get('/api/system/client-config', (c) => {
     features: {
       planner: true,
       finance: true,
+      mind: true,
       orbitmail: Boolean(
         c.env.ORBITMAIL_API_URL || c.env.GMAIL_APP_PASSWORD || c.env.RESEND_API_KEY
       )
@@ -172,10 +174,8 @@ app.route('/api/auth', authRouter);
 // 1. Planner (Tasks, Lists, Subtasks, Columns, Folders)
 app.route('/api/planner', plannerRouter);
 
-// 2. Mind (Notes, Flashcards, Journal)
-app.get('/api/mind/notes', authMiddleware, subscriptionMiddleware, async (c) => {
-  return jsonOk(c, { notes: [] });
-});
+// 2. Mind (Notes, Study Canvas, Nested Folders, Flashcards)
+app.route('/api/mind', mindRouter);
 
 // 3. Finance (Ledger, Budgets, Savings, Bills, Loans, Analytics)
 app.route('/api/finance', financeRouter);

@@ -1,0 +1,339 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import '../../_core/api_client.dart';
+import '../models/flashcard.dart';
+import '../models/mind_enums.dart';
+import '../models/note_folder.dart';
+import '../models/note_item.dart';
+
+class MindNotesBundle {
+  const MindNotesBundle({
+    this.notes = const [],
+    this.counts = const MindCounts(),
+  });
+
+  final List<NoteItem> notes;
+  final MindCounts counts;
+}
+
+/// API service for `/api/mind/*` endpoints.
+class MindApiService {
+  MindApiService({Dio? dio}) : _injectedDio = dio;
+
+  final Dio? _injectedDio;
+  Dio get _dio => _injectedDio ?? ApiClient.client;
+
+  static Map<String, dynamic> _asMap(dynamic data) {
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException(
+      code: 'INVALID_RESPONSE',
+      message: 'Unexpected response format from server.',
+    );
+  }
+
+  // ── Notes & Study Notebooks ──────────────────────────────────────
+
+  Future<MindNotesBundle> getNotes({
+    MindView view = MindView.all,
+    String? folderId,
+    String? search,
+    String? tag,
+  }) {
+    final params = <String, dynamic>{
+      'view': view.apiValue,
+    };
+    if (folderId != null && folderId.isNotEmpty) {
+      params['folderId'] = folderId;
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      params['search'] = search.trim();
+    }
+    if (tag != null && tag.trim().isNotEmpty) {
+      params['tag'] = tag.trim();
+    }
+
+    return ApiClient.request(
+      () => _dio.get('/api/mind/notes', queryParameters: params),
+      (data) {
+        final map = _asMap(data);
+        final rawList = map['notes'] as List<dynamic>? ?? const [];
+        final notes = rawList
+            .whereType<Map>()
+            .map((m) => NoteItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        final counts = MindCounts.fromJson(
+          map['counts'] is Map ? Map<String, dynamic>.from(map['counts'] as Map) : null,
+        );
+        return MindNotesBundle(notes: notes, counts: counts);
+      },
+    );
+  }
+
+  Future<NoteItem> createNote({
+    String title = '',
+    String content = '',
+    NoteType noteType = NoteType.note,
+    String? folderId,
+    List<ChecklistItem>? checklist,
+    Map<String, dynamic>? canvasData,
+    PaperPattern paperPattern = PaperPattern.none,
+    String paperColor = '#FFFFFF',
+    String? studySubject,
+    List<String> tags = const [],
+    MindNoteColor color = MindNoteColor.defaultColor,
+    bool isPinned = false,
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/notes',
+        data: {
+          'title': title,
+          'content': content,
+          'noteType': noteType.apiValue,
+          'folderId': folderId,
+          if (checklist != null) 'checklist': checklist.map((e) => e.toJson()).toList(),
+          if (canvasData != null) 'canvasData': canvasData,
+          'paperPattern': paperPattern.apiValue,
+          'paperColor': paperColor,
+          'studySubject': studySubject,
+          'tags': tags,
+          'color': color.key,
+          'isPinned': isPinned,
+        },
+      ),
+      (data) {
+        final map = _asMap(data);
+        return NoteItem.fromJson(_asMap(map['note']));
+      },
+    );
+  }
+
+  Future<NoteItem> updateNote(
+    String id, {
+    String? title,
+    String? content,
+    NoteType? noteType,
+    String? folderId,
+    bool clearFolder = false,
+    List<ChecklistItem>? checklist,
+    Map<String, dynamic>? canvasData,
+    PaperPattern? paperPattern,
+    String? paperColor,
+    String? studySubject,
+    List<String>? tags,
+    MindNoteColor? color,
+    bool? isPinned,
+    bool? isFavorite,
+    bool? isArchived,
+    bool? isTrashed,
+    bool touchLastOpened = false,
+  }) {
+    final payload = <String, dynamic>{};
+    if (title != null) payload['title'] = title;
+    if (content != null) payload['content'] = content;
+    if (noteType != null) payload['noteType'] = noteType.apiValue;
+    if (clearFolder) {
+      payload['folderId'] = null;
+    } else if (folderId != null) {
+      payload['folderId'] = folderId;
+    }
+    if (checklist != null) {
+      payload['checklist'] = checklist.map((e) => e.toJson()).toList();
+    }
+    if (canvasData != null) payload['canvasData'] = canvasData;
+    if (paperPattern != null) payload['paperPattern'] = paperPattern.apiValue;
+    if (paperColor != null) payload['paperColor'] = paperColor;
+    if (studySubject != null) payload['studySubject'] = studySubject;
+    if (tags != null) payload['tags'] = tags;
+    if (color != null) payload['color'] = color.key;
+    if (isPinned != null) payload['isPinned'] = isPinned;
+    if (isFavorite != null) payload['isFavorite'] = isFavorite;
+    if (isArchived != null) payload['isArchived'] = isArchived;
+    if (isTrashed != null) payload['isTrashed'] = isTrashed;
+    if (touchLastOpened) payload['touchLastOpened'] = true;
+
+    return ApiClient.request(
+      () => _dio.put('/api/mind/notes/$id', data: payload),
+      (data) {
+        final map = _asMap(data);
+        return NoteItem.fromJson(_asMap(map['note']));
+      },
+    );
+  }
+
+  Future<void> batchNotes({
+    required List<String> noteIds,
+    required String action,
+    Map<String, dynamic>? data,
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/notes/batch',
+        data: {
+          'noteIds': noteIds,
+          'action': action,
+          if (data != null) 'data': data,
+        },
+      ),
+      (_) {},
+    );
+  }
+
+  Future<int> emptyTrash() {
+    return ApiClient.request(
+      () => _dio.post('/api/mind/notes/trash/empty'),
+      (data) => mindParseInt(_asMap(data)['deleted']),
+    );
+  }
+
+  Future<void> deleteNotePermanent(String id) {
+    return ApiClient.request(
+      () => _dio.delete('/api/mind/notes/$id'),
+      (_) {},
+    );
+  }
+
+  // ── Nested Folders ───────────────────────────────────────────────
+
+  Future<List<NoteFolder>> getFolders() {
+    return ApiClient.request(
+      () => _dio.get('/api/mind/folders'),
+      (data) {
+        final map = _asMap(data);
+        final list = map['folders'] as List<dynamic>? ?? const [];
+        return list
+            .whereType<Map>()
+            .map((m) => NoteFolder.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      },
+    );
+  }
+
+  Future<NoteFolder> createFolder({
+    required String name,
+    String? parentFolderId,
+    String color = '#8b5cf6',
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/folders',
+        data: {
+          'name': name,
+          'parentFolderId': parentFolderId,
+          'color': color,
+        },
+      ),
+      (data) => NoteFolder.fromJson(_asMap(_asMap(data)['folder'])),
+    );
+  }
+
+  Future<NoteFolder> updateFolder(
+    String id, {
+    String? name,
+    bool? isCollapsed,
+    String? color,
+  }) {
+    return ApiClient.request(
+      () => _dio.put(
+        '/api/mind/folders/$id',
+        data: {
+          if (name != null) 'name': name,
+          if (isCollapsed != null) 'isCollapsed': isCollapsed,
+          if (color != null) 'color': color,
+        },
+      ),
+      (data) => NoteFolder.fromJson(_asMap(_asMap(data)['folder'])),
+    );
+  }
+
+  Future<void> deleteFolder(String id) {
+    return ApiClient.request(
+      () => _dio.delete('/api/mind/folders/$id'),
+      (_) {},
+    );
+  }
+
+  // ── SM-2 Flashcards ──────────────────────────────────────────────
+
+  Future<List<FlashcardItem>> getFlashcards({
+    bool dueOnly = false,
+    String? deckName,
+    String? noteId,
+  }) {
+    return ApiClient.request(
+      () => _dio.get(
+        '/api/mind/flashcards',
+        queryParameters: {
+          if (dueOnly) 'dueOnly': '1',
+          if (deckName != null) 'deckName': deckName,
+          if (noteId != null) 'noteId': noteId,
+        },
+      ),
+      (data) {
+        final map = _asMap(data);
+        final list = map['flashcards'] as List<dynamic>? ?? const [];
+        return list
+            .whereType<Map>()
+            .map((m) => FlashcardItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      },
+    );
+  }
+
+  Future<FlashcardItem> createFlashcard({
+    required String front,
+    required String back,
+    String deckName = 'General',
+    String? noteId,
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/flashcards',
+        data: {
+          'front': front,
+          'back': back,
+          'deckName': deckName,
+          'noteId': noteId,
+        },
+      ),
+      (data) => FlashcardItem.fromJson(_asMap(_asMap(data)['flashcard'])),
+    );
+  }
+
+  Future<FlashcardItem> reviewFlashcard(String id, int quality) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/flashcards/$id/review',
+        data: {'quality': quality},
+      ),
+      (data) => FlashcardItem.fromJson(_asMap(_asMap(data)['flashcard'])),
+    );
+  }
+
+  Future<void> deleteFlashcard(String id) {
+    return ApiClient.request(
+      () => _dio.delete('/api/mind/flashcards/$id'),
+      (_) {},
+    );
+  }
+
+  // ── Image Upload (reuses R2 media route) ─────────────────────────
+
+  Future<String> uploadImage({
+    required Uint8List bytes,
+    required String filename,
+  }) {
+    final formData = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    return ApiClient.request(
+      () => _dio.post('/api/planner/media/image', data: formData),
+      (data) {
+        final map = _asMap(data);
+        return map['url']?.toString() ?? '';
+      },
+    );
+  }
+}

@@ -1,0 +1,665 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { eq, and, desc, asc, sql, inArray } from 'drizzle-orm';
+import { getDb } from '../_core/db';
+import {
+  notesTable,
+  noteFoldersTable,
+  flashcardsTable,
+  type Note
+} from '@lifesolver/database';
+import { jsonOk, jsonError } from '../_core/response';
+import { authMiddleware } from '../_core/auth.middleware';
+import type { Env, AppVariables } from '../types';
+
+export const mindNotesRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+mindNotesRoute.use('*', authMiddleware);
+
+const NOTE_TYPES = ['note', 'checklist', 'study_canvas'] as const;
+const PAPER_PATTERNS = ['none', 'lined', 'college', 'grid', 'dots', 'cornell', 'staffs'] as const;
+
+const checklistItemSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+  checked: z.boolean().default(false)
+});
+
+const createNoteSchema = z.object({
+  title: z.string().trim().max(240).optional().default(''),
+  content: z.string().optional().default(''),
+  noteType: z.enum(NOTE_TYPES).default('note'),
+  folderId: z.string().optional().nullable(),
+  checklist: z.array(checklistItemSchema).optional(),
+  canvasData: z.unknown().optional().nullable(),
+  paperPattern: z.enum(PAPER_PATTERNS).default('none'),
+  paperColor: z.string().trim().default('#FFFFFF'),
+  studySubject: z.string().trim().max(120).optional().nullable(),
+  tags: z.array(z.string().trim()).optional().default([]),
+  color: z.string().trim().default('default'),
+  isPinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false),
+  isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false)
+});
+
+const updateNoteSchema = z.object({
+  title: z.string().trim().max(240).optional(),
+  content: z.string().optional(),
+  noteType: z.enum(NOTE_TYPES).optional(),
+  folderId: z.string().optional().nullable(),
+  checklist: z.array(checklistItemSchema).optional().nullable(),
+  canvasData: z.unknown().optional().nullable(),
+  paperPattern: z.enum(PAPER_PATTERNS).optional(),
+  paperColor: z.string().trim().optional(),
+  studySubject: z.string().trim().max(120).optional().nullable(),
+  tags: z.array(z.string().trim()).optional(),
+  color: z.string().trim().optional(),
+  isPinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+  isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+  isArchived: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+  isTrashed: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+  touchLastOpened: z.boolean().optional()
+});
+
+const batchSchema = z.object({
+  noteIds: z.array(z.string().min(1)).min(1),
+  action: z.enum(['pin', 'unpin', 'archive', 'unarchive', 'trash', 'restore', 'delete', 'move', 'color']),
+  data: z.record(z.string(), z.unknown()).optional()
+});
+
+function toBoolInt(val: boolean | number | undefined): number | undefined {
+  if (val === undefined) return undefined;
+  return val === true || val === 1 ? 1 : 0;
+}
+
+function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function formatNoteResponse(row: Note) {
+  return {
+    id: row.id,
+    folderId: row.folderId ?? null,
+    title: row.title,
+    content: row.content ?? '',
+    noteType: row.noteType || 'note',
+    checklist: parseJsonSafe<Array<{ id: string; text: string; checked: boolean }>>(row.checklistJson, []),
+    canvasData: parseJsonSafe<Record<string, unknown> | null>(row.canvasJson, null),
+    paperPattern: row.paperPattern || 'none',
+    paperColor: row.paperColor || '#FFFFFF',
+    studySubject: row.studySubject ?? null,
+    tags: parseJsonSafe<string[]>(row.tags, []),
+    isPinned: Boolean(row.isPinned),
+    isFavorite: Boolean(row.isFavorite),
+    color: row.color || 'default',
+    isArchived: Boolean(row.isArchived),
+    isTrashed: Boolean(row.isTrashed),
+    serialNumber: row.serialNumber ?? 0,
+    lastOpenedAt: row.lastOpenedAt ?? null,
+    updatedAt: row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
+    createdAt: row.createdAt ?? new Date().toISOString()
+  };
+}
+
+async function ensureStarterNotes(db: ReturnType<typeof getDb>, userId: string) {
+  const existing = await db
+    .select({ id: notesTable.id })
+    .from(notesTable)
+    .where(eq(notesTable.userId, userId))
+    .limit(1)
+    .get();
+  if (existing) return;
+
+  const existingFolder = await db
+    .select({ id: noteFoldersTable.id })
+    .from(noteFoldersTable)
+    .where(eq(noteFoldersTable.userId, userId))
+    .limit(1)
+    .get();
+
+  const now = new Date().toISOString();
+  let studyFolderId = existingFolder?.id ?? null;
+
+  if (!studyFolderId) {
+    studyFolderId = crypto.randomUUID();
+    await db.insert(noteFoldersTable).values({
+      id: studyFolderId,
+      userId,
+      name: 'Study Notebooks',
+      parentFolderId: null,
+      color: '#8b5cf6',
+      icon: 'book-open',
+      orderIndex: 0,
+      isCollapsed: 0,
+      createdAt: now
+    });
+  }
+
+  const starterCanvas = {
+    version: 1,
+    activePageIndex: 0,
+    pages: [
+      {
+        id: crypto.randomUUID(),
+        width: 1000,
+        height: 1414,
+        paperPattern: 'cornell',
+        paperColor: '#FFFFFF',
+        strokes: [],
+        images: [],
+        textBoxes: [
+          {
+            id: crypto.randomUUID(),
+            x: 48,
+            y: 44,
+            width: 390,
+            text: 'Topic: Active Recall & Cornell Method',
+            fontSize: 18,
+            color: 0xFF0F172A,
+            isBold: true
+          },
+          {
+            id: crypto.randomUUID(),
+            x: 54,
+            y: 170,
+            width: 260,
+            text: 'Key Cues:\n• Why Cornell?\n• Smart Highlighter\n• Dark Paper Mode',
+            fontSize: 14,
+            color: 0xFF4F46E5,
+            isBold: false
+          },
+          {
+            id: crypto.randomUUID(),
+            x: 380,
+            y: 170,
+            width: 560,
+            text: 'Use the left column for cues & exam questions, the main area for equations, diagrams & ink strokes, and the bottom band for your 2-sentence summary.',
+            fontSize: 15,
+            color: 0xFF1E293B,
+            isBold: false
+          }
+        ]
+      }
+    ]
+  };
+
+  await db.insert(notesTable).values([
+    {
+      id: crypto.randomUUID(),
+      userId,
+      folderId: studyFolderId,
+      title: 'Cornell Study Notebook',
+      content: 'Summary: Draw freely with Fountain Pen, Smart Highlighter, Shape Snap, and toggle Smart Dark Paper inversion anytime.',
+      noteType: 'study_canvas',
+      checklistJson: null,
+      canvasJson: JSON.stringify(starterCanvas),
+      paperPattern: 'cornell',
+      paperColor: '#FFFFFF',
+      studySubject: 'Study System',
+      tags: JSON.stringify(['study', 'cornell']),
+      isPinned: 1,
+      isFavorite: 1,
+      color: 'violet',
+      isArchived: 0,
+      isTrashed: 0,
+      serialNumber: 1,
+      lastOpenedAt: now,
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: crypto.randomUUID(),
+      userId,
+      folderId: null,
+      title: 'Quick Study Checklist',
+      content: 'Capture quick ideas, lecture reminders, and active recall items just like Google Keep.',
+      noteType: 'checklist',
+      checklistJson: JSON.stringify([
+        { id: crypto.randomUUID(), text: 'Review today’s flashcards (SM-2)', checked: false },
+        { id: crypto.randomUUID(), text: 'Try Shape Pen & Smart Highlighter in Study Canvas', checked: false },
+        { id: crypto.randomUUID(), text: 'Organize subjects in nested Study Folders', checked: true }
+      ]),
+      canvasJson: null,
+      paperPattern: 'none',
+      paperColor: '#FFFFFF',
+      studySubject: 'General',
+      tags: JSON.stringify(['quick', 'checklist']),
+      isPinned: 0,
+      isFavorite: 0,
+      color: 'cyan',
+      isArchived: 0,
+      isTrashed: 0,
+      serialNumber: 2,
+      lastOpenedAt: now,
+      createdAt: now,
+      updatedAt: now
+    }
+  ]);
+}
+
+async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [noteRow, dueRow] = await Promise.all([
+    db
+      .select({
+        all: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 THEN 1 ELSE 0 END), 0)`,
+        notes: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.noteType} != 'study_canvas' THEN 1 ELSE 0 END), 0)`,
+        study: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.noteType} = 'study_canvas' THEN 1 ELSE 0 END), 0)`,
+        pinned: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isPinned} = 1 THEN 1 ELSE 0 END), 0)`,
+        favorites: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isFavorite} = 1 THEN 1 ELSE 0 END), 0)`,
+        archived: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 1 THEN 1 ELSE 0 END), 0)`,
+        trash: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 1 THEN 1 ELSE 0 END), 0)`
+      })
+      .from(notesTable)
+      .where(eq(notesTable.userId, userId))
+      .get(),
+    db
+      .select({
+        dueFlashcards: sql<number>`COALESCE(SUM(CASE WHEN substr(${flashcardsTable.nextReviewDate}, 1, 10) <= ${todayIso} THEN 1 ELSE 0 END), 0)`
+      })
+      .from(flashcardsTable)
+      .where(eq(flashcardsTable.userId, userId))
+      .get()
+  ]);
+
+  return {
+    all: Number(noteRow?.all ?? 0),
+    notes: Number(noteRow?.notes ?? 0),
+    study: Number(noteRow?.study ?? 0),
+    pinned: Number(noteRow?.pinned ?? 0),
+    favorites: Number(noteRow?.favorites ?? 0),
+    archived: Number(noteRow?.archived ?? 0),
+    trash: Number(noteRow?.trash ?? 0),
+    dueFlashcards: Number(dueRow?.dueFlashcards ?? 0)
+  };
+}
+
+// ── GET /api/mind/notes ─────────────────────────────
+mindNotesRoute.get('/', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const db = getDb(c.env);
+
+    await ensureStarterNotes(db, userId);
+
+    const view = (c.req.query('view') || 'all').toLowerCase();
+    const folderId = c.req.query('folderId');
+    const search = (c.req.query('search') || '').trim().toLowerCase();
+    const tag = (c.req.query('tag') || '').trim().toLowerCase();
+    const limit = Math.min(Math.max(Number(c.req.query('limit') || 200), 1), 500);
+
+    const conditions = [eq(notesTable.userId, userId)];
+
+    if (folderId) {
+      conditions.push(eq(notesTable.folderId, folderId));
+      conditions.push(eq(notesTable.isTrashed, 0));
+    } else {
+      switch (view) {
+        case 'trash':
+          conditions.push(eq(notesTable.isTrashed, 1));
+          break;
+        case 'archived':
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 1));
+          break;
+        case 'pinned':
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 0));
+          conditions.push(eq(notesTable.isPinned, 1));
+          break;
+        case 'favorites':
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 0));
+          conditions.push(eq(notesTable.isFavorite, 1));
+          break;
+        case 'study':
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 0));
+          conditions.push(eq(notesTable.noteType, 'study_canvas'));
+          break;
+        case 'notes':
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 0));
+          break;
+        default:
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 0));
+          break;
+      }
+    }
+
+    const [rows, counts] = await Promise.all([
+      db
+        .select()
+        .from(notesTable)
+        .where(and(...conditions))
+        .orderBy(desc(notesTable.isPinned), desc(notesTable.updatedAt), desc(notesTable.createdAt))
+        .limit(limit)
+        .all(),
+      computeCounts(db, userId)
+    ]);
+
+    let formatted = rows.map(formatNoteResponse);
+    if (!folderId && view === 'notes') {
+      formatted = formatted.filter((n) => n.noteType !== 'study_canvas');
+    }
+    if (tag) {
+      formatted = formatted.filter((n) =>
+        n.tags.some((t) => t.toLowerCase() === tag)
+      );
+    }
+    if (search) {
+      formatted = formatted.filter((n) => {
+        if (n.title.toLowerCase().includes(search)) return true;
+        if (n.content.toLowerCase().includes(search)) return true;
+        if ((n.studySubject || '').toLowerCase().includes(search)) return true;
+        if (n.tags.some((t) => t.toLowerCase().includes(search))) return true;
+        if (n.checklist.some((item) => item.text.toLowerCase().includes(search))) return true;
+        return false;
+      });
+    }
+
+    return jsonOk(c, { notes: formatted, counts });
+  } catch (err) {
+    console.error('GET /api/mind/notes error:', err);
+    return jsonError(c, 'Failed to load notes', 'NOTES_LOAD_ERROR', 500);
+  }
+});
+
+// ── GET /api/mind/notes/:id ─────────────────────────
+mindNotesRoute.get('/:id', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const db = getDb(c.env);
+
+    const row = await db
+      .select()
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    if (!row) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    return jsonOk(c, { note: formatNoteResponse(row) });
+  } catch (err) {
+    console.error('GET /api/mind/notes/:id error:', err);
+    return jsonError(c, 'Failed to load note', 'NOTE_LOAD_ERROR', 500);
+  }
+});
+
+// ── POST /api/mind/notes ────────────────────────────
+mindNotesRoute.post('/', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const body = await c.req.json();
+    const parsed = createNoteSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid note payload', 'VALIDATION_ERROR', 400);
+    }
+
+    const db = getDb(c.env);
+    const data = parsed.data;
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+
+    if (data.folderId) {
+      const folder = await db
+        .select({ id: noteFoldersTable.id })
+        .from(noteFoldersTable)
+        .where(and(eq(noteFoldersTable.id, data.folderId), eq(noteFoldersTable.userId, userId)))
+        .get();
+      if (!folder) {
+        return jsonError(c, 'Folder not found', 'FOLDER_NOT_FOUND', 404);
+      }
+    }
+
+    const title = data.title.trim() || (data.noteType === 'study_canvas' ? 'Untitled Study Notebook' : 'Untitled Note');
+
+    const defaultCanvas = data.noteType === 'study_canvas' && !data.canvasData
+      ? {
+          version: 1,
+          activePageIndex: 0,
+          pages: [
+            {
+              id: crypto.randomUUID(),
+              width: 1000,
+              height: 1414,
+              paperPattern: data.paperPattern === 'none' ? 'lined' : data.paperPattern,
+              paperColor: data.paperColor || '#FFFFFF',
+              strokes: [],
+              images: [],
+              textBoxes: []
+            }
+          ]
+        }
+      : data.canvasData;
+
+    await db.insert(notesTable).values({
+      id,
+      userId,
+      folderId: data.folderId ?? null,
+      title,
+      content: data.content,
+      noteType: data.noteType,
+      checklistJson: data.checklist ? JSON.stringify(data.checklist) : null,
+      canvasJson: defaultCanvas ? JSON.stringify(defaultCanvas) : null,
+      paperPattern: data.paperPattern,
+      paperColor: data.paperColor,
+      studySubject: data.studySubject ?? null,
+      tags: JSON.stringify(data.tags),
+      isPinned: toBoolInt(data.isPinned) ?? 0,
+      isFavorite: toBoolInt(data.isFavorite) ?? 0,
+      color: data.color,
+      isArchived: 0,
+      isTrashed: 0,
+      serialNumber: 0,
+      lastOpenedAt: now,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    const created = await db
+      .select()
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    return jsonOk(c, { note: formatNoteResponse(created!) }, 201);
+  } catch (err) {
+    console.error('POST /api/mind/notes error:', err);
+    return jsonError(c, 'Failed to create note', 'NOTE_CREATE_ERROR', 500);
+  }
+});
+
+// ── PUT /api/mind/notes/:id ─────────────────────────
+mindNotesRoute.put('/:id', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const body = await c.req.json();
+    const parsed = updateNoteSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid update payload', 'VALIDATION_ERROR', 400);
+    }
+
+    const db = getDb(c.env);
+    const existing = await db
+      .select()
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    if (!existing) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    const data = parsed.data;
+    const now = new Date().toISOString();
+    const updates: Partial<typeof notesTable.$inferInsert> = {
+      updatedAt: now
+    };
+
+    if (data.title !== undefined) updates.title = data.title || 'Untitled Note';
+    if (data.content !== undefined) updates.content = data.content;
+    if (data.noteType !== undefined) updates.noteType = data.noteType;
+    if (data.folderId !== undefined) updates.folderId = data.folderId;
+    if (data.checklist !== undefined) {
+      updates.checklistJson = data.checklist ? JSON.stringify(data.checklist) : null;
+    }
+    if (data.canvasData !== undefined) {
+      updates.canvasJson = data.canvasData ? JSON.stringify(data.canvasData) : null;
+    }
+    if (data.paperPattern !== undefined) updates.paperPattern = data.paperPattern;
+    if (data.paperColor !== undefined) updates.paperColor = data.paperColor;
+    if (data.studySubject !== undefined) updates.studySubject = data.studySubject;
+    if (data.tags !== undefined) updates.tags = JSON.stringify(data.tags);
+    if (data.color !== undefined) updates.color = data.color;
+    if (data.isPinned !== undefined) updates.isPinned = toBoolInt(data.isPinned);
+    if (data.isFavorite !== undefined) updates.isFavorite = toBoolInt(data.isFavorite);
+    if (data.isArchived !== undefined) updates.isArchived = toBoolInt(data.isArchived);
+    if (data.isTrashed !== undefined) updates.isTrashed = toBoolInt(data.isTrashed);
+    if (data.touchLastOpened) updates.lastOpenedAt = now;
+
+    await db
+      .update(notesTable)
+      .set(updates)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)));
+
+    const updated = await db
+      .select()
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    return jsonOk(c, { note: formatNoteResponse(updated!) });
+  } catch (err) {
+    console.error('PUT /api/mind/notes/:id error:', err);
+    return jsonError(c, 'Failed to update note', 'NOTE_UPDATE_ERROR', 500);
+  }
+});
+
+// ── POST /api/mind/notes/batch ──────────────────────
+mindNotesRoute.post('/batch', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const body = await c.req.json();
+    const parsed = batchSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, 'Invalid batch payload', 'VALIDATION_ERROR', 400);
+    }
+
+    const { noteIds, action, data } = parsed.data;
+    const db = getDb(c.env);
+    const now = new Date().toISOString();
+
+    if (action === 'delete') {
+      await db
+        .delete(notesTable)
+        .where(and(eq(notesTable.userId, userId), inArray(notesTable.id, noteIds)));
+      return jsonOk(c, { updated: noteIds.length });
+    }
+
+    const updates: Partial<typeof notesTable.$inferInsert> = { updatedAt: now };
+    switch (action) {
+      case 'pin':
+        updates.isPinned = 1;
+        break;
+      case 'unpin':
+        updates.isPinned = 0;
+        break;
+      case 'archive':
+        updates.isArchived = 1;
+        updates.isPinned = 0;
+        break;
+      case 'unarchive':
+        updates.isArchived = 0;
+        break;
+      case 'trash':
+        updates.isTrashed = 1;
+        updates.isPinned = 0;
+        break;
+      case 'restore':
+        updates.isTrashed = 0;
+        updates.isArchived = 0;
+        break;
+      case 'move':
+        updates.folderId = typeof data?.folderId === 'string' && data.folderId.length > 0
+          ? data.folderId
+          : null;
+        break;
+      case 'color':
+        updates.color = typeof data?.color === 'string' ? data.color : 'default';
+        break;
+    }
+
+    await db
+      .update(notesTable)
+      .set(updates)
+      .where(and(eq(notesTable.userId, userId), inArray(notesTable.id, noteIds)));
+
+    return jsonOk(c, { updated: noteIds.length });
+  } catch (err) {
+    console.error('POST /api/mind/notes/batch error:', err);
+    return jsonError(c, 'Batch action failed', 'NOTE_BATCH_ERROR', 500);
+  }
+});
+
+// ── POST /api/mind/notes/trash/empty ────────────────
+mindNotesRoute.post('/trash/empty', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const db = getDb(c.env);
+
+    const trashed = await db
+      .select({ id: notesTable.id })
+      .from(notesTable)
+      .where(and(eq(notesTable.userId, userId), eq(notesTable.isTrashed, 1)))
+      .all();
+
+    if (trashed.length > 0) {
+      await db
+        .delete(notesTable)
+        .where(and(eq(notesTable.userId, userId), eq(notesTable.isTrashed, 1)));
+    }
+
+    return jsonOk(c, { deleted: trashed.length });
+  } catch (err) {
+    console.error('POST /api/mind/notes/trash/empty error:', err);
+    return jsonError(c, 'Failed to empty trash', 'TRASH_EMPTY_ERROR', 500);
+  }
+});
+
+// ── DELETE /api/mind/notes/:id ──────────────────────
+mindNotesRoute.delete('/:id', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const db = getDb(c.env);
+
+    const existing = await db
+      .select({ id: notesTable.id })
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    if (!existing) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    await db
+      .delete(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)));
+
+    return jsonOk(c, { deleted: true, id });
+  } catch (err) {
+    console.error('DELETE /api/mind/notes/:id error:', err);
+    return jsonError(c, 'Failed to delete note', 'NOTE_DELETE_ERROR', 500);
+  }
+});

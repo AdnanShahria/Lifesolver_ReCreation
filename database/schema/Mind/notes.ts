@@ -2,21 +2,45 @@ import { sqliteTable, text, integer, real, index } from 'drizzle-orm/sqlite-core
 import { sql } from 'drizzle-orm';
 import { usersTable } from '../_core/users';
 
+export const noteFoldersTable = sqliteTable('note_folders', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => usersTable.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  parentFolderId: text('parent_folder_id'),
+  color: text('color').default('#8b5cf6'),
+  icon: text('icon').default('folder'),
+  orderIndex: integer('order_index').default(0),
+  isCollapsed: integer('is_collapsed').default(0),
+  createdAt: text('created_at').default(sql`(datetime('now'))`)
+}, (table) => [
+  index('idx_note_folders_user').on(table.userId, table.parentFolderId)
+]);
+
 export const notesTable = sqliteTable('notes', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => usersTable.id, { onDelete: 'cascade' }),
+  folderId: text('folder_id').references(() => noteFoldersTable.id, { onDelete: 'set null' }),
   title: text('title').notNull(),
   content: text('content').default(''),
+  noteType: text('note_type').default('note').notNull(), // 'note' | 'checklist' | 'study_canvas'
+  checklistJson: text('checklist_json'), // JSON array: [{id, text, checked}]
+  canvasJson: text('canvas_json'), // JSON Saber-style multi-page study canvas payload
+  paperPattern: text('paper_pattern').default('none'), // 'none' | 'lined' | 'college' | 'grid' | 'dots' | 'cornell' | 'staffs'
+  paperColor: text('paper_color').default('#FFFFFF'),
+  studySubject: text('study_subject'),
   tags: text('tags'), // JSON array: ["tag1"]
   isPinned: integer('is_pinned').default(0),
+  isFavorite: integer('is_favorite').default(0),
   color: text('color').default('default'),
   isArchived: integer('is_archived').default(0),
   isTrashed: integer('is_trashed').default(0),
   serialNumber: integer('serial_number').default(0),
+  lastOpenedAt: text('last_opened_at'),
   updatedAt: text('updated_at').default(sql`(datetime('now'))`),
   createdAt: text('created_at').default(sql`(datetime('now'))`)
 }, (table) => [
-  index('idx_notes_user_state').on(table.userId, table.isTrashed, table.isArchived)
+  index('idx_notes_user_state').on(table.userId, table.isTrashed, table.isArchived),
+  index('idx_notes_user_folder').on(table.userId, table.folderId)
 ]);
 
 export const bookmarksTable = sqliteTable('bookmarks', {
@@ -56,6 +80,7 @@ export const journalEntriesTable = sqliteTable('journal_entries', {
   createdAt: text('created_at').default(sql`(datetime('now'))`)
 });
 
+export type NoteFolder = typeof noteFoldersTable.$inferSelect;
 export type Note = typeof notesTable.$inferSelect;
 export type Bookmark = typeof bookmarksTable.$inferSelect;
 export type Flashcard = typeof flashcardsTable.$inferSelect;

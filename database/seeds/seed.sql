@@ -236,3 +236,115 @@ INSERT OR IGNORE INTO finance_templates (
 ('tpl_seed_03', 'usr_orbit_master_01', 'acc_seed_cash', 'Coffee & Snacks', 'expense', 280, 'Snacks & Coffee', 'North End Coffee', 'Daily espresso & snack', 0, 21),
 ('tpl_seed_04', 'usr_orbit_master_01', 'acc_seed_bank', 'Home Rent & Service', 'expense', 18000, 'Home & Rent', 'Landlord', 'Monthly apartment rent', 0, 12),
 ('tpl_seed_05', 'usr_orbit_master_01', 'acc_seed_cash', 'Metro & Commute', 'expense', 250, 'Travel & Transport', 'Metro Rail', 'Daily city transit', 0, 18);
+
+-- 15. Mind Study Folders (Unlimited Nested Hierarchy), Notes, Study Canvases & SM-2 Flashcards
+INSERT OR IGNORE INTO note_folders (
+  id, user_id, name, parent_folder_id, color, icon, order_index, is_collapsed, created_at
+) VALUES
+('nfld_seed_uni', 'usr_orbit_master_01', 'University', NULL, '#8b5cf6', 'graduation-cap', 0, 0, datetime('now')),
+('nfld_seed_math', 'usr_orbit_master_01', 'Calculus & Linear Algebra', 'nfld_seed_uni', '#06b6d4', 'sigma', 1, 0, datetime('now')),
+('nfld_seed_cs', 'usr_orbit_master_01', 'Systems & AI', 'nfld_seed_uni', '#6366f1', 'cpu', 2, 0, datetime('now')),
+('nfld_seed_personal', 'usr_orbit_master_01', 'Personal Ideas', NULL, '#10b981', 'sparkles', 3, 0, datetime('now'));
+
+INSERT OR IGNORE INTO notes (
+  id, user_id, folder_id, title, content, note_type, checklist_json, canvas_json, paper_pattern, paper_color, study_subject, tags, is_pinned, is_favorite, color, is_archived, is_trashed, serial_number, last_opened_at, updated_at, created_at
+) VALUES
+(
+  'note_seed_cornell_01',
+  'usr_orbit_master_01',
+  'nfld_seed_math',
+  'Eigenvalues & Spectral Theorem (Cornell)',
+  'Summary: Symmetric matrices always have real eigenvalues and orthogonal eigenvectors, allowing clean diagonalization A = QΛQᵀ.',
+  'study_canvas',
+  NULL,
+  '{"version":1,"activePageIndex":0,"pages":[{"id":"pg_seed_1","width":1000,"height":1414,"paperPattern":"cornell","paperColor":"#FFFFFF","strokes":[{"id":"st_seed_hl1","tool":"highlighter","color":4294626325,"size":28,"pe":false,"sm":0.55,"st":0.55,"th":0.0,"points":[{"x":380,"y":205},{"x":690,"y":205},{"x":740,"y":206}]},{"id":"st_seed_pen1","tool":"fountain_pen","color":4286332141,"size":4.5,"pe":true,"sm":0.55,"st":0.55,"th":0.45,"points":[{"x":400,"y":360,"p":0.45},{"x":430,"y":345,"p":0.7},{"x":460,"y":360,"p":0.6},{"x":490,"y":380,"p":0.5},{"x":530,"y":345,"p":0.75}]},{"id":"st_seed_rect1","tool":"shape_pen","color":4278355143,"size":3.5,"pe":false,"sm":0.0,"st":0.0,"th":0.0,"shapeType":"rect","shapeRect":[395,430,340,110],"points":[{"x":395,"y":430},{"x":735,"y":430},{"x":735,"y":540},{"x":395,"y":540}]}],"images":[],"textBoxes":[{"id":"tb_seed_1","x":48,"y":42,"width":520,"text":"Topic: Eigenvalues & Diagonalization","fontSize":18,"color":4279177770,"isBold":true},{"id":"tb_seed_2","x":48,"y":170,"width":250,"text":"Cues:\n• Characteristic eq.\n• det(A - λI) = 0\n• Why orthogonal?\n• SVD link","fontSize":14,"color":4283385573,"isBold":false},{"id":"tb_seed_3","x":380,"y":185,"width":540,"text":"Av = λv  =>  (A - λI)v = 0 for nonzero eigenvector v.","fontSize":16,"color":4279177770,"isBold":true},{"id":"tb_seed_4","x":420,"y":465,"width":290,"text":"Spectral Theorem: A = Q Λ Qᵀ","fontSize":16,"color":4278355143,"isBold":true}]}]}',
+  'cornell',
+  '#FFFFFF',
+  'MATH 204',
+  '["study","cornell","linear-algebra"]',
+  1,
+  1,
+  'violet',
+  0,
+  0,
+  1,
+  datetime('now'),
+  datetime('now'),
+  datetime('now')
+),
+(
+  'note_seed_grid_02',
+  'usr_orbit_master_01',
+  'nfld_seed_cs',
+  'Distributed Consensus & Raft Diagram',
+  'Leader election, log replication, and quorum majority (N/2 + 1) across edge nodes.',
+  'study_canvas',
+  NULL,
+  '{"version":1,"activePageIndex":0,"pages":[{"id":"pg_seed_2","width":1000,"height":1414,"paperPattern":"grid","paperColor":"#FFFFFF","strokes":[{"id":"st_seed_c1","tool":"shape_pen","color":4278355143,"size":3.5,"pe":false,"sm":0.0,"st":0.0,"th":0.0,"shapeType":"circle","shapeCenter":[260,300],"shapeRadius":70,"points":[{"x":190,"y":300},{"x":260,"y":230},{"x":330,"y":300},{"x":260,"y":370}]},{"id":"st_seed_c2","tool":"shape_pen","color":4286332141,"size":3.5,"pe":false,"sm":0.0,"st":0.0,"th":0.0,"shapeType":"circle","shapeCenter":[640,300],"shapeRadius":70,"points":[{"x":570,"y":300},{"x":640,"y":230},{"x":710,"y":300},{"x":640,"y":370}]},{"id":"st_seed_l1","tool":"shape_pen","color":4278552169,"size":3.5,"pe":false,"sm":0.0,"st":0.0,"th":0.0,"shapeType":"line","points":[{"x":335,"y":300},{"x":565,"y":300}]}],"images":[],"textBoxes":[{"id":"tb_seed_cs1","x":60,"y":72,"width":620,"text":"Raft State Machine: Follower -> Candidate -> Leader","fontSize":18,"color":4279177770,"isBold":true}]}]}',
+  'grid',
+  '#FFFFFF',
+  'CS 402',
+  '["systems","raft","diagram"]',
+  0,
+  1,
+  'indigo',
+  0,
+  0,
+  2,
+  datetime('now', '-1 hour'),
+  datetime('now', '-1 hour'),
+  datetime('now')
+),
+(
+  'note_seed_keep_03',
+  'usr_orbit_master_01',
+  'nfld_seed_personal',
+  'Midterm Exam Checklist',
+  'Focus on active recall & past paper drills before Friday.',
+  'checklist',
+  '[{"id":"chk_1","text":"Complete 20 SM-2 Linear Algebra flashcards","checked":true},{"id":"chk_2","text":"Annotate lecture 7 slides in Study Canvas","checked":false},{"id":"chk_3","text":"Summarize Raft quorum invariants in Cornell sheet","checked":false}]',
+  NULL,
+  'none',
+  '#FFFFFF',
+  'Exam Prep',
+  '["checklist","midterm"]',
+  1,
+  0,
+  'cyan',
+  0,
+  0,
+  3,
+  datetime('now'),
+  datetime('now'),
+  datetime('now')
+),
+(
+  'note_seed_keep_04',
+  'usr_orbit_master_01',
+  'nfld_seed_personal',
+  'Quick Research Sparks',
+  'Compare Edge SQLite D1 read latency vs local Drift cache.\nBuild offline sync queue for handwritten stroke deltas.',
+  'note',
+  NULL,
+  NULL,
+  'none',
+  '#FFFFFF',
+  'Architecture',
+  '["ideas","lifesolver"]',
+  0,
+  0,
+  'emerald',
+  0,
+  0,
+  4,
+  datetime('now', '-2 hours'),
+  datetime('now', '-2 hours'),
+  datetime('now')
+);
+
+INSERT OR IGNORE INTO flashcards (
+  id, user_id, front, back, deck_name, repetitions, interval, ease_factor, next_review_date, note_id, created_at
+) VALUES
+('fc_seed_01', 'usr_orbit_master_01', 'What does the Spectral Theorem guarantee for a real symmetric matrix A?', 'A has only real eigenvalues and can be orthogonally diagonalized as A = QΛQᵀ.', 'MATH 204', 0, 1, 2.5, date('now'), 'note_seed_cornell_01', datetime('now')),
+('fc_seed_02', 'usr_orbit_master_01', 'How is an eigenvalue λ defined for matrix A and nonzero vector v?', 'Av = λv, equivalently det(A - λI) = 0.', 'MATH 204', 1, 1, 2.5, date('now'), 'note_seed_cornell_01', datetime('now')),
+('fc_seed_03', 'usr_orbit_master_01', 'What quorum size does Raft require for leader election in an N-node cluster?', 'Strict majority: floor(N / 2) + 1 nodes.', 'CS 402', 0, 1, 2.5, date('now'), 'note_seed_grid_02', datetime('now'));

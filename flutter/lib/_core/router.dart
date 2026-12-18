@@ -15,6 +15,7 @@ import '../home/finance_shell_screen.dart';
 import '../home/home_hub_screen.dart';
 import '../home/profile_screen.dart';
 import '../landing/onboarding_screen.dart';
+import '../mind/screens/mind_screen.dart';
 import '../planner/screens/planner_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -172,6 +173,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/finance',
         builder: (context, state) => const FinanceShellScreen(),
+      ),
+      GoRoute(
+        path: '/mind',
+        builder: (context, state) => const MindScreen(),
       ),
       GoRoute(
         path: '/module/:key',

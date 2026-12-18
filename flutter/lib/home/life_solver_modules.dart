@@ -53,17 +53,13 @@ const List<LifeSolverModule> kLifeSolverModules = [
   LifeSolverModule(
     key: 'mind',
     name: 'Mind',
-    subtitle: 'Journal & clarity',
+    subtitle: 'Notes, Canvas & Study',
     description:
-        'Structured daily reflection, mood patterns, and quiet personal notes connected to your schedule.',
+        'Google Keep-style quick notes & checklists alongside Saber-grade multi-page handwriting study canvases, Cornell templates, and SM-2 flashcards.',
     icon: LucideIcons.brain,
     accent: CyberNoirTheme.indigoAccent,
-    isAvailable: false,
-    capabilities: [
-      'Guided daily reflection prompts',
-      'Mood and energy check-in timeline',
-      'Searchable personal knowledge notes',
-    ],
+    isAvailable: true,
+    route: '/mind',
   ),
   LifeSolverModule(
     key: 'health',

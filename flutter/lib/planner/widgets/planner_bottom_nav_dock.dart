@@ -30,10 +30,10 @@ class PlannerBottomNavDock extends ConsumerWidget {
       (
         key: 'mind',
         label: 'Mind',
-        sub: 'Notes & second brain',
+        sub: 'Notes, Canvas & Study',
         icon: LucideIcons.brain,
         color: Color(0xFF7C3AED),
-        route: '/module/mind',
+        route: '/mind',
       ),
       (
         key: 'finance',
