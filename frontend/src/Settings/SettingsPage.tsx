@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  RiApps2Line,
+  RiDatabase2Line,
+  RiDeleteBin6Line,
+  RiDownloadCloud2Line,
   RiLogoutBoxRLine,
   RiMoneyDollarCircleLine,
   RiMoonLine,
@@ -9,10 +13,17 @@ import {
   RiShieldUserLine,
   RiSunLine,
   RiWallet3Line,
+  RiWifiLine,
+  RiWifiOffLine,
 } from '@remixicon/react';
 import { Sidebar } from '../_core/Sidebar';
 import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
+import { usePwa } from '../_core/pwa/PwaContext';
+import { useOfflineSyncState } from '../_core/offline/syncQueue';
+import { clearOfflineQueryCache, getStorageEstimate, type StorageHealthInfo } from '../_core/offline/idbPersister';
+import { clearApiEtagCache } from '../_core/api';
+import { clearSwApiCache } from '../_core/offline/registerSw';
 import {
   FINANCE_CURRENCY_STORAGE_KEY,
   formatCurrency,
@@ -52,6 +63,39 @@ export const SettingsPage: React.FC = () => {
   const { user, subscription, refreshUser, logout } = useAuth();
   const [currency, setCurrency] = useFinanceCurrency();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const { canInstall, isStandalone, promptInstall, updateAvailable, applyUpdate } = usePwa();
+  const { isOnline, pendingCount, isSyncing, lastSyncedAt, syncNow } = useOfflineSyncState();
+  const [storageInfo, setStorageInfo] = useState<StorageHealthInfo | null>(null);
+  const [isClearingCache, setIsClearingCache] = useState(false);
+
+  useEffect(() => {
+    void getStorageEstimate().then(setStorageInfo);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    const accepted = await promptInstall();
+    if (accepted) {
+      toast.success('LifeSolver installed!', {
+        description: 'You can now launch LifeSolver directly from your home screen or desktop.',
+      });
+    }
+  };
+
+  const handleClearLocalCache = async () => {
+    setIsClearingCache(true);
+    try {
+      clearApiEtagCache();
+      clearSwApiCache();
+      await clearOfflineQueryCache();
+      const updated = await getStorageEstimate();
+      setStorageInfo(updated);
+      toast.success('Local read cache cleared', {
+        description: 'Pending offline edits were safely preserved.',
+      });
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
 
   const selectedCurrencyMeta =
     CURRENCY_OPTIONS.find((item) => item.code === currency) ?? CURRENCY_OPTIONS[0];
@@ -259,6 +303,116 @@ export const SettingsPage: React.FC = () => {
                     <span>Dark</span>
                   </SegmentedControlItem>
                 </SegmentedControl>
+              </div>
+            </div>
+          </section>
+
+          {/* Offline-First & Installed App */}
+          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-background-tertiary-default text-foreground-icon-secondary">
+                    <RiDatabase2Line className="size-5" aria-hidden />
+                  </div>
+                  <div className="space-y-0.5">
+                    <h2 className="text-title-3-semibold text-text-primary">
+                      Offline-First &amp; Installed App
+                    </h2>
+                    <p className="text-body-regular text-text-secondary">
+                      Persistent IndexedDB cache, background mutation sync, and native PWA status bar matching.
+                    </p>
+                  </div>
+                </div>
+
+                <Chip variant="subtle" color={isOnline ? 'lime' : 'yellow'}>
+                  {isOnline ? 'Online' : 'Offline Mode'}
+                </Chip>
+              </div>
+
+              <Divider />
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+                  <div className="flex items-center gap-1.5 text-caption-1-medium text-text-tertiary">
+                    {isOnline ? <RiWifiLine className="size-3.5 text-emerald-500" /> : <RiWifiOffLine className="size-3.5 text-amber-500" />}
+                    <span>Sync Queue</span>
+                  </div>
+                  <p className="mt-1 text-body-medium text-text-primary tabular-nums">
+                    {pendingCount === 0
+                      ? 'All changes synced'
+                      : `${pendingCount} pending change${pendingCount === 1 ? '' : 's'}`}
+                  </p>
+                  {lastSyncedAt && (
+                    <p className="mt-0.5 text-[11px] text-text-tertiary">
+                      Last synced {new Date(lastSyncedAt).toLocaleTimeString()}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+                  <div className="flex items-center gap-1.5 text-caption-1-medium text-text-tertiary">
+                    <RiApps2Line className="size-3.5 text-cyan-500" />
+                    <span>App Installation</span>
+                  </div>
+                  <p className="mt-1 text-body-medium text-text-primary">
+                    {isStandalone ? 'Installed Standalone PWA' : canInstall ? 'Ready to Install' : 'Browser Tab Mode'}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+                  <p className="text-caption-1-medium text-text-tertiary">Persistent Device Storage</p>
+                  <p className="mt-1 text-body-medium text-text-primary tabular-nums">
+                    {storageInfo ? `${storageInfo.usageMb} MB used` : 'Checking...'}
+                    {storageInfo?.persisted ? ' · Protected' : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {pendingCount > 0 && (
+                  <Button
+                    variant="primary"
+                    size="small"
+                    leadingIcon={RiRefreshLine}
+                    disabled={!isOnline || isSyncing}
+                    onClick={() => void syncNow()}
+                  >
+                    {isSyncing ? 'Syncing...' : `Sync ${pendingCount} Queued`}
+                  </Button>
+                )}
+
+                {canInstall && !isStandalone && (
+                  <Button
+                    variant="primary"
+                    size="small"
+                    leadingIcon={RiDownloadCloud2Line}
+                    onClick={() => void handleInstallPwa()}
+                  >
+                    Install LifeSolver App
+                  </Button>
+                )}
+
+                {updateAvailable && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiRefreshLine}
+                    onClick={applyUpdate}
+                  >
+                    Apply App Update
+                  </Button>
+                )}
+
+                <Button
+                  variant="secondary"
+                  size="small"
+                  leadingIcon={RiDeleteBin6Line}
+                  disabled={isClearingCache}
+                  onClick={() => void handleClearLocalCache()}
+                >
+                  {isClearingCache ? 'Clearing...' : 'Clear Read Cache'}
+                </Button>
               </div>
             </div>
           </section>

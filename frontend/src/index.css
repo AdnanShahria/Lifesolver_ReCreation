@@ -899,3 +899,42 @@ html.light .ls-landing-root .text-text-white {
     filter: none;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────
+   PWA SAFE-AREA & WINDOW CONTROLS OVERLAY CHROME MATCHING
+   ───────────────────────────────────────────────────────────── */
+:root {
+  --pwa-safe-top: env(safe-area-inset-top, 0px);
+  --pwa-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (display-mode: standalone), (display-mode: window-controls-overlay) {
+  html,
+  body {
+    background-color: var(--ls-statusbar-bg, var(--apple-bg-base));
+    overscroll-behavior-y: contain;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--pwa-safe-top);
+    background-color: var(--ls-statusbar-bg, var(--apple-bg-base));
+    z-index: 9999;
+    pointer-events: none;
+    transition: background-color 180ms ease;
+  }
+}
+
+.pwa-titlebar-drag {
+  -webkit-app-region: drag;
+  background-color: var(--ls-statusbar-bg, var(--apple-bg-base));
+}
+
+.pwa-titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+

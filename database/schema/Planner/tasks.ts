@@ -83,7 +83,9 @@ export const tasksTable = sqliteTable('tasks', {
   index('idx_tasks_user_due').on(table.userId, table.dueDate),
   index('idx_tasks_list').on(table.listId),
   index('idx_tasks_column').on(table.columnId),
-  index('idx_tasks_parent').on(table.parentTaskId)
+  index('idx_tasks_parent').on(table.parentTaskId),
+  index('idx_tasks_user_list_status').on(table.userId, table.listId, table.status),
+  index('idx_tasks_user_pin_order').on(table.userId, table.isPinned, table.orderIndex)
 ]);
 
 // ── 5. Task Subtasks ────────────────────────────────

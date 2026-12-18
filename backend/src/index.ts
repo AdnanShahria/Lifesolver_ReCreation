@@ -22,6 +22,14 @@ app.use('*', async (c, next) => {
   }
   const start = Date.now();
   await next();
+  const durationMs = Date.now() - start;
+  if (c.res) {
+    try {
+      c.res.headers.set('Server-Timing', `app;dur=${durationMs}`);
+    } catch {
+      // Immutable response headers (e.g., certain static/304 edge responses)
+    }
+  }
   console.log(
     JSON.stringify({
       level: 'info',
@@ -29,7 +37,7 @@ app.use('*', async (c, next) => {
       method: c.req.method,
       path: c.req.path,
       status: c.res.status,
-      durationMs: Date.now() - start
+      durationMs
     })
   );
 });
@@ -51,7 +59,8 @@ const apiCors = cors({
     return c.env.FRONTEND_URL || 'https://lifesolver.orbitsaas.cloud';
   },
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Content-Type', 'Authorization'],
+  allowHeaders: ['Content-Type', 'Authorization', 'If-None-Match'],
+  exposeHeaders: ['ETag', 'X-Cache', 'Server-Timing'],
   credentials: true
 });
 
@@ -94,7 +103,7 @@ app.get('/api/system/probe', (c) => {
 
 // ── Public Client Runtime Config (No Secrets) ─────
 app.get('/api/system/client-config', (c) => {
-  c.header('Cache-Control', 'no-store');
+  c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   return jsonOk(c, {
     version: '3.2.0',
     environment: c.env.ENVIRONMENT || 'production',
@@ -207,6 +216,7 @@ app.post('/api/copilot/chat', authMiddleware, subscriptionMiddleware, async (c) 
 
 // ── Billing & Subscriptions ───────────────────────
 app.get('/api/billing/plans', async (c) => {
+  c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
   return jsonOk(c, {
     plans: [
       { id: 'free', name: 'Free Starter', price: 0 },

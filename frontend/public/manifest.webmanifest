@@ -1,28 +1,99 @@
 {
-    "name": "LifeSolver - Your Personal Command Center",
-    "short_name": "LifeSolver",
-    "start_url": "/",
-    "display": "standalone",
-    "background_color": "#121212",
-    "theme_color": "#121212",
-    "description": "AI-powered personal productivity and life management system. Manage tasks, finances, notes, habits, and more.",
-    "icons": [
+  "id": "/",
+  "name": "LifeSolver - Your Personal Command Center",
+  "short_name": "LifeSolver",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "orientation": "any",
+  "description": "Offline-first personal operating system unifying Planner, Mind, Finance, Health, Focus, Assets, Network, and Orbit AI Copilot.",
+  "icons": [
+    {
+      "src": "/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Planner OS",
+      "short_name": "Planner",
+      "url": "/planner",
+      "icons": [
         {
-            "src": "/logo-192.png",
-            "sizes": "192x192",
-            "type": "image/png"
-        },
-        {
-            "src": "/logo-512.png",
-            "sizes": "512x512",
-            "type": "image/png"
+          "src": "/logo-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
         }
-    ],
-    "orientation": "portrait",
-    "categories": [
-        "productivity",
-        "finance",
-        "education",
-        "utilities"
-    ]
+      ]
+    },
+    {
+      "name": "Mind & Study OS",
+      "short_name": "Mind",
+      "url": "/mind",
+      "icons": [
+        {
+          "src": "/logo-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Finance OS",
+      "short_name": "Finance",
+      "url": "/finance",
+      "icons": [
+        {
+          "src": "/logo-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Command Center",
+      "short_name": "Dashboard",
+      "url": "/dashboard",
+      "icons": [
+        {
+          "src": "/logo-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "categories": [
+    "productivity",
+    "finance",
+    "education",
+    "utilities"
+  ]
 }

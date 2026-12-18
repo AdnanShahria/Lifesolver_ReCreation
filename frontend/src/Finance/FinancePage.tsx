@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTheme } from '../_core/ThemeContext';
 
@@ -31,7 +31,10 @@ import { SavingsPots } from './components/SavingsPots';
 import { BillsList } from './components/BillsList';
 import { LoansTracker } from './components/LoansTracker';
 import { CategoriesPanel } from './components/CategoriesPanel';
-import { FinanceAnalytics } from './components/FinanceAnalytics';
+
+const FinanceAnalytics = lazy(() =>
+  import('./components/FinanceAnalytics').then((m) => ({ default: m.FinanceAnalytics }))
+);
 
 import { TransactionModal } from './components/modals/TransactionModal';
 import { AccountModal } from './components/modals/AccountModal';
@@ -316,11 +319,13 @@ export const FinancePage: React.FC = () => {
     }
     if (activeTab === 'analytics') {
       return (
-        <FinanceAnalytics
-          analyticsData={analyticsData}
-          isLoading={isAnalyticsLoading}
-          currency={currency}
-        />
+        <Suspense fallback={<div className="h-72 animate-pulse rounded-3xl border border-separator-border bg-background-primary-default/60" />}>
+          <FinanceAnalytics
+            analyticsData={analyticsData}
+            isLoading={isAnalyticsLoading}
+            currency={currency}
+          />
+        </Suspense>
       );
     }
     return null;

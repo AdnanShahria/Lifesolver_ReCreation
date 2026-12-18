@@ -26,12 +26,24 @@ export const DEFAULT_PLANS: Record<string, UserPlan> = {
   }
 };
 
+const SUB_L1_MAX = 500;
+const SUB_L1_TTL_MS = 30_000;
+const subL1Cache = new Map<string, { plan: UserPlan; expiresAt: number }>();
+
 export async function subscriptionMiddleware(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   next: Next
 ) {
   const userId = c.get('userId');
   if (!userId) return await next();
+
+  const now = Date.now();
+  const l1Hit = subL1Cache.get(userId);
+  if (l1Hit && l1Hit.expiresAt > now) {
+    c.set('userPlan', l1Hit.plan);
+    await next();
+    return;
+  }
 
   const cacheKey = `sub:${userId}`;
   let sub: UserPlan | null = null;
@@ -55,6 +67,12 @@ export async function subscriptionMiddleware(
       // KV write fallback
     }
   }
+
+  if (subL1Cache.size >= SUB_L1_MAX) {
+    const oldest = subL1Cache.keys().next().value;
+    if (oldest !== undefined) subL1Cache.delete(oldest);
+  }
+  subL1Cache.set(userId, { plan: sub, expiresAt: now + SUB_L1_TTL_MS });
 
   c.set('userPlan', sub);
   await next();

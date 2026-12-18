@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
 import { Chip } from '@/components/base/badges/chip';
+import { useAuth } from '../../_core/AuthContext';
+import { clearDraft, loadDraft, saveDraft } from '../../_core/offline/draftStore';
 import type {
   ChecklistItem,
   CreateNoteInput,
@@ -56,6 +58,7 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
   onDeleteForever,
   onSummarize,
 }) => {
+  const { user } = useAuth();
   const [noteId, setNoteId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -79,9 +82,17 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
 
   const initialSnapshotRef = useRef<string>('');
   const newCheckInputRef = useRef<HTMLInputElement | null>(null);
+  const draftHydratedRef = useRef(false);
+
+  const draftStorageKey = `keep-note:${user?.id || 'guest'}:${note?.id || noteId || 'new'}`;
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      draftHydratedRef.current = false;
+      return;
+    }
+    let cancelled = false;
+
     if (note) {
       setNoteId(note.id);
       setTitle(note.title || '');
@@ -126,7 +137,78 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
     setShowColorMenu(false);
     setShowTagInput(false);
     setShowCompleted(true);
-  }, [isOpen, note, initialMode]);
+
+    // Recover unsaved local draft if newer than server note (resilient across restarts/offline crashes)
+    const key = `keep-note:${user?.id || 'guest'}:${note?.id || 'new'}`;
+    void loadDraft<{
+      title?: string;
+      content?: string;
+      noteType?: NoteType;
+      checklist?: ChecklistItem[];
+      color?: string;
+      tags?: string[];
+      isPinned?: boolean;
+      isImportant?: boolean;
+      isArchived?: boolean;
+    }>(key).then((stored) => {
+      if (cancelled) return;
+      draftHydratedRef.current = true;
+      if (!stored?.data) return;
+      const serverUpdatedMs = note?.updatedAt ? Date.parse(note.updatedAt) : 0;
+      if (!note || stored.updatedAt > serverUpdatedMs) {
+        if (stored.data.title !== undefined) setTitle(stored.data.title);
+        if (stored.data.content !== undefined) setContent(stored.data.content);
+        if (stored.data.noteType) setNoteType(stored.data.noteType);
+        if (Array.isArray(stored.data.checklist)) setChecklist(stored.data.checklist);
+        if (stored.data.color) setColor(stored.data.color);
+        if (Array.isArray(stored.data.tags)) setTags(stored.data.tags);
+        if (stored.data.isPinned !== undefined) setIsPinned(stored.data.isPinned);
+        if (stored.data.isImportant !== undefined) setIsImportant(stored.data.isImportant);
+        if (stored.data.isArchived !== undefined) setIsArchived(stored.data.isArchived);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, note, initialMode, user?.id]);
+
+  // Continuous 250ms local draft autosave while typing
+  useEffect(() => {
+    if (!isOpen || !draftHydratedRef.current) return;
+    const timer = setTimeout(() => {
+      const hasAny =
+        title.trim().length > 0 ||
+        content.trim().length > 0 ||
+        checklist.length > 0 ||
+        tags.length > 0;
+      if (!hasAny) return;
+      void saveDraft(draftStorageKey, {
+        title,
+        content,
+        noteType,
+        checklist,
+        color,
+        tags,
+        isPinned,
+        isImportant,
+        isArchived,
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [
+    isOpen,
+    draftStorageKey,
+    title,
+    content,
+    noteType,
+    checklist,
+    color,
+    tags,
+    isPinned,
+    isImportant,
+    isArchived,
+  ]);
 
   const activeItems = useMemo(
     () => checklist.filter((item) => !item.checked),
@@ -173,6 +255,7 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
           isImportant,
         });
         setNoteId(created.id);
+        void clearDraft(draftStorageKey);
         return created;
       } finally {
         setIsSaving(false);
@@ -208,6 +291,7 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
         isArchived,
       });
       initialSnapshotRef.current = currentSnapshot;
+      void clearDraft(draftStorageKey);
       return updated;
     } finally {
       setIsSaving(false);

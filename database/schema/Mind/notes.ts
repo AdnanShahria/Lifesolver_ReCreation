@@ -43,7 +43,9 @@ export const notesTable = sqliteTable('notes', {
   createdAt: text('created_at').default(sql`(datetime('now'))`)
 }, (table) => [
   index('idx_notes_user_state').on(table.userId, table.isTrashed, table.isArchived),
-  index('idx_notes_user_folder').on(table.userId, table.folderId)
+  index('idx_notes_user_folder').on(table.userId, table.folderId),
+  index('idx_notes_user_pin_updated').on(table.userId, table.isPinned, table.updatedAt),
+  index('idx_notes_user_important').on(table.userId, table.isTrashed, table.isArchived, table.isImportant)
 ]);
 
 export const bookmarksTable = sqliteTable('bookmarks', {
@@ -70,7 +72,10 @@ export const flashcardsTable = sqliteTable('flashcards', {
   nextReviewDate: text('next_review_date').notNull(),
   noteId: text('note_id').references(() => notesTable.id, { onDelete: 'set null' }),
   createdAt: text('created_at').default(sql`(datetime('now'))`)
-});
+}, (table) => [
+  index('idx_flashcards_user').on(table.userId),
+  index('idx_flashcards_user_review').on(table.userId, table.nextReviewDate)
+]);
 
 export const journalEntriesTable = sqliteTable('journal_entries', {
   id: text('id').primaryKey(),

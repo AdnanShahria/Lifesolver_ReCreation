@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArchiveRestore,
@@ -48,19 +49,25 @@ import { SpotlightCard } from '@/components/libraries/aceternity/SpotlightCard';
 import { MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
 import { toast } from '@/components/base/toast/toast';
 
-import { uploadStudyFile, useMind } from './hooks/useMind';
+import { MIND_KEYS, fetchMindNoteDetail, uploadStudyFile, useMind } from './hooks/useMind';
 import { FoldersSidebar } from './components/FoldersSidebar';
 import { KeepNoteModal } from './components/KeepNoteModal';
-import {
-  StudyCanvasStudio,
-  rasterizePdfToStudyPages,
-} from './components/StudyCanvasStudio';
 import { dehydrateCanvasForCloud } from './utils/studyCache';
 import { MAX_PDF_UPLOAD_BYTES } from './utils/studyMedia';
-import { FlashcardsDeckView } from './components/FlashcardsDeckView';
-import { McqVaultView } from './components/McqVaultView';
-import { ImportantBentoView } from './components/ImportantBentoView';
 import { MindBatchDock } from './components/MindBatchDock';
+
+const StudyCanvasStudio = lazy(() =>
+  import('./components/StudyCanvasStudio').then((m) => ({ default: m.StudyCanvasStudio }))
+);
+const FlashcardsDeckView = lazy(() =>
+  import('./components/FlashcardsDeckView').then((m) => ({ default: m.FlashcardsDeckView }))
+);
+const McqVaultView = lazy(() =>
+  import('./components/McqVaultView').then((m) => ({ default: m.McqVaultView }))
+);
+const ImportantBentoView = lazy(() =>
+  import('./components/ImportantBentoView').then((m) => ({ default: m.ImportantBentoView }))
+);
 import {
   PAPER_PATTERN_LABELS,
   STUDY_SUBJECT_PRESETS,
@@ -206,6 +213,7 @@ function getWhiteboardPreviewStyle(
 export const MindPage: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const mind = useMind();
 
   // Layout & UI state
@@ -288,6 +296,7 @@ export const MindPage: React.FC = () => {
     }
     setIsUploadingPdf(true);
     try {
+      const { rasterizePdfToStudyPages } = await import('./components/StudyCanvasStudio');
       const [uploaded, rasterized] = await Promise.all([
         uploadStudyFile(file),
         rasterizePdfToStudyPages(file),
@@ -341,13 +350,31 @@ export const MindPage: React.FC = () => {
     }
   };
 
-  const openNoteItem = (note: NoteItem) => {
+  const prefetchStudyNote = (note: NoteItem) => {
+    if (note.noteType !== 'study_canvas') return;
+    if (!(note.canvasData as any)?.deferred) return;
+    void fetchMindNoteDetail(queryClient, note.id);
+  };
+
+  const openNoteItem = async (note: NoteItem) => {
     if (isMultiSelect) {
       toggleSelectNote(note.id);
       return;
     }
     if (note.noteType === 'study_canvas') {
-      setStudyStudioState({ open: true, note });
+      let resolvedNote = note;
+      if ((note.canvasData as any)?.deferred) {
+        const cached = queryClient.getQueryData<NoteItem>(MIND_KEYS.noteDetail(note.id));
+        if (cached && !(cached.canvasData as any)?.deferred) {
+          resolvedNote = cached;
+        } else {
+          const full = await fetchMindNoteDetail(queryClient, note.id);
+          if (full) {
+            resolvedNote = full;
+          }
+        }
+      }
+      setStudyStudioState({ open: true, note: resolvedNote });
     } else {
       setKeepModalState({
         open: true,
@@ -416,7 +443,8 @@ export const MindPage: React.FC = () => {
     return (
       <div key={note.id} className={layoutMode === 'masonry' ? 'break-inside-avoid mb-4' : ''}>
         <SpotlightCard
-          onClick={() => openNoteItem(note)}
+          onClick={() => void openNoteItem(note)}
+          onMouseEnter={() => prefetchStudyNote(note)}
           spotlightColor={
             isChecklist
               ? 'rgba(16, 185, 129, 0.18)'
@@ -1137,52 +1165,58 @@ export const MindPage: React.FC = () => {
         <main className="flex-1 overflow-y-auto px-3 py-5 pb-24 sm:px-6 md:pb-10 custom-scrollbar">
           <div className="mx-auto max-w-7xl space-y-6">
             {mind.activeView === 'cards' ? (
-              <FlashcardsDeckView
-                flashcards={mind.flashcards}
-                isLoading={mind.isLoadingFlashcards}
-                isCreateModalOpenExternal={openExternalCardModal}
-                onCloseCreateModalExternal={() => setOpenExternalCardModal(false)}
-                onCreateFlashcard={(input) => mind.createFlashcard.mutateAsync(input)}
-                onReviewFlashcard={(id, quality) =>
-                  mind.reviewFlashcard.mutateAsync({ id, quality })
-                }
-                onDeleteFlashcard={(id) => mind.deleteFlashcard.mutateAsync(id)}
-              />
+              <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl border border-separator-border bg-background-primary-default/60" />}>
+                <FlashcardsDeckView
+                  flashcards={mind.flashcards}
+                  isLoading={mind.isLoadingFlashcards}
+                  isCreateModalOpenExternal={openExternalCardModal}
+                  onCloseCreateModalExternal={() => setOpenExternalCardModal(false)}
+                  onCreateFlashcard={(input) => mind.createFlashcard.mutateAsync(input)}
+                  onReviewFlashcard={(id, quality) =>
+                    mind.reviewFlashcard.mutateAsync({ id, quality })
+                  }
+                  onDeleteFlashcard={(id) => mind.deleteFlashcard.mutateAsync(id)}
+                />
+              </Suspense>
             ) : mind.activeView === 'mcq' ? (
-              <McqVaultView
-                mcqs={mind.mcqs}
-                stats={mind.mcqStats}
-                isLoading={mind.isLoadingMcqs}
-                isAddModalOpenExternal={openExternalMcqModal}
-                onCloseAddModalExternal={() => setOpenExternalMcqModal(false)}
-                onCreateMcq={(input) => mind.createMcq.mutateAsync(input)}
-                onImportMcqs={(payload) => mind.importMcqs.mutateAsync(payload)}
-                onToggleImportant={(mcq) =>
-                  mind.updateMcq.mutateAsync({
-                    id: mcq.id,
-                    data: { isImportant: !mcq.isImportant },
-                  })
-                }
-                onAttemptMcq={(id, selectedIndex) =>
-                  mind.attemptMcq.mutateAsync({ id, selectedIndex })
-                }
-                onDeleteMcq={(id) => mind.deleteMcq.mutateAsync(id)}
-              />
+              <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl border border-separator-border bg-background-primary-default/60" />}>
+                <McqVaultView
+                  mcqs={mind.mcqs}
+                  stats={mind.mcqStats}
+                  isLoading={mind.isLoadingMcqs}
+                  isAddModalOpenExternal={openExternalMcqModal}
+                  onCloseAddModalExternal={() => setOpenExternalMcqModal(false)}
+                  onCreateMcq={(input) => mind.createMcq.mutateAsync(input)}
+                  onImportMcqs={(payload) => mind.importMcqs.mutateAsync(payload)}
+                  onToggleImportant={(mcq) =>
+                    mind.updateMcq.mutateAsync({
+                      id: mcq.id,
+                      data: { isImportant: !mcq.isImportant },
+                    })
+                  }
+                  onAttemptMcq={(id, selectedIndex) =>
+                    mind.attemptMcq.mutateAsync({ id, selectedIndex })
+                  }
+                  onDeleteMcq={(id) => mind.deleteMcq.mutateAsync(id)}
+                />
+              </Suspense>
             ) : mind.activeView === 'important' ? (
-              <ImportantBentoView
-                notes={mind.notes}
-                mcqs={mind.mcqs}
-                onOpenNote={openNoteItem}
-                onAttemptMcq={(id, selectedIndex) =>
-                  mind.attemptMcq.mutateAsync({ id, selectedIndex })
-                }
-                onToggleMcqImportant={(mcq) =>
-                  mind.updateMcq.mutateAsync({
-                    id: mcq.id,
-                    data: { isImportant: !mcq.isImportant },
-                  })
-                }
-              />
+              <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl border border-separator-border bg-background-primary-default/60" />}>
+                <ImportantBentoView
+                  notes={mind.notes}
+                  mcqs={mind.mcqs}
+                  onOpenNote={(n) => void openNoteItem(n)}
+                  onAttemptMcq={(id, selectedIndex) =>
+                    mind.attemptMcq.mutateAsync({ id, selectedIndex })
+                  }
+                  onToggleMcqImportant={(mcq) =>
+                    mind.updateMcq.mutateAsync({
+                      id: mcq.id,
+                      data: { isImportant: !mcq.isImportant },
+                    })
+                  }
+                />
+              </Suspense>
             ) : (
               <>
                 {/* Quick Keep Capture Strip on All / Notes / Study */}
@@ -1375,24 +1409,28 @@ export const MindPage: React.FC = () => {
         }
       />
 
-      {/* Saber-Inspired Study Canvas Studio */}
-      <StudyCanvasStudio
-        isOpen={studyStudioState.open}
-        note={studyStudioState.note}
-        ownerId={user?.id ?? null}
-        defaultFolderId={mind.activeFolderId}
-        defaultSubject={mind.activeSubject}
-        defaultPaperPattern={studyStudioState.defaultPaperPattern}
-        defaultTitle={studyStudioState.defaultTitle}
-        defaultDarkPaper={studyStudioState.defaultDarkPaper}
-        onClose={() => setStudyStudioState({ open: false, note: null })}
-        onCreateNote={(input) => mind.createNote.mutateAsync(input)}
-        onUpdateNote={(id, data) => mind.updateNote.mutateAsync({ id, data })}
-        onSummarizeNote={(id, extraText) =>
-          mind.summarizeNote.mutateAsync({ id, extraText })
-        }
-        onCreateFlashcard={(input) => mind.createFlashcard.mutateAsync(input)}
-      />
+      {/* Saber-Inspired Study Canvas Studio (Lazy-loaded on open) */}
+      {studyStudioState.open && (
+        <Suspense fallback={null}>
+          <StudyCanvasStudio
+            isOpen={studyStudioState.open}
+            note={studyStudioState.note}
+            ownerId={user?.id ?? null}
+            defaultFolderId={mind.activeFolderId}
+            defaultSubject={mind.activeSubject}
+            defaultPaperPattern={studyStudioState.defaultPaperPattern}
+            defaultTitle={studyStudioState.defaultTitle}
+            defaultDarkPaper={studyStudioState.defaultDarkPaper}
+            onClose={() => setStudyStudioState({ open: false, note: null })}
+            onCreateNote={(input) => mind.createNote.mutateAsync(input)}
+            onUpdateNote={(id, data) => mind.updateNote.mutateAsync({ id, data })}
+            onSummarizeNote={(id, extraText) =>
+              mind.summarizeNote.mutateAsync({ id, extraText })
+            }
+            onCreateFlashcard={(input) => mind.createFlashcard.mutateAsync(input)}
+          />
+        </Suspense>
+      )}
 
       {/* Whiteboard Design Picker Modal */}
       {isWhiteboardPickerOpen && (

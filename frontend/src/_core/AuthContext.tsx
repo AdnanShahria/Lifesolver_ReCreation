@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { api } from './api';
+import { api, clearApiEtagCache } from './api';
+import { broadcastCrossTab, subscribeCrossTab } from './offline/crossTabSync';
+import { clearOfflineQueryCache } from './offline/idbPersister';
+import { clearOfflineSyncQueue, flushOfflineQueue } from './offline/syncQueue';
+import { clearSwApiCache } from './offline/registerSw';
 
 export interface User {
   id: string;
@@ -189,6 +193,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('ls_user');
     localStorage.removeItem('ls_settings');
     localStorage.removeItem('ls_subscription');
+    clearApiEtagCache();
+    clearSwApiCache();
+    void clearOfflineQueryCache();
+    void clearOfflineSyncQueue();
+    broadcastCrossTab({ type: 'AUTH_LOGOUT' });
   }, []);
 
   const login = useCallback((newToken: string, newUser: User) => {
@@ -196,6 +205,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(newUser);
     localStorage.setItem('ls_token', newToken);
     localStorage.setItem('ls_user', JSON.stringify(newUser));
+    broadcastCrossTab({ type: 'AUTH_LOGIN', userId: newUser.id });
+    void flushOfflineQueue();
   }, []);
 
   // Safe Session Synchronization:
@@ -207,6 +218,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Check if token is still locally valid before pinging
     if (!isTokenValid(currentToken)) {
       logout();
+      return;
+    }
+
+    // Keep cached offline session intact without triggering failed network requests
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return;
     }
 
@@ -244,7 +260,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     window.addEventListener('lifesolver:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('lifesolver:unauthorized', handleUnauthorized);
+
+    const unsubscribeXtab = subscribeCrossTab((msg) => {
+      if (msg.type === 'AUTH_LOGOUT') {
+        setToken(null);
+        setUser(null);
+        setSettings(null);
+        setSubscription(null);
+      } else if (msg.type === 'AUTH_LOGIN') {
+        const nextToken = localStorage.getItem('ls_token');
+        const nextUserRaw = localStorage.getItem('ls_user');
+        if (nextToken && isTokenValid(nextToken)) {
+          setToken(nextToken);
+          if (nextUserRaw) {
+            try {
+              setUser(JSON.parse(nextUserRaw));
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    });
+
+    return () => {
+      window.removeEventListener('lifesolver:unauthorized', handleUnauthorized);
+      unsubscribeXtab();
+    };
   }, [logout]);
 
   // Synchronize profile in the background on mount

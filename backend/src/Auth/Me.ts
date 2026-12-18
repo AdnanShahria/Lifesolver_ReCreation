@@ -4,11 +4,12 @@ import { getDb } from '../_core/db';
 import { usersTable, settingsTable, subscriptionsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { createDomainCacheMiddleware } from '../_core/cache';
 import type { Env, AppVariables } from '../types';
 
 export const meRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-meRoute.get('/me', authMiddleware, async (c) => {
+meRoute.get('/me', authMiddleware, createDomainCacheMiddleware('profile', { ttlSeconds: 120 }), async (c) => {
   try {
     const userId = c.get('userId');
     if (!userId) {

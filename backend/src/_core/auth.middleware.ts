@@ -4,6 +4,10 @@ import { jsonError } from './response';
 import type { Env, AppVariables } from '../types';
 
 export async function authMiddleware(c: Context<{ Bindings: Env; Variables: AppVariables }>, next: Next) {
+  if (c.get('userId')) {
+    return await next();
+  }
+
   const authHeader = c.req.header('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return jsonError(c, 'Missing or malformed Authorization header', 'UNAUTHORIZED', 401);

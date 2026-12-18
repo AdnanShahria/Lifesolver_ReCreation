@@ -148,16 +148,6 @@ mindFoldersRoute.put('/:id', async (c) => {
     }
 
     const db = getDb(c.env);
-    const existing = await db
-      .select()
-      .from(noteFoldersTable)
-      .where(and(eq(noteFoldersTable.id, id), eq(noteFoldersTable.userId, userId)))
-      .get();
-
-    if (!existing) {
-      return jsonError(c, 'Folder not found', 'NOT_FOUND', 404);
-    }
-
     const data = parsed.data;
     if (data.parentFolderId === id) {
       return jsonError(c, 'Folder cannot be its own parent', 'VALIDATION_ERROR', 400);
@@ -172,27 +162,34 @@ mindFoldersRoute.put('/:id', async (c) => {
       updates.isCollapsed = data.isCollapsed === true || data.isCollapsed === 1 ? 1 : 0;
     }
 
-    await db
-      .update(noteFoldersTable)
-      .set(updates)
-      .where(and(eq(noteFoldersTable.id, id), eq(noteFoldersTable.userId, userId)));
+    const updated =
+      Object.keys(updates).length > 0
+        ? await db
+            .update(noteFoldersTable)
+            .set(updates)
+            .where(and(eq(noteFoldersTable.id, id), eq(noteFoldersTable.userId, userId)))
+            .returning()
+            .get()
+        : await db
+            .select()
+            .from(noteFoldersTable)
+            .where(and(eq(noteFoldersTable.id, id), eq(noteFoldersTable.userId, userId)))
+            .get();
 
-    const updated = await db
-      .select()
-      .from(noteFoldersTable)
-      .where(and(eq(noteFoldersTable.id, id), eq(noteFoldersTable.userId, userId)))
-      .get();
+    if (!updated) {
+      return jsonError(c, 'Folder not found', 'NOT_FOUND', 404);
+    }
 
     return jsonOk(c, {
       folder: {
-        id: updated!.id,
-        name: updated!.name,
-        parentFolderId: updated!.parentFolderId ?? null,
-        color: updated!.color || '#8b5cf6',
-        icon: updated!.icon || 'folder',
-        orderIndex: updated!.orderIndex ?? 0,
-        isCollapsed: Boolean(updated!.isCollapsed),
-        createdAt: updated!.createdAt
+        id: updated.id,
+        name: updated.name,
+        parentFolderId: updated.parentFolderId ?? null,
+        color: updated.color || '#8b5cf6',
+        icon: updated.icon || 'folder',
+        orderIndex: updated.orderIndex ?? 0,
+        isCollapsed: Boolean(updated.isCollapsed),
+        createdAt: updated.createdAt
       }
     });
   } catch (err) {

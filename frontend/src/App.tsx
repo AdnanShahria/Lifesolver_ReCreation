@@ -1,123 +1,197 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './_core/AuthContext';
-import { LandingPage } from './Landing/LandingPage';
-import { QuickDashboardView } from './Dashboard/QuickDashboardView';
-import { AuthPage } from './Auth/AuthPage';
-import { FinancePage } from './Finance';
-import { PlannerPage } from './Planner/PlannerPage';
-import { MindPage } from './Mind/MindPage';
-import { SuperAdminPage } from './Admin';
-import { SettingsPage } from './Settings/SettingsPage';
-import { VerticalPlaceholderPage } from './_core/VerticalPlaceholderPage';
+import { useTheme } from './_core/ThemeContext';
+import { usePwa } from './_core/pwa/PwaContext';
+import { applyDocumentChromeColors } from './_core/pwa/themeColorConfig';
+import { OfflineSyncBanner } from './_core/pwa/OfflineSyncBanner';
+
+const loadLandingPage = () =>
+  import('./Landing/LandingPage').then((m) => ({ default: m.LandingPage }));
+const loadQuickDashboardView = () =>
+  import('./Dashboard/QuickDashboardView').then((m) => ({ default: m.QuickDashboardView }));
+const loadAuthPage = () =>
+  import('./Auth/AuthPage').then((m) => ({ default: m.AuthPage }));
+const loadFinancePage = () =>
+  import('./Finance').then((m) => ({ default: m.FinancePage }));
+const loadPlannerPage = () =>
+  import('./Planner/PlannerPage').then((m) => ({ default: m.PlannerPage }));
+const loadMindPage = () =>
+  import('./Mind/MindPage').then((m) => ({ default: m.MindPage }));
+const loadSuperAdminPage = () =>
+  import('./Admin').then((m) => ({ default: m.SuperAdminPage }));
+const loadSettingsPage = () =>
+  import('./Settings/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+const loadVerticalPlaceholderPage = () =>
+  import('./_core/VerticalPlaceholderPage').then((m) => ({ default: m.VerticalPlaceholderPage }));
+
+const LandingPage = lazy(loadLandingPage);
+const QuickDashboardView = lazy(loadQuickDashboardView);
+const AuthPage = lazy(loadAuthPage);
+const FinancePage = lazy(loadFinancePage);
+const PlannerPage = lazy(loadPlannerPage);
+const MindPage = lazy(loadMindPage);
+const SuperAdminPage = lazy(loadSuperAdminPage);
+const SettingsPage = lazy(loadSettingsPage);
+const VerticalPlaceholderPage = lazy(loadVerticalPlaceholderPage);
+
+const prefetchedPaths = new Set<string>();
+
+export function prefetchRoute(path: string): void {
+  const clean = path.toLowerCase();
+  if (prefetchedPaths.has(clean)) return;
+  prefetchedPaths.add(clean);
+
+  if (clean.startsWith('/planner')) void loadPlannerPage();
+  else if (clean.startsWith('/mind')) void loadMindPage();
+  else if (clean.startsWith('/finance')) void loadFinancePage();
+  else if (clean.startsWith('/dashboard')) void loadQuickDashboardView();
+  else if (clean.startsWith('/settings')) void loadSettingsPage();
+  else if (clean.startsWith('/admin') || clean.startsWith('/sysadmin')) void loadSuperAdminPage();
+  else if (clean.startsWith('/auth')) void loadAuthPage();
+  else if (clean === '/') void loadLandingPage();
+  else void loadVerticalPlaceholderPage();
+}
+
+const RouteChromeSync: React.FC = () => {
+  const location = useLocation();
+  const { theme } = useTheme();
+
+  useEffect(() => {
+    applyDocumentChromeColors(location.pathname, theme);
+  }, [location.pathname, theme]);
+
+  return null;
+};
+
+const RouteSkeleton: React.FC = () => (
+  <div
+    className="flex h-screen w-screen items-center justify-center"
+    style={{ backgroundColor: 'var(--ls-statusbar-bg, var(--apple-bg-base))' }}
+  >
+    <div className="flex flex-col items-center gap-3">
+      <div className="size-8 rounded-full border-2 border-cyan-500/30 border-t-cyan-400 animate-spin" />
+      <span className="text-xs font-medium text-zinc-400 tracking-wide">Loading LifeSolver...</span>
+    </div>
+  </div>
+);
 
 function AppRoutes() {
   const { isAuthenticated } = useAuth();
+  const { isStandalone } = usePwa();
   const navigate = useNavigate();
 
   return (
-    <Routes>
-      <Route 
-        path="/" 
-        element={
-          <LandingPage 
-            onEnterDashboard={() => navigate(isAuthenticated ? '/dashboard' : '/auth')} 
-          />
-        } 
-      />
-      
-      {/* ── Dedicated /auth Hub with All Linked Modes ── */}
-      <Route path="/auth" element={<AuthPage />} />
-      
-      {/* ── Direct Convenience Aliases Linked to /auth ── */}
-      <Route path="/login" element={<Navigate to="/auth?mode=login" replace />} />
-      <Route path="/register" element={<Navigate to="/auth?mode=register" replace />} />
-      <Route path="/verify-otp" element={<Navigate to="/auth?mode=verify-otp" replace />} />
-      <Route path="/forgot-password" element={<Navigate to="/auth?mode=forgot-password" replace />} />
-      <Route path="/reset-password" element={<Navigate to="/auth?mode=reset-password" replace />} />
-      
-      {/* ── Protected / Executive Dashboard View ── */}
-      <Route 
-        path="/dashboard" 
-        element={
-          isAuthenticated ? (
-            <QuickDashboardView onBackToLanding={() => navigate('/')} />
-          ) : (
-            <Navigate to="/auth?mode=login" replace />
-          )
-        } 
-      />
+    <Suspense fallback={<RouteSkeleton />}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            isStandalone && isAuthenticated ? (
+              <Navigate to="/dashboard" replace />
+            ) : (
+              <LandingPage
+                onEnterDashboard={() => navigate(isAuthenticated ? '/dashboard' : '/auth')}
+              />
+            )
+          }
+        />
 
-      {/* ── Vertical 1: Planner OS ── */}
-      <Route 
-        path="/planner" 
-        element={
-          isAuthenticated ? <PlannerPage /> : <Navigate to="/auth?mode=login" replace />
-        } 
-      />
+        {/* ── Dedicated /auth Hub with All Linked Modes ── */}
+        <Route path="/auth" element={<AuthPage />} />
 
-      {/* ── Vertical 2: Mind OS ── */}
-      <Route
-        path="/mind"
-        element={
-          isAuthenticated ? <MindPage /> : <Navigate to="/auth?mode=login" replace />
-        }
-      />
+        {/* ── Direct Convenience Aliases Linked to /auth ── */}
+        <Route path="/login" element={<Navigate to="/auth?mode=login" replace />} />
+        <Route path="/register" element={<Navigate to="/auth?mode=register" replace />} />
+        <Route path="/verify-otp" element={<Navigate to="/auth?mode=verify-otp" replace />} />
+        <Route path="/forgot-password" element={<Navigate to="/auth?mode=forgot-password" replace />} />
+        <Route path="/reset-password" element={<Navigate to="/auth?mode=reset-password" replace />} />
 
-      {/* ── Vertical 3: Finance OS ── */}
-      <Route 
-        path="/finance" 
-        element={
-          isAuthenticated ? <FinancePage /> : <Navigate to="/auth?mode=login" replace />
-        } 
-      />
+        {/* ── Protected / Executive Dashboard View ── */}
+        <Route
+          path="/dashboard"
+          element={
+            isAuthenticated ? (
+              <QuickDashboardView onBackToLanding={() => navigate('/')} />
+            ) : (
+              <Navigate to="/auth?mode=login" replace />
+            )
+          }
+        />
 
-      {/* ── Vertical 4: Health OS ── */}
-      <Route path="/health" element={<VerticalPlaceholderPage />} />
+        {/* ── Vertical 1: Planner OS ── */}
+        <Route
+          path="/planner"
+          element={
+            isAuthenticated ? <PlannerPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
 
-      {/* ── Vertical 5: Focus OS ── */}
-      <Route path="/focus" element={<VerticalPlaceholderPage />} />
+        {/* ── Vertical 2: Mind OS ── */}
+        <Route
+          path="/mind"
+          element={
+            isAuthenticated ? <MindPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
 
-      {/* ── Vertical 6: Assets OS ── */}
-      <Route path="/assets" element={<VerticalPlaceholderPage />} />
+        {/* ── Vertical 3: Finance OS ── */}
+        <Route
+          path="/finance"
+          element={
+            isAuthenticated ? <FinancePage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
 
-      {/* ── Vertical 7: Network OS ── */}
-      <Route path="/network" element={<VerticalPlaceholderPage />} />
+        {/* ── Vertical 4: Health OS ── */}
+        <Route path="/health" element={<VerticalPlaceholderPage />} />
 
-      {/* ── Vertical 8: Copilot OS ── */}
-      <Route path="/copilot" element={<VerticalPlaceholderPage />} />
+        {/* ── Vertical 5: Focus OS ── */}
+        <Route path="/focus" element={<VerticalPlaceholderPage />} />
 
-      {/* ── System & Utilities ── */}
-      <Route
-        path="/admin"
-        element={
-          isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
-        }
-      />
-      <Route
-        path="/sysadmin"
-        element={
-          isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
-        }
-      />
-      <Route
-        path="/settings"
-        element={
-          isAuthenticated ? <SettingsPage /> : <Navigate to="/auth?mode=login" replace />
-        }
-      />
-      <Route path="/support" element={<VerticalPlaceholderPage />} />
+        {/* ── Vertical 6: Assets OS ── */}
+        <Route path="/assets" element={<VerticalPlaceholderPage />} />
 
-      {/* Fallback */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        {/* ── Vertical 7: Network OS ── */}
+        <Route path="/network" element={<VerticalPlaceholderPage />} />
+
+        {/* ── Vertical 8: Copilot OS ── */}
+        <Route path="/copilot" element={<VerticalPlaceholderPage />} />
+
+        {/* ── System & Utilities ── */}
+        <Route
+          path="/admin"
+          element={
+            isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
+        <Route
+          path="/sysadmin"
+          element={
+            isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            isAuthenticated ? <SettingsPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
+        <Route path="/support" element={<VerticalPlaceholderPage />} />
+
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
 export default function App() {
   return (
     <BrowserRouter>
+      <RouteChromeSync />
       <AppRoutes />
+      <OfflineSyncBanner />
     </BrowserRouter>
   );
 }

@@ -2,6 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { useTheme } from './ThemeContext';
+import { usePwa } from './pwa/PwaContext';
+import { useOfflineSyncState } from './offline/syncQueue';
+import { prefetchRoute } from '../App';
 import {
   LayoutGrid,
   CalendarClock,
@@ -26,7 +29,10 @@ import {
   User as UserIcon,
   Check,
   ExternalLink,
-  Laptop
+  Laptop,
+  Download,
+  CloudOff,
+  RefreshCw
 } from 'lucide-react';
 import logoImg from '../assets/logo-192.png';
 
@@ -59,6 +65,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const { user, subscription, logout } = useAuth();
   const globalTheme = useTheme();
+  const { canInstall, isStandalone, promptInstall } = usePwa();
+  const { isOnline, pendingCount, isSyncing, syncNow } = useOfflineSyncState();
   const [avatarError, setAvatarError] = useState(false);
 
   useEffect(() => {
@@ -422,7 +430,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => navigate('/dashboard')}
-                    onMouseEnter={() => setHoveredItemId('dashboard')}
+                    onMouseEnter={() => {
+                      setHoveredItemId('dashboard');
+                      prefetchRoute('/dashboard');
+                    }}
+                    onFocus={() => prefetchRoute('/dashboard')}
                     onMouseLeave={() => setHoveredItemId(null)}
                     className={`w-full min-h-10 flex items-center rounded-2xl px-3 py-2 text-xs transition-all relative group ${
                       active
@@ -473,7 +485,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => navigate(v.path)}
-                    onMouseEnter={() => setHoveredItemId(v.id)}
+                    onMouseEnter={() => {
+                      setHoveredItemId(v.id);
+                      prefetchRoute(v.path);
+                    }}
+                    onFocus={() => prefetchRoute(v.path)}
                     onMouseLeave={() => setHoveredItemId(null)}
                     className={`w-full min-h-10 flex items-center rounded-2xl px-3 py-2 text-xs transition-all relative group ${
                       active
@@ -538,7 +554,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => navigate(item.path)}
-                    onMouseEnter={() => setHoveredItemId(item.id)}
+                    onMouseEnter={() => {
+                      setHoveredItemId(item.id);
+                      prefetchRoute(item.path);
+                    }}
+                    onFocus={() => prefetchRoute(item.path)}
                     onMouseLeave={() => setHoveredItemId(null)}
                     className={`w-full min-h-9.5 flex items-center rounded-2xl px-3 py-1.5 text-xs transition-colors ${
                       active
@@ -565,12 +585,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* ── Fixed Bottom Section: Theme & User Profile (Never cut off) ── */}
+        {/* ── Fixed Bottom Section: Sync Status, Install CTA, Theme & User Profile ── */}
         <div
           className={`p-3 shrink-0 border-t space-y-2.5 ${
             isDark ? 'border-white/8 bg-white/2' : 'border-black/5 bg-white/40'
           }`}
         >
+          {/* Compact Offline / Sync Pill + 1-Click PWA Install */}
+          {(canInstall || !isOnline || pendingCount > 0 || isSyncing) && (
+            <div className="space-y-1.5">
+              {(!isOnline || pendingCount > 0 || isSyncing) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isOnline && pendingCount > 0) void syncNow();
+                  }}
+                  title={
+                    !isOnline
+                      ? 'Offline mode active — edits are saved locally'
+                      : pendingCount > 0
+                        ? 'Click to sync queued offline edits now'
+                        : 'Syncing...'
+                  }
+                  className={`w-full flex items-center rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                    !isOnline
+                      ? 'bg-amber-500/12 text-amber-400 border border-amber-500/25'
+                      : 'bg-cyan-500/12 text-cyan-400 border border-cyan-500/25 hover:bg-cyan-500/20'
+                  } ${isExpanded ? 'justify-between' : 'justify-center'}`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {!isOnline ? (
+                      <CloudOff className="size-3.5 shrink-0" />
+                    ) : (
+                      <RefreshCw className={`size-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+                    )}
+                    {isExpanded && (
+                      <span className="truncate">
+                        {!isOnline ? 'Offline' : isSyncing ? 'Syncing' : 'Pending Sync'}
+                      </span>
+                    )}
+                  </span>
+                  {isExpanded && pendingCount > 0 && (
+                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums">
+                      {pendingCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {canInstall && !isStandalone && (
+                <button
+                  type="button"
+                  onClick={() => void promptInstall()}
+                  title="Install LifeSolver App"
+                  className={`w-full flex items-center rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                    isDark
+                      ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 hover:bg-cyan-500/25'
+                      : 'bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100'
+                  } ${isExpanded ? 'justify-center gap-1.5' : 'justify-center'}`}
+                >
+                  <Download className="size-3.5 shrink-0" />
+                  {isExpanded && <span>Install App</span>}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Segmented Light / Dark Toggle Pill */}
           <div
             className={`flex items-center rounded-2xl p-1 transition-all ${

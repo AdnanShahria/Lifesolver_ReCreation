@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { authMiddleware } from '../_core/auth.middleware';
+import { createDomainCacheMiddleware } from '../_core/cache';
 import { tasksRoute } from './Tasks';
 import { listsRoute } from './Lists';
 import { subtasksRoute } from './Subtasks';
@@ -8,6 +10,15 @@ import { mediaRoute, voiceRoute } from './Media';
 import type { Env, AppVariables } from '../types';
 
 export const plannerRouter = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+plannerRouter.use('*', authMiddleware);
+plannerRouter.use(
+  '*',
+  createDomainCacheMiddleware('planner', {
+    ttlSeconds: 120,
+    skipPaths: ['/media', '/voice', '/orbitmail']
+  })
+);
 
 // ── Mount Sub-Routers ───────────────────────────────
 // Tasks: /api/planner/tasks/*

@@ -299,45 +299,47 @@ async function verifyTaskReferencesOwnership(
     budgetId?: string | null;
   }
 ): Promise<string | null> {
-  if (refs.listId) {
-    const ownedList = await db
-      .select({ id: taskListsTable.id })
-      .from(taskListsTable)
-      .where(and(eq(taskListsTable.id, refs.listId), eq(taskListsTable.userId, userId)))
-      .get();
-    if (!ownedList) return 'Target list not found';
-  }
+  const [ownedList, ownedColumn, ownedParent, ownedBudget] = await Promise.all([
+    refs.listId
+      ? db
+          .select({ id: taskListsTable.id })
+          .from(taskListsTable)
+          .where(and(eq(taskListsTable.id, refs.listId), eq(taskListsTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined),
+    refs.columnId
+      ? db
+          .select({ id: taskColumnsTable.id, listId: taskColumnsTable.listId })
+          .from(taskColumnsTable)
+          .innerJoin(taskListsTable, eq(taskColumnsTable.listId, taskListsTable.id))
+          .where(and(eq(taskColumnsTable.id, refs.columnId), eq(taskListsTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined),
+    refs.parentTaskId
+      ? db
+          .select({ id: tasksTable.id })
+          .from(tasksTable)
+          .where(and(eq(tasksTable.id, refs.parentTaskId), eq(tasksTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined),
+    refs.budgetId
+      ? db
+          .select({ id: budgetsTable.id })
+          .from(budgetsTable)
+          .where(and(eq(budgetsTable.id, refs.budgetId), eq(budgetsTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined)
+  ]);
 
+  if (refs.listId && !ownedList) return 'Target list not found';
   if (refs.columnId) {
-    const ownedColumn = await db
-      .select({ id: taskColumnsTable.id, listId: taskColumnsTable.listId })
-      .from(taskColumnsTable)
-      .innerJoin(taskListsTable, eq(taskColumnsTable.listId, taskListsTable.id))
-      .where(and(eq(taskColumnsTable.id, refs.columnId), eq(taskListsTable.userId, userId)))
-      .get();
     if (!ownedColumn) return 'Target section not found';
     if (refs.listId && ownedColumn.listId !== refs.listId) {
       return 'Target section does not belong to the specified list';
     }
   }
-
-  if (refs.parentTaskId) {
-    const ownedParent = await db
-      .select({ id: tasksTable.id })
-      .from(tasksTable)
-      .where(and(eq(tasksTable.id, refs.parentTaskId), eq(tasksTable.userId, userId)))
-      .get();
-    if (!ownedParent) return 'Parent task not found';
-  }
-
-  if (refs.budgetId) {
-    const ownedBudget = await db
-      .select({ id: budgetsTable.id })
-      .from(budgetsTable)
-      .where(and(eq(budgetsTable.id, refs.budgetId), eq(budgetsTable.userId, userId)))
-      .get();
-    if (!ownedBudget) return 'Budget not found';
-  }
+  if (refs.parentTaskId && !ownedParent) return 'Parent task not found';
+  if (refs.budgetId && !ownedBudget) return 'Budget not found';
 
   return null;
 }

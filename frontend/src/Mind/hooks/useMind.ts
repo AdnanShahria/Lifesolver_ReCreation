@@ -18,6 +18,7 @@ export const MIND_KEYS = {
   all: ['mind'] as const,
   notes: (params?: Record<string, string | undefined>) =>
     ['mind', 'notes', params ?? {}] as const,
+  noteDetail: (id: string) => ['mind', 'note', id] as const,
   folders: () => ['mind', 'folders'] as const,
   flashcards: (params?: Record<string, string | undefined>) =>
     ['mind', 'flashcards', params ?? {}] as const,
@@ -76,6 +77,7 @@ export function useMindNotes(filters: {
     queryFn: async () => {
       const sp = new URLSearchParams();
       sp.set('view', backendView);
+      sp.set('lite', '1');
       if (filters.folderId) sp.set('folderId', filters.folderId);
       if (filters.search?.trim()) sp.set('search', filters.search.trim());
       if (filters.studySubject?.trim()) sp.set('studySubject', filters.studySubject.trim());
@@ -88,6 +90,24 @@ export function useMindNotes(filters: {
     },
     staleTime: 20_000,
   });
+}
+
+export async function fetchMindNoteDetail(
+  queryClient: ReturnType<typeof useQueryClient>,
+  noteId: string,
+): Promise<NoteItem | null> {
+  try {
+    return await queryClient.fetchQuery({
+      queryKey: MIND_KEYS.noteDetail(noteId),
+      queryFn: async () => {
+        const res = await api.get<{ note: NoteItem }>(`/api/mind/notes/${noteId}`);
+        return res.note;
+      },
+      staleTime: 60_000,
+    });
+  } catch {
+    return null;
+  }
 }
 
 export function useMindFolders() {
@@ -209,7 +229,12 @@ export function useMindMutations() {
       const res = await api.post<{ note: NoteItem }>('/api/mind/notes', input);
       return res.note;
     },
-    onSuccess: invalidateMind,
+    onSuccess: (created) => {
+      if (created?.id) {
+        queryClient.setQueryData(MIND_KEYS.noteDetail(created.id), created);
+      }
+      invalidateMind();
+    },
   });
 
   const updateNote = useMutation({
@@ -245,6 +270,11 @@ export function useMindMutations() {
         queryClient.setQueryData(key, val);
       });
     },
+    onSuccess: (updated) => {
+      if (updated?.id) {
+        queryClient.setQueryData(MIND_KEYS.noteDetail(updated.id), updated);
+      }
+    },
     onSettled: invalidateMind,
   });
 
@@ -267,6 +297,11 @@ export function useMindMutations() {
       ctx?.previous?.forEach(([key, val]) => {
         queryClient.setQueryData(key, val);
       });
+    },
+    onSuccess: (updated) => {
+      if (updated?.id) {
+        queryClient.setQueryData(MIND_KEYS.noteDetail(updated.id), updated);
+      }
     },
     onSettled: invalidateMind,
   });
@@ -439,6 +474,11 @@ export function useMindMutations() {
       ctx?.previous?.forEach(([key, val]) => {
         queryClient.setQueryData(key, val);
       });
+    },
+    onSuccess: (updated) => {
+      if (updated?.id) {
+        queryClient.setQueryData(MIND_KEYS.noteDetail(updated.id), updated);
+      }
     },
     onSettled: invalidateMind,
   });

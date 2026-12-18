@@ -5,6 +5,7 @@ import { getDb } from '../_core/db';
 import { usersTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { bumpDomainVersion } from '../_core/cache';
 import { hashPassword, verifyPassword } from './crypto';
 import type { Env, AppVariables } from '../types';
 
@@ -41,6 +42,7 @@ profileRoute.put('/profile', authMiddleware, async (c) => {
 
     if (Object.keys(updates).length > 0) {
       await db.update(usersTable).set(updates).where(eq(usersTable.id, userId));
+      await bumpDomainVersion(c.env, userId, 'profile');
     }
 
     const updatedUser = await db
@@ -124,6 +126,7 @@ profileRoute.delete('/account', authMiddleware, async (c) => {
 
     // Delete user (foreign key cascades will clean up settings, subscriptions, and module records)
     await db.delete(usersTable).where(eq(usersTable.id, userId));
+    await bumpDomainVersion(c.env, userId, 'profile');
 
     return jsonOk(c, { message: 'User account and associated data successfully deleted.' });
   } catch (error: any) {

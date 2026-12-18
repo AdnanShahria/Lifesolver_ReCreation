@@ -89,7 +89,28 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-export function formatNoteResponse(row: Note) {
+function projectCanvasData(
+  raw: string | null | undefined,
+  lite: boolean
+): Record<string, unknown> | null {
+  const parsed = parseJsonSafe<Record<string, unknown> | null>(raw, null);
+  if (!parsed || !lite) return parsed;
+  const pages = Array.isArray(parsed.pages) ? parsed.pages : [];
+  return {
+    version: parsed.version ?? 1,
+    activePageIndex: parsed.activePageIndex ?? 0,
+    darkPaper: Boolean(parsed.darkPaper),
+    darkBackdrop: parsed.darkBackdrop ?? true,
+    sourcePdfName: parsed.sourcePdfName,
+    sourcePdfUrl: parsed.sourcePdfUrl,
+    sourcePdfPageCount: parsed.sourcePdfPageCount,
+    pageCount: pages.length,
+    deferred: true,
+    pages: []
+  };
+}
+
+export function formatNoteResponse(row: Note, opts?: { lite?: boolean }) {
   return {
     id: row.id,
     folderId: row.folderId ?? null,
@@ -97,7 +118,7 @@ export function formatNoteResponse(row: Note) {
     content: row.content ?? '',
     noteType: row.noteType || 'note',
     checklist: parseJsonSafe<Array<{ id: string; text: string; checked: boolean }>>(row.checklistJson, []),
-    canvasData: parseJsonSafe<Record<string, unknown> | null>(row.canvasJson, null),
+    canvasData: projectCanvasData(row.canvasJson, Boolean(opts?.lite)),
     paperPattern: row.paperPattern || 'none',
     paperColor: row.paperColor || '#FFFFFF',
     studySubject: row.studySubject ?? null,
@@ -312,13 +333,12 @@ mindNotesRoute.get('/', async (c) => {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
 
-    await ensureStarterNotes(db, userId);
-
     const view = (c.req.query('view') || 'all').toLowerCase();
     const folderId = c.req.query('folderId');
     const search = (c.req.query('search') || '').trim().toLowerCase();
     const tag = (c.req.query('tag') || '').trim().toLowerCase();
     const studySubject = (c.req.query('studySubject') || '').trim().toLowerCase();
+    const lite = c.req.query('lite') === '1' || c.req.query('lite') === 'true';
     const limit = Math.min(Math.max(Number(c.req.query('limit') || 200), 1), 500);
 
     const conditions = [eq(notesTable.userId, userId)];
@@ -366,18 +386,27 @@ mindNotesRoute.get('/', async (c) => {
       }
     }
 
-    const [rows, counts] = await Promise.all([
-      db
-        .select()
-        .from(notesTable)
-        .where(and(...conditions))
-        .orderBy(desc(notesTable.isPinned), desc(notesTable.updatedAt), desc(notesTable.createdAt))
-        .limit(limit)
-        .all(),
-      computeCounts(db, userId)
-    ]);
+    const loadNotesAndCounts = () =>
+      Promise.all([
+        db
+          .select()
+          .from(notesTable)
+          .where(and(...conditions))
+          .orderBy(desc(notesTable.isPinned), desc(notesTable.updatedAt), desc(notesTable.createdAt))
+          .limit(limit)
+          .all(),
+        computeCounts(db, userId)
+      ]);
 
-    let formatted = rows.map(formatNoteResponse);
+    let [rows, counts] = await loadNotesAndCounts();
+
+    // Only seed starter notes when user has zero notes across all states (saves 1 D1 query on every GET)
+    if (counts.all === 0 && counts.archived === 0 && counts.trash === 0) {
+      await ensureStarterNotes(db, userId);
+      [rows, counts] = await loadNotesAndCounts();
+    }
+
+    let formatted = rows.map((row) => formatNoteResponse(row, { lite }));
     const subjects = Array.from(
       new Set(
         formatted
@@ -495,37 +524,35 @@ mindNotesRoute.post('/', async (c) => {
       return jsonError(c, 'Canvas payload exceeds maximum allowed size', 'PAYLOAD_TOO_LARGE', 400);
     }
 
-    await db.insert(notesTable).values({
-      id,
-      userId,
-      folderId: data.folderId ?? null,
-      title,
-      content: data.content,
-      noteType: data.noteType,
-      checklistJson: data.checklist ? JSON.stringify(data.checklist) : null,
-      canvasJson,
-      paperPattern: data.paperPattern,
-      paperColor: data.paperColor,
-      studySubject: data.studySubject ?? null,
-      aiSummary: data.aiSummary ?? null,
-      markedSnippet: data.markedSnippet ?? null,
-      tags: JSON.stringify(data.tags),
-      isPinned: toBoolInt(data.isPinned) ?? 0,
-      isFavorite: toBoolInt(data.isFavorite) ?? 0,
-      isImportant: toBoolInt(data.isImportant) ?? 0,
-      color: data.color,
-      isArchived: 0,
-      isTrashed: 0,
-      serialNumber: 0,
-      lastOpenedAt: now,
-      createdAt: now,
-      updatedAt: now
-    });
-
     const created = await db
-      .select()
-      .from(notesTable)
-      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .insert(notesTable)
+      .values({
+        id,
+        userId,
+        folderId: data.folderId ?? null,
+        title,
+        content: data.content,
+        noteType: data.noteType,
+        checklistJson: data.checklist ? JSON.stringify(data.checklist) : null,
+        canvasJson,
+        paperPattern: data.paperPattern,
+        paperColor: data.paperColor,
+        studySubject: data.studySubject ?? null,
+        aiSummary: data.aiSummary ?? null,
+        markedSnippet: data.markedSnippet ?? null,
+        tags: JSON.stringify(data.tags),
+        isPinned: toBoolInt(data.isPinned) ?? 0,
+        isFavorite: toBoolInt(data.isFavorite) ?? 0,
+        isImportant: toBoolInt(data.isImportant) ?? 0,
+        color: data.color,
+        isArchived: 0,
+        isTrashed: 0,
+        serialNumber: 0,
+        lastOpenedAt: now,
+        createdAt: now,
+        updatedAt: now
+      })
+      .returning()
       .get();
 
     return jsonOk(c, { note: formatNoteResponse(created!) }, 201);
@@ -547,16 +574,6 @@ mindNotesRoute.put('/:id', async (c) => {
     }
 
     const db = getDb(c.env);
-    const existing = await db
-      .select()
-      .from(notesTable)
-      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
-      .get();
-
-    if (!existing) {
-      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
-    }
-
     const data = parsed.data;
     const now = new Date().toISOString();
     const updates: Partial<typeof notesTable.$inferInsert> = {
@@ -603,18 +620,18 @@ mindNotesRoute.put('/:id', async (c) => {
     if (data.isTrashed !== undefined) updates.isTrashed = toBoolInt(data.isTrashed);
     if (data.touchLastOpened) updates.lastOpenedAt = now;
 
-    await db
+    const updated = await db
       .update(notesTable)
       .set(updates)
-      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)));
-
-    const updated = await db
-      .select()
-      .from(notesTable)
       .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .returning()
       .get();
 
-    return jsonOk(c, { note: formatNoteResponse(updated!) });
+    if (!updated) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    return jsonOk(c, { note: formatNoteResponse(updated) });
   } catch (err) {
     console.error('PUT /api/mind/notes/:id error:', err);
     return jsonError(c, 'Failed to update note', 'NOTE_UPDATE_ERROR', 500);

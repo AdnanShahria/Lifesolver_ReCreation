@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { authMiddleware } from '../_core/auth.middleware';
+import { createDomainCacheMiddleware } from '../_core/cache';
 import { bootstrapRoute } from './Bootstrap';
 import { accountsRoute } from './Accounts';
 import { transfersRoute } from './Transfers';
@@ -13,6 +15,9 @@ import { templatesRoute } from './Templates';
 import type { Env, AppVariables } from '../types';
 
 export const financeRouter = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+financeRouter.use('*', authMiddleware);
+financeRouter.use('*', createDomainCacheMiddleware('finance', { ttlSeconds: 120 }));
 
 financeRouter.route('/', bootstrapRoute);
 financeRouter.route('/', accountsRoute);

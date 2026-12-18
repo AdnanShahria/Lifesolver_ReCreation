@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { authMiddleware } from '../_core/auth.middleware';
+import { createDomainCacheMiddleware } from '../_core/cache';
 import { mindNotesRoute } from './Notes';
 import { mindFoldersRoute } from './Folders';
 import { mindFlashcardsRoute } from './Flashcards';
@@ -7,6 +9,15 @@ import { mindFilesRoute } from './Files';
 import type { Env, AppVariables } from '../types';
 
 export const mindRouter = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+mindRouter.use('*', authMiddleware);
+mindRouter.use(
+  '*',
+  createDomainCacheMiddleware('mind', {
+    ttlSeconds: 120,
+    skipPaths: ['/files']
+  })
+);
 
 mindRouter.route('/notes', mindNotesRoute);
 mindRouter.route('/folders', mindFoldersRoute);
