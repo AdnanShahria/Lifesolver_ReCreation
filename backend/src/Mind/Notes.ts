@@ -20,27 +20,28 @@ mindNotesRoute.use('*', authMiddleware);
 
 const NOTE_TYPES = ['note', 'checklist', 'study_canvas'] as const;
 const PAPER_PATTERNS = ['none', 'lined', 'college', 'grid', 'dots', 'cornell', 'staffs'] as const;
+const MAX_CANVAS_JSON_BYTES = 1_800_000;
 
 const checklistItemSchema = z.object({
-  id: z.string().min(1),
-  text: z.string(),
+  id: z.string().min(1).max(120),
+  text: z.string().max(2_000),
   checked: z.boolean().default(false)
 });
 
 const createNoteSchema = z.object({
   title: z.string().trim().max(240).optional().default(''),
-  content: z.string().optional().default(''),
+  content: z.string().max(200_000).optional().default(''),
   noteType: z.enum(NOTE_TYPES).default('note'),
-  folderId: z.string().optional().nullable(),
-  checklist: z.array(checklistItemSchema).optional(),
+  folderId: z.string().max(120).optional().nullable(),
+  checklist: z.array(checklistItemSchema).max(500).optional(),
   canvasData: z.unknown().optional().nullable(),
   paperPattern: z.enum(PAPER_PATTERNS).default('none'),
-  paperColor: z.string().trim().default('#FFFFFF'),
+  paperColor: z.string().trim().max(32).default('#FFFFFF'),
   studySubject: z.string().trim().max(120).optional().nullable(),
-  aiSummary: z.string().optional().nullable(),
-  markedSnippet: z.string().optional().nullable(),
-  tags: z.array(z.string().trim()).optional().default([]),
-  color: z.string().trim().default('default'),
+  aiSummary: z.string().max(50_000).optional().nullable(),
+  markedSnippet: z.string().max(10_000).optional().nullable(),
+  tags: z.array(z.string().trim().max(50)).max(30).optional().default([]),
+  color: z.string().trim().max(32).default('default'),
   isPinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false),
   isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false),
   isImportant: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false)
@@ -48,18 +49,18 @@ const createNoteSchema = z.object({
 
 const updateNoteSchema = z.object({
   title: z.string().trim().max(240).optional(),
-  content: z.string().optional(),
+  content: z.string().max(200_000).optional(),
   noteType: z.enum(NOTE_TYPES).optional(),
-  folderId: z.string().optional().nullable(),
-  checklist: z.array(checklistItemSchema).optional().nullable(),
+  folderId: z.string().max(120).optional().nullable(),
+  checklist: z.array(checklistItemSchema).max(500).optional().nullable(),
   canvasData: z.unknown().optional().nullable(),
   paperPattern: z.enum(PAPER_PATTERNS).optional(),
-  paperColor: z.string().trim().optional(),
+  paperColor: z.string().trim().max(32).optional(),
   studySubject: z.string().trim().max(120).optional().nullable(),
-  aiSummary: z.string().optional().nullable(),
-  markedSnippet: z.string().optional().nullable(),
-  tags: z.array(z.string().trim()).optional(),
-  color: z.string().trim().optional(),
+  aiSummary: z.string().max(50_000).optional().nullable(),
+  markedSnippet: z.string().max(10_000).optional().nullable(),
+  tags: z.array(z.string().trim().max(50)).max(30).optional(),
+  color: z.string().trim().max(32).optional(),
   isPinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
   isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
   isImportant: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
@@ -69,7 +70,7 @@ const updateNoteSchema = z.object({
 });
 
 const batchSchema = z.object({
-  noteIds: z.array(z.string().min(1)).min(1),
+  noteIds: z.array(z.string().min(1).max(120)).min(1).max(100),
   action: z.enum(['pin', 'unpin', 'important', 'unimportant', 'archive', 'unarchive', 'trash', 'restore', 'delete', 'move', 'color']),
   data: z.record(z.string(), z.unknown()).optional()
 });
@@ -489,6 +490,11 @@ mindNotesRoute.post('/', async (c) => {
         }
       : data.canvasData;
 
+    const canvasJson = defaultCanvas ? JSON.stringify(defaultCanvas) : null;
+    if (canvasJson && new TextEncoder().encode(canvasJson).byteLength > MAX_CANVAS_JSON_BYTES) {
+      return jsonError(c, 'Canvas payload exceeds maximum allowed size', 'PAYLOAD_TOO_LARGE', 400);
+    }
+
     await db.insert(notesTable).values({
       id,
       userId,
@@ -497,7 +503,7 @@ mindNotesRoute.post('/', async (c) => {
       content: data.content,
       noteType: data.noteType,
       checklistJson: data.checklist ? JSON.stringify(data.checklist) : null,
-      canvasJson: defaultCanvas ? JSON.stringify(defaultCanvas) : null,
+      canvasJson,
       paperPattern: data.paperPattern,
       paperColor: data.paperColor,
       studySubject: data.studySubject ?? null,
@@ -560,12 +566,28 @@ mindNotesRoute.put('/:id', async (c) => {
     if (data.title !== undefined) updates.title = data.title || 'Untitled Note';
     if (data.content !== undefined) updates.content = data.content;
     if (data.noteType !== undefined) updates.noteType = data.noteType;
-    if (data.folderId !== undefined) updates.folderId = data.folderId;
+    if (data.folderId !== undefined) {
+      if (data.folderId) {
+        const folder = await db
+          .select({ id: noteFoldersTable.id })
+          .from(noteFoldersTable)
+          .where(and(eq(noteFoldersTable.id, data.folderId), eq(noteFoldersTable.userId, userId)))
+          .get();
+        if (!folder) {
+          return jsonError(c, 'Folder not found', 'FOLDER_NOT_FOUND', 404);
+        }
+      }
+      updates.folderId = data.folderId;
+    }
     if (data.checklist !== undefined) {
       updates.checklistJson = data.checklist ? JSON.stringify(data.checklist) : null;
     }
     if (data.canvasData !== undefined) {
-      updates.canvasJson = data.canvasData ? JSON.stringify(data.canvasData) : null;
+      const nextCanvasJson = data.canvasData ? JSON.stringify(data.canvasData) : null;
+      if (nextCanvasJson && new TextEncoder().encode(nextCanvasJson).byteLength > MAX_CANVAS_JSON_BYTES) {
+        return jsonError(c, 'Canvas payload exceeds maximum allowed size', 'PAYLOAD_TOO_LARGE', 400);
+      }
+      updates.canvasJson = nextCanvasJson;
     }
     if (data.paperPattern !== undefined) updates.paperPattern = data.paperPattern;
     if (data.paperColor !== undefined) updates.paperColor = data.paperColor;
@@ -649,11 +671,24 @@ mindNotesRoute.post('/batch', async (c) => {
         updates.isTrashed = 0;
         updates.isArchived = 0;
         break;
-      case 'move':
-        updates.folderId = typeof data?.folderId === 'string' && data.folderId.length > 0
-          ? data.folderId
-          : null;
+      case 'move': {
+        const targetFolderId =
+          typeof data?.folderId === 'string' && data.folderId.length > 0
+            ? data.folderId
+            : null;
+        if (targetFolderId) {
+          const folder = await db
+            .select({ id: noteFoldersTable.id })
+            .from(noteFoldersTable)
+            .where(and(eq(noteFoldersTable.id, targetFolderId), eq(noteFoldersTable.userId, userId)))
+            .get();
+          if (!folder) {
+            return jsonError(c, 'Folder not found', 'FOLDER_NOT_FOUND', 404);
+          }
+        }
+        updates.folderId = targetFolderId;
         break;
+      }
       case 'color':
         updates.color = typeof data?.color === 'string' ? data.color : 'default';
         break;

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
 import { useTheme } from '../_core/ThemeContext';
+import { useAuth } from '../_core/AuthContext';
 import { Sidebar } from '../_core/Sidebar';
 import { PillTab, PillTabList } from '@/components/base/tabs/pill-tab';
 import {
@@ -54,6 +55,8 @@ import {
   StudyCanvasStudio,
   rasterizePdfToStudyPages,
 } from './components/StudyCanvasStudio';
+import { dehydrateCanvasForCloud } from './utils/studyCache';
+import { MAX_PDF_UPLOAD_BYTES } from './utils/studyMedia';
 import { FlashcardsDeckView } from './components/FlashcardsDeckView';
 import { McqVaultView } from './components/McqVaultView';
 import { ImportantBentoView } from './components/ImportantBentoView';
@@ -202,6 +205,7 @@ function getWhiteboardPreviewStyle(
 
 export const MindPage: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
+  const { user } = useAuth();
   const mind = useMind();
 
   // Layout & UI state
@@ -278,6 +282,10 @@ export const MindPage: React.FC = () => {
 
   const handleUploadPdfFile = async (folderId: string | null, file: File) => {
     if (isUploadingPdf) return;
+    if (file.size > MAX_PDF_UPLOAD_BYTES) {
+      toast.error('PDF must be 20MB or smaller');
+      return;
+    }
     setIsUploadingPdf(true);
     try {
       const [uploaded, rasterized] = await Promise.all([
@@ -290,6 +298,19 @@ export const MindPage: React.FC = () => {
         return;
       }
 
+      const rawCanvasData = {
+        version: 1,
+        activePageIndex: 0,
+        darkPaper: false,
+        darkBackdrop: true,
+        sourcePdfName: file.name,
+        sourcePdfUrl: uploaded?.url,
+        sourcePdfPageCount: rasterized.totalPages,
+        pages: rasterized.pages,
+      };
+      const { payload: cloudCanvasData } =
+        await dehydrateCanvasForCloud(rawCanvasData);
+
       const cleanTitle = file.name.replace(/\.pdf$/i, '').trim() || 'PDF Study Notebook';
       const created = await mind.createNote.mutateAsync({
         title: cleanTitle,
@@ -300,16 +321,7 @@ export const MindPage: React.FC = () => {
         paperPattern: 'none',
         paperColor: '#FFFFFF',
         color: 'indigo',
-        canvasData: {
-          version: 1,
-          activePageIndex: 0,
-          darkPaper: false,
-          darkBackdrop: true,
-          sourcePdfName: file.name,
-          sourcePdfUrl: uploaded?.url,
-          sourcePdfPageCount: rasterized.totalPages,
-          pages: rasterized.pages,
-        },
+        canvasData: cloudCanvasData,
       });
 
       if (folderId) {
@@ -1367,6 +1379,7 @@ export const MindPage: React.FC = () => {
       <StudyCanvasStudio
         isOpen={studyStudioState.open}
         note={studyStudioState.note}
+        ownerId={user?.id ?? null}
         defaultFolderId={mind.activeFolderId}
         defaultSubject={mind.activeSubject}
         defaultPaperPattern={studyStudioState.defaultPaperPattern}

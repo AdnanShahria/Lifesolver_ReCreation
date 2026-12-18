@@ -26,6 +26,7 @@ import '../models/mind_enums.dart';
 import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
+import '../services/mind_local_cache.dart';
 import '../widgets/mind_ui_library.dart';
 
 const double _kPageVerticalSpacing = 18.0;
@@ -50,7 +51,8 @@ class StudyCanvasScreen extends ConsumerStatefulWidget {
   ConsumerState<StudyCanvasScreen> createState() => _StudyCanvasScreenState();
 }
 
-class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
+class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
+    with WidgetsBindingObserver {
   late NoteItem _note;
   late StudyDocument _doc;
   late TextEditingController _titleController;
@@ -97,8 +99,11 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
 
   // Save & UI state
   Timer? _autoSaveTimer;
+  Timer? _cloudSyncTimer;
   bool _isDirty = false;
+  bool _pendingCloudSync = false;
   bool _isSaving = false;
+  String? _ownerId;
   bool _isSummarizing = false;
   bool _isImportingPdf = false;
   bool _showToolOptions = false;
@@ -111,7 +116,9 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _note = widget.initialNote;
+    _ownerId = ref.read(authProvider).valueOrNull?.user?.id;
     _doc = _note.parseStudyDocument();
     _activePageIndex = _doc.activePageIndex.clamp(0, _doc.pages.length - 1);
     _titleController = TextEditingController(text: _note.title);
@@ -133,12 +140,77 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
       if (_activePageIndex > 0) {
         _jumpToPage(_activePageIndex, animate: false);
       }
+      unawaited(_restoreLocalDraftIfNewer());
     });
+  }
+
+  Future<void> _restoreLocalDraftIfNewer() async {
+    try {
+      final draft = await MindLocalCache.loadDraft(
+        ownerId: _ownerId,
+        noteId: _note.id,
+      );
+      if (!mounted) return;
+      final serverUpdatedMs =
+          DateTime.tryParse(_note.updatedAt ?? '')?.millisecondsSinceEpoch ?? 0;
+      final draftSavedMs = (draft?['savedAtMs'] as num?)?.toInt() ?? 0;
+      final draftPending = draft?['pendingCloudSync'] == true;
+
+      if (draft != null &&
+          draft['canvasData'] is Map &&
+          (draftPending || draftSavedMs > serverUpdatedMs + 1000)) {
+        final rawCanvas = Map<String, dynamic>.from(draft['canvasData'] as Map);
+        final hydrated = await MindLocalCache.hydrateCanvas(rawCanvas);
+        if (!mounted) return;
+        final nextDoc = StudyDocument.fromDynamic(hydrated);
+        setState(() {
+          _doc = nextDoc;
+          _activePageIndex = _doc.activePageIndex.clamp(0, _doc.pages.length - 1);
+          final draftTitle = draft['title']?.toString();
+          if (draftTitle != null && draftTitle.isNotEmpty) {
+            _titleController.text = draftTitle;
+          }
+          _pendingCloudSync = draftPending;
+          _isDirty = draftPending;
+        });
+        return;
+      }
+
+      if (_note.canvasData != null) {
+        final hydrated = await MindLocalCache.hydrateCanvas(_note.canvasData!);
+        if (!mounted) return;
+        setState(() {
+          _doc = StudyDocument.fromDynamic(hydrated);
+          _activePageIndex = _doc.activePageIndex.clamp(0, _doc.pages.length - 1);
+        });
+      }
+    } catch (_) {
+      // Ignore draft hydration failures
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      if (_isDirty) {
+        unawaited(_saveLocalNow(pendingCloudSync: true));
+      }
+      if (_pendingCloudSync) {
+        unawaited(_saveNow(silent: true));
+      }
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoSaveTimer?.cancel();
+    _cloudSyncTimer?.cancel();
+    if (_isDirty) {
+      unawaited(_saveLocalNow(pendingCloudSync: true));
+    }
     _shapePreviewTimer?.cancel();
     _studyTicker?.cancel();
     _transformCtrl.removeListener(_onTransformChanged);
@@ -254,26 +326,53 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
 
   void _scheduleAutoSave() {
     _isDirty = true;
+    _pendingCloudSync = true;
     _autoSaveTimer?.cancel();
-    _autoSaveTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) _saveNow(silent: true);
+    _autoSaveTimer = Timer(const Duration(milliseconds: 700), () {
+      if (mounted) {
+        unawaited(_saveLocalNow(pendingCloudSync: true));
+      }
     });
+    _cloudSyncTimer ??= Timer(const Duration(seconds: 30), () {
+      _cloudSyncTimer = null;
+      if (mounted && _pendingCloudSync) {
+        unawaited(_saveNow(silent: true));
+      }
+    });
+  }
+
+  Future<void> _saveLocalNow({bool pendingCloudSync = true}) async {
+    _doc.activePageIndex = _activePageIndex;
+    _doc.darkPaper = ref.read(mindSmartInvertProvider);
+    final cleanTitle = _titleController.text.trim().isEmpty
+        ? 'Untitled Study Notebook'
+        : _titleController.text.trim();
+    await MindLocalCache.saveDraft(
+      ownerId: _ownerId,
+      noteId: _note.id,
+      title: cleanTitle,
+      canvasData: _doc.toJson(),
+      pendingCloudSync: pendingCloudSync,
+    );
   }
 
   Future<void> _saveNow({bool silent = false}) async {
     if (_isSaving) return;
     _autoSaveTimer?.cancel();
+    _cloudSyncTimer?.cancel();
+    _cloudSyncTimer = null;
     if (mounted) setState(() => _isSaving = true);
     try {
-      _doc.activePageIndex = _activePageIndex;
-      _doc.darkPaper = ref.read(mindSmartInvertProvider);
+      await _saveLocalNow(pendingCloudSync: true);
+      final rawCanvas = _doc.toJson();
+      final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(rawCanvas);
       final updated = await ref.read(mindNotesProvider.notifier).updateNote(
             _note.id,
             title: _titleController.text.trim().isEmpty
                 ? 'Untitled Study Notebook'
                 : _titleController.text.trim(),
             noteType: NoteType.studyCanvas,
-            canvasData: _doc.toJson(),
+            canvasData: dehydrated.payload,
             paperPattern: _activePage.paperPattern,
             paperColor:
                 '#${_activePage.paperColorValue.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}',
@@ -282,9 +381,12 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
       if (mounted) {
         _note = updated;
         _isDirty = false;
+        _pendingCloudSync = false;
       }
+      await _saveLocalNow(pendingCloudSync: false);
     } catch (_) {
-      // Keep dirty flag so retry happens on next edit/exit
+      // Keep local draft + pendingCloudSync so next 30s batch syncs automatically
+      _pendingCloudSync = true;
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -896,8 +998,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 82,
-        maxWidth: 1400,
+        imageQuality: 92,
+        maxWidth: 1920,
       );
       if (picked == null || !mounted) return;
       final bytes = await picked.readAsBytes();
@@ -957,6 +1059,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
         }
         return;
       }
+      if (pdfBytes.length > MindLocalCache.maxPdfUploadBytes) {
+        if (themedCtx.mounted) {
+          ScaffoldMessenger.of(themedCtx).showSnackBar(
+            const SnackBar(content: Text('PDF must be 20MB or smaller.')),
+          );
+        }
+        return;
+      }
 
       setState(() => _isImportingPdf = true);
 
@@ -968,8 +1078,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen> {
         if (!mounted) return;
         pdfIdx++;
         final pngBytes = await raster.toPng();
-        final dataUri = 'data:image/png;base64,${base64Encode(pngBytes)}';
-        await StudyImageCache.loadAndCache(dataUri, predecodedBytes: pngBytes);
+        final compressed = await MindLocalCache.compressRasterPage(pngBytes);
+        final dataUri =
+            'data:${compressed.mimeType};base64,${base64Encode(compressed.bytes)}';
+        await StudyImageCache.loadAndCache(
+          dataUri,
+          predecodedBytes: compressed.bytes,
+        );
 
         const double pageW = 1000.0;
         final aspect = raster.width > 0 ? raster.height / raster.width : 1.414;

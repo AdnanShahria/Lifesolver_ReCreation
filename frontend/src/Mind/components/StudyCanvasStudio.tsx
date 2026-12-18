@@ -45,6 +45,22 @@ import {
 import { cx } from '@/utils/cx';
 import { toast } from '@/components/base/toast/toast';
 import { uploadStudyFile } from '../hooks/useMind';
+import {
+  MAX_PDF_UPLOAD_BYTES,
+  compressCanvasToOptimalDataUrl,
+  compressImageFile,
+  formatBytes,
+} from '../utils/studyMedia';
+import {
+  IDB_MEDIA_PREFIX,
+  clearStudyDraft,
+  dehydrateCanvasForCloud,
+  hydrateCanvasPages,
+  loadStudyDraft,
+  requestPersistentStorage,
+  saveStudyDraft,
+  type StudyDraftSnapshot,
+} from '../utils/studyCache';
 import type {
   CanvasComment,
   CanvasImage,
@@ -124,6 +140,9 @@ export async function rasterizePdfToStudyPages(
   file: File,
   maxPages = 40,
 ): Promise<{ pages: StudyPageData[]; totalPages: number }> {
+  if (file.size > MAX_PDF_UPLOAD_BYTES) {
+    throw new Error('PDF must be 20MB or smaller');
+  }
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   const totalPages = pdf.numPages;
@@ -134,7 +153,7 @@ export async function rasterizePdfToStudyPages(
     const pdfPage = await pdf.getPage(i);
     const baseViewport = pdfPage.getViewport({ scale: 1.6 });
     const renderScale =
-      baseViewport.width > 2400 ? (1.6 * 2400) / baseViewport.width : 1.6;
+      baseViewport.width > 1800 ? (1.6 * 1800) / baseViewport.width : 1.6;
     const viewport =
       renderScale === 1.6 ? baseViewport : pdfPage.getViewport({ scale: renderScale });
 
@@ -152,7 +171,11 @@ export async function rasterizePdfToStudyPages(
       }).promise;
     }
 
-    const dataUrl = offscreen.toDataURL('image/jpeg', 0.86);
+    const dataUrl = compressCanvasToOptimalDataUrl(offscreen, {
+      maxBytes: 360_000,
+      initialQuality: 0.9,
+      minQuality: 0.78,
+    });
     const pageW = PAGE_WIDTH;
     const pageH = Math.max(
       400,
@@ -1072,6 +1095,7 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
 interface StudyCanvasStudioProps {
   isOpen: boolean;
   note: NoteItem | null;
+  ownerId?: string | null;
   defaultFolderId?: string | null;
   defaultSubject?: string | null;
   defaultPaperPattern?: PaperPattern;
@@ -1095,6 +1119,7 @@ interface StudyCanvasStudioProps {
 export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   isOpen,
   note,
+  ownerId = null,
   defaultFolderId = null,
   defaultSubject = null,
   defaultPaperPattern = 'cornell',
@@ -1114,6 +1139,10 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [pages, setPages] = useState<StudyPageData[]>([createBlankPage('cornell')]);
   const [activePageIndex, setActivePageIndex] = useState(0);
+  const [cacheStatus, setCacheStatus] = useState<
+    'idle' | 'cached' | 'synced' | 'offline-saved'
+  >('idle');
+  const hasHydratedRef = useRef(false);
 
   // Independent 2-way Paper Sheet vs Outer Surround Dark/Light Toggles
   const [darkPaper, setDarkPaper] = useState(false);
@@ -1247,14 +1276,22 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     lastMidY: number;
   } | null>(null);
 
-  // Hydrate when opened
+  // Hydrate when opened (+ restore Hard Cache IndexedDB draft/media)
   useEffect(() => {
     if (!isOpen) {
+      hasHydratedRef.current = false;
       if (document.fullscreenElement) {
         document.exitFullscreen?.().catch(() => {});
       }
       return;
     }
+
+    let cancelled = false;
+    hasHydratedRef.current = false;
+    setCacheStatus('idle');
+    void requestPersistentStorage();
+
+    let basePages: StudyPageData[] = [];
     if (note) {
       setNoteId(note.id);
       setTitle(note.title || 'Untitled Study Notebook');
@@ -1268,22 +1305,21 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
 
       const rawPages = note.canvasData?.pages;
       if (Array.isArray(rawPages) && rawPages.length > 0) {
-        setPages(
-          rawPages.map((p, idx) => ({
-            id: p.id || crypto.randomUUID(),
-            width: p.width || PAGE_WIDTH,
-            height: p.height || PAGE_HEIGHT,
-            paperPattern: p.paperPattern || note.paperPattern || 'lined',
-            paperColor: p.paperColor || note.paperColor || '#FFFFFF',
-            strokes: Array.isArray(p.strokes) ? p.strokes : [],
-            images: Array.isArray(p.images) ? p.images : [],
-            textBoxes: Array.isArray(p.textBoxes) ? p.textBoxes : [],
-            isBookmarked: Boolean(p.isBookmarked),
-            pdfPageNumber: p.pdfPageNumber,
-            outlineTitle: p.outlineTitle || `Page ${idx + 1}`,
-            comments: Array.isArray(p.comments) ? p.comments : [],
-          })),
-        );
+        basePages = rawPages.map((p, idx) => ({
+          id: p.id || crypto.randomUUID(),
+          width: p.width || PAGE_WIDTH,
+          height: p.height || PAGE_HEIGHT,
+          paperPattern: p.paperPattern || note.paperPattern || 'lined',
+          paperColor: p.paperColor || note.paperColor || '#FFFFFF',
+          strokes: Array.isArray(p.strokes) ? p.strokes : [],
+          images: Array.isArray(p.images) ? p.images : [],
+          textBoxes: Array.isArray(p.textBoxes) ? p.textBoxes : [],
+          isBookmarked: Boolean(p.isBookmarked),
+          pdfPageNumber: p.pdfPageNumber,
+          outlineTitle: p.outlineTitle || `Page ${idx + 1}`,
+          comments: Array.isArray(p.comments) ? p.comments : [],
+        }));
+        setPages(basePages);
         const startIdx = Math.min(
           Math.max(0, note.canvasData?.activePageIndex ?? 0),
           rawPages.length - 1,
@@ -1293,7 +1329,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
         setDarkBackdrop(note.canvasData?.darkBackdrop ?? true);
         setIsOutlineOpen(Boolean(note.canvasData?.sourcePdfName));
       } else {
-        setPages([
+        basePages = [
           createBlankPage(
             note.paperPattern && note.paperPattern !== 'none'
               ? note.paperPattern
@@ -1301,7 +1337,8 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             note.paperColor || '#FFFFFF',
             'Page 1',
           ),
-        ]);
+        ];
+        setPages(basePages);
         setActivePageIndex(0);
         setDarkPaper(false);
         setDarkBackdrop(true);
@@ -1317,7 +1354,8 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
       setSourcePdfName(undefined);
       setSourcePdfUrl(undefined);
       setSourcePdfPageCount(undefined);
-      setPages([createBlankPage(defaultPaperPattern, '#FFFFFF', 'Page 1')]);
+      basePages = [createBlankPage(defaultPaperPattern, '#FFFFFF', 'Page 1')];
+      setPages(basePages);
       setActivePageIndex(0);
       setDarkPaper(Boolean(defaultDarkPaper));
       setDarkBackdrop(true);
@@ -1343,7 +1381,179 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     activeStrokeStartRef.current = null;
     isHoveringChromeRef.current = false;
     mouseMoveTrackRef.current = null;
-  }, [isOpen, note, defaultSubject, defaultPaperPattern, defaultTitle, defaultDarkPaper]);
+
+    void (async () => {
+      try {
+        const draft = await loadStudyDraft(ownerId, note?.id ?? null);
+        const noteUpdatedMs = note?.updatedAt ? Date.parse(note.updatedAt) : 0;
+        const shouldRestoreDraft =
+          Boolean(draft && draft.pages.length > 0) &&
+          (!note ||
+            Boolean(draft?.pendingCloudSync) ||
+            (draft?.savedAt ?? 0) > noteUpdatedMs + 1000);
+
+        if (shouldRestoreDraft && draft) {
+          const { pages: restoredPages } = await hydrateCanvasPages(draft.pages);
+          if (cancelled) return;
+          setTitle(draft.title || defaultTitle);
+          setStudySubject(draft.studySubject || '');
+          setIsImportant(Boolean(draft.isImportant));
+          setMarkedSnippet(draft.markedSnippet || '');
+          setPages(restoredPages);
+          setActivePageIndex(
+            Math.min(
+              Math.max(0, draft.activePageIndex || 0),
+              restoredPages.length - 1,
+            ),
+          );
+          setDarkPaper(Boolean(draft.darkPaper));
+          setDarkBackdrop(draft.darkBackdrop ?? true);
+          setSourcePdfName(draft.sourcePdfName);
+          setSourcePdfUrl(draft.sourcePdfUrl);
+          setSourcePdfPageCount(draft.sourcePdfPageCount);
+          if (draft.sourcePdfName) setIsOutlineOpen(true);
+          setCacheStatus(draft.pendingCloudSync ? 'cached' : 'synced');
+          if (draft.pendingCloudSync) {
+            toast.success('Restored locally cached study draft');
+          }
+        } else if (basePages.length > 0) {
+          const { pages: hydrated } = await hydrateCanvasPages(basePages);
+          if (cancelled) return;
+          setPages(hydrated);
+        }
+      } finally {
+        if (!cancelled) {
+          hasHydratedRef.current = true;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      hasHydratedRef.current = false;
+    };
+  }, [
+    isOpen,
+    note,
+    ownerId,
+    defaultSubject,
+    defaultPaperPattern,
+    defaultTitle,
+    defaultDarkPaper,
+  ]);
+
+  const latestDraftRef = useRef<StudyDraftSnapshot>({
+    noteId: null,
+    title: 'Untitled Study Notebook',
+    studySubject: '',
+    isImportant: false,
+    markedSnippet: '',
+    activePageIndex: 0,
+    darkPaper: false,
+    darkBackdrop: true,
+    pages: [],
+    savedAt: 0,
+    pendingCloudSync: true,
+  });
+
+  latestDraftRef.current = {
+    noteId,
+    title,
+    studySubject,
+    isImportant,
+    markedSnippet,
+    activePageIndex,
+    darkPaper,
+    darkBackdrop,
+    sourcePdfName,
+    sourcePdfUrl,
+    sourcePdfPageCount,
+    pages,
+    savedAt: Date.now(),
+    pendingCloudSync: true,
+  };
+
+  const flushLocalDraft = useCallback(
+    async (pendingCloudSync = true) => {
+      if (!isOpen || !hasHydratedRef.current) return;
+      const snap: StudyDraftSnapshot = {
+        ...latestDraftRef.current,
+        savedAt: Date.now(),
+        pendingCloudSync,
+      };
+      await saveStudyDraft(ownerId, snap.noteId, snap);
+      setCacheStatus(pendingCloudSync ? 'cached' : 'synced');
+    },
+    [isOpen, ownerId],
+  );
+
+  // Debounced Hard Cache write after every edit
+  useEffect(() => {
+    if (!isOpen || !hasHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      void flushLocalDraft(true);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    isOpen,
+    noteId,
+    title,
+    studySubject,
+    isImportant,
+    markedSnippet,
+    activePageIndex,
+    darkPaper,
+    darkBackdrop,
+    pages,
+    flushLocalDraft,
+  ]);
+
+  // Immediate Hard Cache flush on tab hide / background kill / page unload
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushLocalDraft(true);
+      }
+    };
+    const handlePageHide = () => {
+      void flushLocalDraft(true);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+    };
+  }, [isOpen, flushLocalDraft]);
+
+  const persistNotebookRef = useRef<(() => Promise<NoteItem | null>) | null>(null);
+
+  // Periodic background batch sync to cloud every 30s + on network reconnect
+  useEffect(() => {
+    if (!isOpen) return;
+    const tryPeriodicCloudSync = () => {
+      if (
+        !hasHydratedRef.current ||
+        isSaving ||
+        !noteId ||
+        (cacheStatus !== 'cached' && cacheStatus !== 'offline-saved') ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        return;
+      }
+      void persistNotebookRef.current?.().catch(() => {});
+    };
+
+    const intervalId = window.setInterval(tryPeriodicCloudSync, 30_000);
+    window.addEventListener('online', tryPeriodicCloudSync);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', tryPeriodicCloudSync);
+    };
+  }, [isOpen, isSaving, noteId, cacheStatus]);
 
   const abortActiveStroke = useCallback(() => {
     isDrawingRef.current = false;
@@ -1548,7 +1758,11 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     if (!isOpen) return;
     for (const page of pages) {
       for (const img of page.images) {
-        if (!imageCacheRef.current.has(img.id) && img.dataUrl) {
+        if (
+          !imageCacheRef.current.has(img.id) &&
+          img.dataUrl &&
+          !img.dataUrl.startsWith(IDB_MEDIA_PREFIX)
+        ) {
           const el = new Image();
           el.onload = () => {
             imageCacheRef.current.set(img.id, el);
@@ -2310,7 +2524,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     setEditingTextBox(null);
   };
 
-  const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -2319,36 +2533,45 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     const pW = targetPage?.width || PAGE_WIDTH;
     const pH = targetPage?.height || PAGE_HEIGHT;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
-      const img = new Image();
-      img.onload = () => {
-        const maxW = pW * 0.72;
-        const maxH = pH * 0.55;
-        const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
-        const w = Math.round(img.width * ratio);
-        const h = Math.round(img.height * ratio);
-        const item: CanvasImage = {
-          id: crypto.randomUUID(),
-          x: Math.round((pW - w) / 2),
-          y: 160,
-          width: w,
-          height: h,
-          dataUrl,
-          name: file.name,
-        };
-        imageCacheRef.current.set(item.id, img);
-        pushHistoryAndMutatePage(targetPageIdx, (page) => ({
-          ...page,
-          images: [...page.images, item],
-        }));
-        toast.success('Slide/image added to page');
+    try {
+      const compressed = await compressImageFile(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Failed to load compressed image'));
+        el.src = compressed.dataUrl;
+      });
+
+      const maxW = pW * 0.72;
+      const maxH = pH * 0.55;
+      const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
+      const w = Math.round(img.width * ratio);
+      const h = Math.round(img.height * ratio);
+      const item: CanvasImage = {
+        id: crypto.randomUUID(),
+        x: Math.round((pW - w) / 2),
+        y: 160,
+        width: w,
+        height: h,
+        dataUrl: compressed.dataUrl,
+        name: file.name,
       };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
+      imageCacheRef.current.set(item.id, img);
+      pushHistoryAndMutatePage(targetPageIdx, (page) => ({
+        ...page,
+        images: [...page.images, item],
+      }));
+
+      if (compressed.finalBytes < compressed.originalBytes) {
+        toast.success(
+          `Image added (${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.finalBytes)})`,
+        );
+      } else {
+        toast.success('Slide/image added to page');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to process image');
+    }
   };
 
   const handleImportPdfInsideStudio = async (
@@ -2419,7 +2642,10 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const persistNotebook = async (): Promise<NoteItem | null> => {
     setIsSaving(true);
     try {
-      const canvasData = buildCanvasPayload();
+      await flushLocalDraft(true);
+      const rawCanvasData = buildCanvasPayload();
+      const { payload: cloudCanvasData, slimmed } =
+        await dehydrateCanvasForCloud(rawCanvasData);
       const firstPattern = pages[0]?.paperPattern || 'cornell';
       const cleanTitle = title.trim() || 'Untitled Study Notebook';
       const cleanSubject = studySubject.trim() || null;
@@ -2434,7 +2660,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
               : 'Study Canvas Notebook',
           noteType: 'study_canvas',
           folderId: defaultFolderId ?? null,
-          canvasData,
+          canvasData: cloudCanvasData,
           paperPattern: firstPattern,
           paperColor: '#FFFFFF',
           studySubject: cleanSubject,
@@ -2443,35 +2669,55 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           color: 'indigo',
         });
         setNoteId(created.id);
+        await clearStudyDraft(ownerId, null);
+        await saveStudyDraft(ownerId, created.id, {
+          ...latestDraftRef.current,
+          noteId: created.id,
+          savedAt: Date.now(),
+          pendingCloudSync: false,
+        });
+        setCacheStatus(slimmed ? 'cached' : 'synced');
+        if (slimmed) {
+          toast.success('Synced to cloud (high-res pages kept in local device cache)');
+        }
         return created;
       }
 
       const updated = await onUpdateNote(noteId, {
         title: cleanTitle,
-        canvasData,
+        canvasData: cloudCanvasData,
         paperPattern: firstPattern,
         studySubject: cleanSubject,
         markedSnippet: markedSnippet.trim() || null,
         isImportant,
         touchLastOpened: true,
       });
+      await flushLocalDraft(false);
+      setCacheStatus(slimmed ? 'cached' : 'synced');
+      if (slimmed) {
+        toast.success('Synced to cloud (high-res pages kept in local device cache)');
+      }
       return updated;
     } finally {
       setIsSaving(false);
     }
   };
 
+  persistNotebookRef.current = persistNotebook;
+
   const handleSaveAndClose = async () => {
     try {
       await persistNotebook();
-      if (document.fullscreenElement) {
-        await document.exitFullscreen?.().catch(() => {});
-      }
-      setIsFullscreen(false);
-      onClose();
     } catch {
-      toast.error('Failed to save study notebook');
+      await flushLocalDraft(true);
+      setCacheStatus('offline-saved');
+      toast.success('Saved safely to device cache (will sync when online/logged in)');
     }
+    if (document.fullscreenElement) {
+      await document.exitFullscreen?.().catch(() => {});
+    }
+    setIsFullscreen(false);
+    onClose();
   };
 
   const handleRunSummarize = async () => {
@@ -2964,6 +3210,35 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             <Download className="size-3.5" />
           </button>
 
+          {/* Hard Cache Status Indicator */}
+          {cacheStatus !== 'idle' && (
+            <span
+              title="Hard Cache active — auto-saved to this device (survives logout & app close)"
+              className={cx(
+                'hidden sm:inline-flex h-8 items-center gap-1.5 rounded-xl border px-2 text-[10px] font-semibold',
+                controlBtn,
+              )}
+            >
+              <span
+                className={cx(
+                  'size-1.5 rounded-full',
+                  cacheStatus === 'synced'
+                    ? 'bg-emerald-500'
+                    : cacheStatus === 'offline-saved'
+                      ? 'bg-amber-500'
+                      : 'bg-cyan-400',
+                )}
+              />
+              <span>
+                {cacheStatus === 'synced'
+                  ? 'Synced'
+                  : cacheStatus === 'offline-saved'
+                    ? 'Local'
+                    : 'Cached'}
+              </span>
+            </span>
+          )}
+
           {/* Save & Done */}
           <button
             type="button"
@@ -3110,7 +3385,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                     >
                       {/* Thumbnail */}
                       <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md border border-white/15 bg-white">
-                        {thumbUrl ? (
+                        {thumbUrl && !thumbUrl.startsWith(IDB_MEDIA_PREFIX) ? (
                           <img
                             src={thumbUrl}
                             alt={`Page ${idx + 1}`}

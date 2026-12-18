@@ -12,6 +12,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
 
+import '../../auth/providers/auth_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
@@ -20,6 +21,7 @@ import '../models/note_folder.dart';
 import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
+import '../services/mind_local_cache.dart';
 import '../widgets/flashcards_view.dart';
 import '../widgets/important_hub_view.dart';
 import '../widgets/mcq_vault_view.dart';
@@ -495,6 +497,12 @@ class _MindScreenState extends ConsumerState<MindScreen>
         );
         return;
       }
+      if (pdfBytes.length > MindLocalCache.maxPdfUploadBytes) {
+        messenger?.showSnackBar(
+          const SnackBar(content: Text('PDF must be 20MB or smaller.')),
+        );
+        return;
+      }
 
       final progressText = ValueNotifier<String>('Preparing PDF pages...');
       bool progressOpen = true;
@@ -566,7 +574,9 @@ class _MindScreenState extends ConsumerState<MindScreen>
           if (pageNum > maxPages) break;
           progressText.value = 'Rendering PDF page $pageNum...';
           final pngBytes = await raster.toPng();
-          final dataUri = 'data:image/png;base64,${base64Encode(pngBytes)}';
+          final compressed = await MindLocalCache.compressRasterPage(pngBytes);
+          final dataUri =
+              'data:${compressed.mimeType};base64,${base64Encode(compressed.bytes)}';
           const double pageW = 1000.0;
           final double aspect =
               raster.width > 0 ? (raster.height / raster.width) : 1.414;
@@ -629,15 +639,28 @@ class _MindScreenState extends ConsumerState<MindScreen>
           sourcePdfUrl: uploadedUrl,
         );
 
+        final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(
+          doc.toJson(),
+        );
+
         final created = await ref.read(mindNotesProvider.notifier).createNote(
               title: cleanTitle.isEmpty ? 'PDF Study Notebook' : cleanTitle,
               noteType: NoteType.studyCanvas,
               folderId: resolvedFolderId,
               paperPattern: PaperPattern.none,
               studySubject: resolvedSubject,
-              canvasData: doc.toJson(),
+              canvasData: dehydrated.payload,
               color: MindNoteColor.rose,
             );
+
+        final ownerId = ref.read(authProvider).valueOrNull?.user?.id;
+        await MindLocalCache.saveDraft(
+          ownerId: ownerId,
+          noteId: created.id,
+          title: created.title,
+          canvasData: doc.toJson(),
+          pendingCloudSync: false,
+        );
 
         // If background upload finished after timeout, patch sourcePdfUrl quietly
         if (uploadedUrl == null) {
@@ -645,10 +668,12 @@ class _MindScreenState extends ConsumerState<MindScreen>
             uploadFuture.then((lateUrl) async {
               if (lateUrl != null && lateUrl.isNotEmpty) {
                 doc.sourcePdfUrl = lateUrl;
+                final updatedSlim =
+                    await MindLocalCache.dehydrateCanvasForCloud(doc.toJson());
                 try {
                   await ref.read(mindApiServiceProvider).updateNote(
                         created.id,
-                        canvasData: doc.toJson(),
+                        canvasData: updatedSlim.payload,
                       );
                 } catch (_) {}
               }
