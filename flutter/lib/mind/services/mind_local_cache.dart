@@ -114,27 +114,75 @@ class MindLocalCache {
     }
   }
 
-  /// Keeps Cloudflare D1 payloads safely under row size limits by storing heavy
-  /// base64 images in persistent local storage (`local://<id>`) when needed.
-  static Future<({Map<String, dynamic> payload, bool slimmed})>
-      dehydrateCanvasForCloud(
+  static ({Uint8List bytes, String mimeType, String ext})? _decodeDataUri(
+    String dataUri,
+  ) {
+    if (!dataUri.startsWith('data:')) return null;
+    final commaIdx = dataUri.indexOf(',');
+    if (commaIdx <= 5) return null;
+    final header = dataUri.substring(5, commaIdx);
+    if (!header.contains('base64')) return null;
+    final mimePart = header.split(';').first.trim().toLowerCase();
+    final mimeType = mimePart.isEmpty ? 'image/png' : mimePart;
+    final ext = switch (mimeType) {
+      'image/webp' => 'webp',
+      'image/jpeg' || 'image/jpg' => 'jpg',
+      'image/gif' => 'gif',
+      _ => 'png',
+    };
+    try {
+      final bytes = base64Decode(dataUri.substring(commaIdx + 1));
+      if (bytes.isEmpty) return null;
+      return (bytes: bytes, mimeType: mimeType, ext: ext);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keeps Cloudflare D1 payloads safely under row size limits by uploading inline
+  /// base64 images to R2 cloud storage when available and caching locally (`local://<id>`).
+  static Future<
+      ({
+        Map<String, dynamic> payload,
+        bool slimmed,
+        Map<String, String> uploadedUrls,
+      })> dehydrateCanvasForCloud(
     Map<String, dynamic> canvasData, {
     int maxBytes = cloudCanvasMaxBytes,
+    bool alwaysUploadInlineMedia = false,
+    Future<String?> Function(Uint8List bytes, String filename, String mimeType)?
+        uploadMedia,
   }) async {
     try {
       final encodedLen = utf8.encode(jsonEncode(canvasData)).length;
-      if (encodedLen <= maxBytes) {
-        return (payload: canvasData, slimmed: false);
+      if (encodedLen <= maxBytes &&
+          (!alwaysUploadInlineMedia || uploadMedia == null)) {
+        return (
+          payload: canvasData,
+          slimmed: false,
+          uploadedUrls: const <String, String>{},
+        );
       }
 
       final cloned = Map<String, dynamic>.from(canvasData);
       final rawPages = canvasData['pages'];
       if (rawPages is! List) {
-        return (payload: canvasData, slimmed: false);
+        return (
+          payload: canvasData,
+          slimmed: false,
+          uploadedUrls: const <String, String>{},
+        );
       }
 
       bool didSlim = false;
+      final uploadedUrls = <String, String>{};
       final nextPages = <Map<String, dynamic>>[];
+      final pendingUploads = <({
+        Map<String, dynamic> imgMap,
+        String field,
+        String imgId,
+        String dataUri,
+      })>[];
 
       for (final rawPage in rawPages) {
         if (rawPage is! Map) continue;
@@ -153,12 +201,20 @@ class MindLocalCache {
             final dataUrlVal = imgMap['dataUrl']?.toString();
             if (srcVal != null && srcVal.startsWith('data:')) {
               await saveMedia(imgId, srcVal);
-              imgMap['src'] = '$localMediaPrefix$imgId';
-              didSlim = true;
+              pendingUploads.add((
+                imgMap: imgMap,
+                field: 'src',
+                imgId: imgId,
+                dataUri: srcVal,
+              ));
             } else if (dataUrlVal != null && dataUrlVal.startsWith('data:')) {
               await saveMedia(imgId, dataUrlVal);
-              imgMap['dataUrl'] = '$localMediaPrefix$imgId';
-              didSlim = true;
+              pendingUploads.add((
+                imgMap: imgMap,
+                field: 'dataUrl',
+                imgId: imgId,
+                dataUri: dataUrlVal,
+              ));
             }
             nextImages.add(imgMap);
           }
@@ -167,10 +223,56 @@ class MindLocalCache {
         nextPages.add(pageMap);
       }
 
+      // Upload inline media in bounded batches of 3, falling back to local:// if offline
+      const batchSize = 3;
+      for (int i = 0; i < pendingUploads.length; i += batchSize) {
+        final slice = pendingUploads.sublist(
+          i,
+          (i + batchSize).clamp(0, pendingUploads.length),
+        );
+        await Future.wait(
+          slice.map((item) async {
+            String? remoteUrl;
+            if (uploadMedia != null) {
+              final decoded = _decodeDataUri(item.dataUri);
+              if (decoded != null) {
+                try {
+                  final candidate = await uploadMedia(
+                    decoded.bytes,
+                    '${_sanitizeKey(item.imgId)}.${decoded.ext}',
+                    decoded.mimeType,
+                  );
+                  if (candidate != null &&
+                      (candidate.startsWith('https://') ||
+                          candidate.startsWith('http://') ||
+                          candidate.startsWith('/cdn/'))) {
+                    remoteUrl = candidate;
+                  }
+                } catch (_) {
+                  remoteUrl = null;
+                }
+              }
+            }
+            if (remoteUrl != null) {
+              item.imgMap[item.field] = remoteUrl;
+              uploadedUrls[item.imgId] = remoteUrl;
+              didSlim = true;
+            } else if (encodedLen > maxBytes) {
+              item.imgMap[item.field] = '$localMediaPrefix${item.imgId}';
+              didSlim = true;
+            }
+          }),
+        );
+      }
+
       cloned['pages'] = nextPages;
-      return (payload: cloned, slimmed: didSlim);
+      return (payload: cloned, slimmed: didSlim, uploadedUrls: uploadedUrls);
     } catch (_) {
-      return (payload: canvasData, slimmed: false);
+      return (
+        payload: canvasData,
+        slimmed: false,
+        uploadedUrls: const <String, String>{},
+      );
     }
   }
 

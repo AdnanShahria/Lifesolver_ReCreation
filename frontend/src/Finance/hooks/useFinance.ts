@@ -144,6 +144,33 @@ export const DEFAULT_ACCOUNTS: FinancialAccount[] = [
 
 export const FINANCE_STALE_TIME = 1000 * 60 * 2; // 2 minutes (mutations invalidate affected keys)
 
+// ── LocalStorage Cache Helpers for Instant Optimistic UI ──────────
+const FINANCE_CACHE_PREFIX = 'lifesolver_finance_cache_v1_';
+
+function readFinanceCache<T>(key: string): T | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(`${FINANCE_CACHE_PREFIX}${key}`);
+    if (!raw) return undefined;
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeFinanceCache<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${FINANCE_CACHE_PREFIX}${key}`, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota / restricted environment errors
+  }
+}
+
+function makeTempId(prefix: string): string {
+  return `temp_${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export interface QueryOptions {
   enabled?: boolean;
 }
@@ -227,14 +254,20 @@ export function useFinanceBootstrap(initialLedgerFilters?: LedgerFilters) {
 export function useAccounts(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'accounts'],
+    initialData: () => readFinanceCache<AccountsResponse>('accounts'),
     queryFn: async () => {
       try {
         const res = await api.get<AccountsResponse>('/api/finance/accounts');
-        if (res?.accounts && res.accounts.length > 0) return res;
+        if (res?.accounts && res.accounts.length > 0) {
+          writeFinanceCache('accounts', res);
+          return res;
+        }
       } catch {
         // Fallback gracefully
       }
-      return { accounts: DEFAULT_ACCOUNTS };
+      const fallback = { accounts: DEFAULT_ACCOUNTS };
+      writeFinanceCache('accounts', fallback);
+      return fallback;
     },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
@@ -256,7 +289,49 @@ export function useCreateAccount() {
   return useMutation({
     mutationFn: (data: CreateAccountInput) =>
       api.post<{ account: FinancialAccount; message: string }>('/api/finance/accounts', data),
-    onSuccess: () => {
+    onMutate: async (newAccount) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'accounts'] });
+      const previous = queryClient.getQueryData<AccountsResponse>(['finance', 'accounts']);
+      const tempId = makeTempId('acc');
+      const optimisticAccount: FinancialAccount = {
+        id: tempId,
+        userId: '',
+        name: newAccount.name,
+        type: newAccount.type,
+        subtype: newAccount.subtype ?? null,
+        currency: newAccount.currency ?? getStoredFinanceCurrency(),
+        currentBalance: newAccount.initialBalance ?? 0,
+        initialBalance: newAccount.initialBalance ?? 0,
+        color: newAccount.color ?? '#3b82f6',
+        icon: newAccount.icon ?? 'Wallet',
+        isActive: 1,
+        excludeFromNetWorth: newAccount.excludeFromNetWorth ? 1 : 0,
+        createdAt: new Date().toISOString()
+      };
+      const next: AccountsResponse = {
+        accounts: [...(previous?.accounts ?? []), optimisticAccount]
+      };
+      queryClient.setQueryData(['finance', 'accounts'], next);
+      writeFinanceCache('accounts', next);
+      return { previous, tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'accounts'], context.previous);
+        writeFinanceCache('accounts', context.previous);
+      }
+    },
+    onSuccess: (res, _vars, context) => {
+      if (res?.account && context?.tempId) {
+        const current = queryClient.getQueryData<AccountsResponse>(['finance', 'accounts']);
+        if (current) {
+          const updated: AccountsResponse = {
+            accounts: current.accounts.map((a) => (a.id === context.tempId ? res.account : a))
+          };
+          queryClient.setQueryData(['finance', 'accounts'], updated);
+          writeFinanceCache('accounts', updated);
+        }
+      }
       invalidateFinanceKeys(queryClient, [
         ['finance', 'accounts'],
         ['finance', 'ledger'],
@@ -274,6 +349,37 @@ export function useUpdateAccount() {
       ...data
     }: { id: string } & UpdateAccountInput) =>
       api.put<{ account: FinancialAccount; message: string }>(`/api/finance/accounts/${id}`, data),
+    onMutate: async ({ id, ...data }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'accounts'] });
+      const previous = queryClient.getQueryData<AccountsResponse>(['finance', 'accounts']);
+      if (previous) {
+        const next: AccountsResponse = {
+          accounts: previous.accounts.map((a) =>
+            a.id === id
+              ? {
+                  ...a,
+                  ...data,
+                  excludeFromNetWorth:
+                    data.excludeFromNetWorth !== undefined
+                      ? data.excludeFromNetWorth
+                        ? 1
+                        : 0
+                      : a.excludeFromNetWorth
+                }
+              : a
+          )
+        };
+        queryClient.setQueryData(['finance', 'accounts'], next);
+        writeFinanceCache('accounts', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'accounts'], context.previous);
+        writeFinanceCache('accounts', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'accounts'],
@@ -289,6 +395,24 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: (id: string) =>
       api.delete<{ message: string }>(`/api/finance/accounts/${id}`),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'accounts'] });
+      const previous = queryClient.getQueryData<AccountsResponse>(['finance', 'accounts']);
+      if (previous) {
+        const next: AccountsResponse = {
+          accounts: previous.accounts.filter((a) => a.id !== id)
+        };
+        queryClient.setQueryData(['finance', 'accounts'], next);
+        writeFinanceCache('accounts', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'accounts'], context.previous);
+        writeFinanceCache('accounts', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'accounts'],
@@ -307,6 +431,26 @@ export function useAdjustAccountBalance() {
         `/api/finance/accounts/${data.accountId}/adjust`,
         data
       ),
+    onMutate: async (data) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'accounts'] });
+      const previous = queryClient.getQueryData<AccountsResponse>(['finance', 'accounts']);
+      if (previous) {
+        const next: AccountsResponse = {
+          accounts: previous.accounts.map((a) =>
+            a.id === data.accountId ? { ...a, currentBalance: data.newBalance } : a
+          )
+        };
+        queryClient.setQueryData(['finance', 'accounts'], next);
+        writeFinanceCache('accounts', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'accounts'], context.previous);
+        writeFinanceCache('accounts', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'accounts'],
@@ -397,10 +541,16 @@ export function useLedger(filters?: LedgerFilters, options?: QueryOptions) {
 
   const qs = queryParams.toString();
   const endpoint = `/api/finance/ledger${qs ? `?${qs}` : ''}`;
+  const cacheKey = `ledger_${qs || 'all'}`;
 
   return useQuery({
     queryKey: ['finance', 'ledger', normalizedFilters],
-    queryFn: () => api.get<LedgerResponse>(endpoint),
+    initialData: () => readFinanceCache<LedgerResponse>(cacheKey),
+    queryFn: async () => {
+      const res = await api.get<LedgerResponse>(endpoint);
+      writeFinanceCache(cacheKey, res);
+      return res;
+    },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
   });
@@ -435,7 +585,64 @@ export function useCreateTransaction() {
       payee?: string | null;
       tags?: string[];
     }) => api.post<{ transaction: Transaction; message: string }>('/api/finance/transactions', data),
-    onSuccess: () => {
+    onMutate: async (newTx) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'ledger'] });
+      const previousQueries = queryClient.getQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] });
+      const tempId = makeTempId('tx');
+      const optimisticTx = {
+        id: tempId,
+        userId: '',
+        type: newTx.type,
+        amount: newTx.amount,
+        category: newTx.category,
+        description: newTx.description ?? '',
+        date: newTx.date ?? new Date().toISOString().slice(0, 10),
+        isSpecial: newTx.isSpecial ?? 0,
+        budgetId: newTx.budgetId ?? null,
+        accountId: newTx.accountId ?? null,
+        accountName: newTx.accountName ?? null,
+        accountColor: newTx.accountColor ?? null,
+        payee: newTx.payee ?? null,
+        tags: newTx.tags ?? [],
+        createdAt: new Date().toISOString()
+      } as unknown as Transaction;
+
+      queryClient.setQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] }, (old) => {
+        if (!old) return old;
+        const next: LedgerResponse = {
+          ...old,
+          transactions: [optimisticTx, ...(old.transactions ?? [])]
+        };
+        return next;
+      });
+
+      const cachedAll = readFinanceCache<LedgerResponse>('ledger_all');
+      if (cachedAll) {
+        writeFinanceCache('ledger_all', {
+          ...cachedAll,
+          transactions: [optimisticTx, ...(cachedAll.transactions ?? [])]
+        });
+      }
+
+      return { previousQueries, tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousQueries) {
+        for (const [key, data] of context.previousQueries) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+    },
+    onSuccess: (res, _vars, context) => {
+      if (res?.transaction && context?.tempId) {
+        queryClient.setQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] }, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            transactions: old.transactions.map((t) => (t.id === context.tempId ? res.transaction : t))
+          };
+        });
+      }
       invalidateTransactionDependents(queryClient);
     }
   });
@@ -462,6 +669,25 @@ export function useUpdateTransaction() {
       payee?: string | null;
       tags?: string[];
     }) => api.put<{ transaction: Transaction; message: string }>(`/api/finance/transactions/${id}`, data),
+    onMutate: async ({ id, ...data }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'ledger'] });
+      const previousQueries = queryClient.getQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] });
+      queryClient.setQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] }, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          transactions: old.transactions.map((t) => (t.id === id ? ({ ...t, ...data } as Transaction) : t))
+        };
+      });
+      return { previousQueries };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousQueries) {
+        for (const [key, data] of context.previousQueries) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+    },
     onSuccess: () => {
       invalidateTransactionDependents(queryClient);
     }
@@ -472,6 +698,25 @@ export function useDeleteTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/transactions/${id}`),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'ledger'] });
+      const previousQueries = queryClient.getQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] });
+      queryClient.setQueriesData<LedgerResponse>({ queryKey: ['finance', 'ledger'] }, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          transactions: old.transactions.filter((t) => t.id !== id)
+        };
+      });
+      return { previousQueries };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousQueries) {
+        for (const [key, data] of context.previousQueries) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+    },
     onSuccess: () => {
       invalidateTransactionDependents(queryClient);
     }
@@ -502,7 +747,12 @@ export function useRenameCategory() {
 export function useBudgets(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'budgets'],
-    queryFn: () => api.get<BudgetsResponse>('/api/finance/budgets'),
+    initialData: () => readFinanceCache<BudgetsResponse>('budgets'),
+    queryFn: async () => {
+      const res = await api.get<BudgetsResponse>('/api/finance/budgets');
+      writeFinanceCache('budgets', res);
+      return res;
+    },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
   });
@@ -524,7 +774,53 @@ export function useCreateBudget() {
       notes?: string | null;
       isSpecial?: number;
     }) => api.post<{ budget: Budget; message: string }>('/api/finance/budgets', data),
-    onSuccess: () => {
+    onMutate: async (newBudget) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'budgets'] });
+      const previous = queryClient.getQueryData<BudgetsResponse>(['finance', 'budgets']);
+      const tempId = makeTempId('budget');
+      const optimisticBudget = {
+        id: tempId,
+        userId: '',
+        name: newBudget.name,
+        targetAmount: newBudget.targetAmount,
+        spentAmount: 0,
+        category: newBudget.category,
+        period: newBudget.period ?? 'monthly',
+        startDate: newBudget.startDate ?? new Date().toISOString().slice(0, 10),
+        endDate: newBudget.endDate ?? null,
+        durationDays: newBudget.durationDays ?? 30,
+        warningThreshold: newBudget.warningThreshold ?? 80,
+        rollover: typeof newBudget.rollover === 'boolean' ? (newBudget.rollover ? 1 : 0) : (newBudget.rollover ?? 0),
+        notes: newBudget.notes ?? null,
+        isSpecial: newBudget.isSpecial ?? 0,
+        createdAt: new Date().toISOString()
+      } as unknown as Budget;
+      const next: BudgetsResponse = {
+        ...(previous ?? ({ overview: { totalBudgeted: 0, totalSpent: 0, remaining: 0, activeCount: 0 } } as unknown as BudgetsResponse)),
+        budgets: [optimisticBudget, ...(previous?.budgets ?? [])]
+      };
+      queryClient.setQueryData(['finance', 'budgets'], next);
+      writeFinanceCache('budgets', next);
+      return { previous, tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'budgets'], context.previous);
+        writeFinanceCache('budgets', context.previous);
+      }
+    },
+    onSuccess: (res, _vars, context) => {
+      if (res?.budget && context?.tempId) {
+        const current = queryClient.getQueryData<BudgetsResponse>(['finance', 'budgets']);
+        if (current) {
+          const updated: BudgetsResponse = {
+            ...current,
+            budgets: current.budgets.map((b) => (b.id === context.tempId ? res.budget : b))
+          };
+          queryClient.setQueryData(['finance', 'budgets'], updated);
+          writeFinanceCache('budgets', updated);
+        }
+      }
       invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
     }
   });
@@ -550,6 +846,25 @@ export function useUpdateBudget() {
       notes?: string | null;
       isSpecial?: number;
     }) => api.put<{ budget: Budget; message: string }>(`/api/finance/budgets/${id}`, data),
+    onMutate: async ({ id, ...data }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'budgets'] });
+      const previous = queryClient.getQueryData<BudgetsResponse>(['finance', 'budgets']);
+      if (previous) {
+        const next: BudgetsResponse = {
+          ...previous,
+          budgets: previous.budgets.map((b) => (b.id === id ? ({ ...b, ...data } as Budget) : b))
+        };
+        queryClient.setQueryData(['finance', 'budgets'], next);
+        writeFinanceCache('budgets', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'budgets'], context.previous);
+        writeFinanceCache('budgets', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
     }
@@ -560,6 +875,25 @@ export function useDeleteBudget() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/budgets/${id}`),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'budgets'] });
+      const previous = queryClient.getQueryData<BudgetsResponse>(['finance', 'budgets']);
+      if (previous) {
+        const next: BudgetsResponse = {
+          ...previous,
+          budgets: previous.budgets.filter((b) => b.id !== id)
+        };
+        queryClient.setQueryData(['finance', 'budgets'], next);
+        writeFinanceCache('budgets', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'budgets'], context.previous);
+        writeFinanceCache('budgets', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'budgets']]);
     }
@@ -571,7 +905,12 @@ export function useDeleteBudget() {
 export function useSavings(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'savings'],
-    queryFn: () => api.get<SavingsResponse>('/api/finance/savings'),
+    initialData: () => readFinanceCache<SavingsResponse>('savings'),
+    queryFn: async () => {
+      const res = await api.get<SavingsResponse>('/api/finance/savings');
+      writeFinanceCache('savings', res);
+      return res;
+    },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
   });
@@ -587,7 +926,47 @@ export function useCreateSavingsPot() {
       deadlineDate?: string | null;
       isSpecial?: number;
     }) => api.post<{ pot: SavingsPot; message: string }>('/api/finance/savings', data),
-    onSuccess: () => {
+    onMutate: async (newPot) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'savings'] });
+      const previous = queryClient.getQueryData<SavingsResponse>(['finance', 'savings']);
+      const tempId = makeTempId('pot');
+      const optimisticPot = {
+        id: tempId,
+        userId: '',
+        name: newPot.name,
+        targetAmount: newPot.targetAmount,
+        currentAmount: 0,
+        category: newPot.category ?? 'General',
+        deadlineDate: newPot.deadlineDate ?? null,
+        isSpecial: newPot.isSpecial ?? 0,
+        createdAt: new Date().toISOString()
+      } as unknown as SavingsPot;
+      const next: SavingsResponse = {
+        ...(previous ?? ({ summary: { totalSaved: 0, totalTarget: 0, totalRemaining: 0 } } as unknown as SavingsResponse)),
+        savings: [optimisticPot, ...(previous?.savings ?? [])]
+      };
+      queryClient.setQueryData(['finance', 'savings'], next);
+      writeFinanceCache('savings', next);
+      return { previous, tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'savings'], context.previous);
+        writeFinanceCache('savings', context.previous);
+      }
+    },
+    onSuccess: (res, _vars, context) => {
+      if (res?.pot && context?.tempId) {
+        const current = queryClient.getQueryData<SavingsResponse>(['finance', 'savings']);
+        if (current) {
+          const updated: SavingsResponse = {
+            ...current,
+            savings: current.savings.map((p) => (p.id === context.tempId ? res.pot : p))
+          };
+          queryClient.setQueryData(['finance', 'savings'], updated);
+          writeFinanceCache('savings', updated);
+        }
+      }
       invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
     }
   });
@@ -607,6 +986,25 @@ export function useUpdateSavingsPot() {
       deadlineDate?: string | null;
       isSpecial?: number;
     }) => api.put<{ pot: SavingsPot; message: string }>(`/api/finance/savings/${id}`, data),
+    onMutate: async ({ id, ...data }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'savings'] });
+      const previous = queryClient.getQueryData<SavingsResponse>(['finance', 'savings']);
+      if (previous) {
+        const next: SavingsResponse = {
+          ...previous,
+          savings: previous.savings.map((p) => (p.id === id ? ({ ...p, ...data } as SavingsPot) : p))
+        };
+        queryClient.setQueryData(['finance', 'savings'], next);
+        writeFinanceCache('savings', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'savings'], context.previous);
+        writeFinanceCache('savings', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
     }
@@ -631,6 +1029,27 @@ export function useDepositSavings() {
       description,
       logToLedger
     }),
+    onMutate: async ({ id, amount }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'savings'] });
+      const previous = queryClient.getQueryData<SavingsResponse>(['finance', 'savings']);
+      if (previous) {
+        const next: SavingsResponse = {
+          ...previous,
+          savings: previous.savings.map((p) =>
+            p.id === id ? { ...p, currentAmount: (p.currentAmount ?? 0) + amount } : p
+          )
+        };
+        queryClient.setQueryData(['finance', 'savings'], next);
+        writeFinanceCache('savings', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'savings'], context.previous);
+        writeFinanceCache('savings', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'savings'],
@@ -659,6 +1078,27 @@ export function useWithdrawSavings() {
       description,
       logToLedger
     }),
+    onMutate: async ({ id, amount }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'savings'] });
+      const previous = queryClient.getQueryData<SavingsResponse>(['finance', 'savings']);
+      if (previous) {
+        const next: SavingsResponse = {
+          ...previous,
+          savings: previous.savings.map((p) =>
+            p.id === id ? { ...p, currentAmount: Math.max(0, (p.currentAmount ?? 0) - amount) } : p
+          )
+        };
+        queryClient.setQueryData(['finance', 'savings'], next);
+        writeFinanceCache('savings', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'savings'], context.previous);
+        writeFinanceCache('savings', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'savings'],
@@ -673,6 +1113,25 @@ export function useDeleteSavingsPot() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/savings/${id}`),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'savings'] });
+      const previous = queryClient.getQueryData<SavingsResponse>(['finance', 'savings']);
+      if (previous) {
+        const next: SavingsResponse = {
+          ...previous,
+          savings: previous.savings.filter((p) => p.id !== id)
+        };
+        queryClient.setQueryData(['finance', 'savings'], next);
+        writeFinanceCache('savings', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'savings'], context.previous);
+        writeFinanceCache('savings', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'savings']]);
     }
@@ -684,7 +1143,12 @@ export function useDeleteSavingsPot() {
 export function useBills(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'bills'],
-    queryFn: () => api.get<BillsResponse>('/api/finance/bills'),
+    initialData: () => readFinanceCache<BillsResponse>('bills'),
+    queryFn: async () => {
+      const res = await api.get<BillsResponse>('/api/finance/bills');
+      writeFinanceCache('bills', res);
+      return res;
+    },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
   });
@@ -709,7 +1173,55 @@ export function useCreateBill() {
       notes?: string | null;
       priceHistory?: Array<{ date: string; amount: number; note?: string }>;
     }) => api.post<{ bill: Bill; message: string }>('/api/finance/bills', data),
-    onSuccess: () => {
+    onMutate: async (newBill) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'bills'] });
+      const previous = queryClient.getQueryData<BillsResponse>(['finance', 'bills']);
+      const tempId = makeTempId('bill');
+      const optimisticBill = {
+        id: tempId,
+        userId: '',
+        name: newBill.name,
+        amount: newBill.amount,
+        baseAmount: newBill.baseAmount ?? newBill.amount,
+        discountAmount: newBill.discountAmount ?? 0,
+        accountId: newBill.accountId ?? null,
+        category: newBill.category ?? 'Bills & Utilities',
+        recurrencePeriod: newBill.recurrencePeriod ?? 'monthly',
+        dueDate: newBill.dueDate,
+        startedAt: newBill.startedAt ?? null,
+        durationMonths: newBill.durationMonths ?? 12,
+        reminderDays: newBill.reminderDays ?? 3,
+        autoPay: typeof newBill.autoPay === 'boolean' ? (newBill.autoPay ? 1 : 0) : (newBill.autoPay ?? 0),
+        notes: newBill.notes ?? null,
+        status: 'unpaid',
+        createdAt: new Date().toISOString()
+      } as unknown as Bill;
+      const next: BillsResponse = {
+        ...(previous ?? ({ summary: { totalMonthly: 0, upcomingCount: 0, overdueCount: 0, paidThisMonth: 0 } } as unknown as BillsResponse)),
+        bills: [optimisticBill, ...(previous?.bills ?? [])]
+      };
+      queryClient.setQueryData(['finance', 'bills'], next);
+      writeFinanceCache('bills', next);
+      return { previous, tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'bills'], context.previous);
+        writeFinanceCache('bills', context.previous);
+      }
+    },
+    onSuccess: (res, _vars, context) => {
+      if (res?.bill && context?.tempId) {
+        const current = queryClient.getQueryData<BillsResponse>(['finance', 'bills']);
+        if (current) {
+          const updated: BillsResponse = {
+            ...current,
+            bills: current.bills.map((b) => (b.id === context.tempId ? res.bill : b))
+          };
+          queryClient.setQueryData(['finance', 'bills'], updated);
+          writeFinanceCache('bills', updated);
+        }
+      }
       invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
     }
   });
@@ -724,6 +1236,26 @@ export function usePayBill() {
       }
       const { id, ...body } = input;
       return api.post<{ bill: Bill; transaction: Transaction; message: string }>(`/api/finance/bills/${id}/pay`, body);
+    },
+    onMutate: async (input) => {
+      const id = typeof input === 'string' ? input : input.id;
+      await queryClient.cancelQueries({ queryKey: ['finance', 'bills'] });
+      const previous = queryClient.getQueryData<BillsResponse>(['finance', 'bills']);
+      if (previous) {
+        const next: BillsResponse = {
+          ...previous,
+          bills: previous.bills.map((b) => (b.id === id ? { ...b, status: 'paid' as const } : b))
+        };
+        queryClient.setQueryData(['finance', 'bills'], next);
+        writeFinanceCache('bills', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'bills'], context.previous);
+        writeFinanceCache('bills', context.previous);
+      }
     },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
@@ -760,6 +1292,25 @@ export function useUpdateBill() {
       priceHistory?: Array<{ date: string; amount: number; note?: string }>;
       status?: 'paid' | 'unpaid' | 'overdue';
     }) => api.put<{ bill: Bill; message: string }>(`/api/finance/bills/${id}`, data),
+    onMutate: async ({ id, ...data }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'bills'] });
+      const previous = queryClient.getQueryData<BillsResponse>(['finance', 'bills']);
+      if (previous) {
+        const next: BillsResponse = {
+          ...previous,
+          bills: previous.bills.map((b) => (b.id === id ? ({ ...b, ...data } as Bill) : b))
+        };
+        queryClient.setQueryData(['finance', 'bills'], next);
+        writeFinanceCache('bills', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'bills'], context.previous);
+        writeFinanceCache('bills', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
     }
@@ -770,6 +1321,25 @@ export function useDeleteBill() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/bills/${id}`),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'bills'] });
+      const previous = queryClient.getQueryData<BillsResponse>(['finance', 'bills']);
+      if (previous) {
+        const next: BillsResponse = {
+          ...previous,
+          bills: previous.bills.filter((b) => b.id !== id)
+        };
+        queryClient.setQueryData(['finance', 'bills'], next);
+        writeFinanceCache('bills', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'bills'], context.previous);
+        writeFinanceCache('bills', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'bills']]);
     }
@@ -781,7 +1351,12 @@ export function useDeleteBill() {
 export function useLoans(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'loans'],
-    queryFn: () => api.get<LoansResponse>('/api/finance/loans'),
+    initialData: () => readFinanceCache<LoansResponse>('loans'),
+    queryFn: async () => {
+      const res = await api.get<LoansResponse>('/api/finance/loans');
+      writeFinanceCache('loans', res);
+      return res;
+    },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
   });
@@ -802,7 +1377,53 @@ export function useCreateLoan() {
       dueDate?: string | null;
       notes?: string | null;
     }) => api.post<{ loan: Loan; message: string }>('/api/finance/loans', data),
-    onSuccess: () => {
+    onMutate: async (newLoan) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'loans'] });
+      const previous = queryClient.getQueryData<LoansResponse>(['finance', 'loans']);
+      const tempId = makeTempId('loan');
+      const optimisticLoan = {
+        id: tempId,
+        userId: '',
+        type: newLoan.type,
+        personName: newLoan.personName,
+        contactInfo: newLoan.contactInfo ?? null,
+        principalAmount: newLoan.principalAmount,
+        remainingAmount: newLoan.principalAmount,
+        interestRate: newLoan.interestRate ?? 0,
+        accountId: newLoan.accountId ?? null,
+        installmentSchedule: newLoan.installmentSchedule ?? 'one_time',
+        priority: newLoan.priority ?? 'normal',
+        dueDate: newLoan.dueDate ?? null,
+        notes: newLoan.notes ?? null,
+        status: 'active',
+        createdAt: new Date().toISOString()
+      } as unknown as Loan;
+      const next: LoansResponse = {
+        ...(previous ?? ({ summary: { totalGiven: 0, totalTaken: 0, netPosition: 0, activeCount: 0 } } as unknown as LoansResponse)),
+        loans: [optimisticLoan, ...(previous?.loans ?? [])]
+      };
+      queryClient.setQueryData(['finance', 'loans'], next);
+      writeFinanceCache('loans', next);
+      return { previous, tempId };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'loans'], context.previous);
+        writeFinanceCache('loans', context.previous);
+      }
+    },
+    onSuccess: (res, _vars, context) => {
+      if (res?.loan && context?.tempId) {
+        const current = queryClient.getQueryData<LoansResponse>(['finance', 'loans']);
+        if (current) {
+          const updated: LoansResponse = {
+            ...current,
+            loans: current.loans.map((l) => (l.id === context.tempId ? res.loan : l))
+          };
+          queryClient.setQueryData(['finance', 'loans'], updated);
+          writeFinanceCache('loans', updated);
+        }
+      }
       invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
     }
   });
@@ -828,6 +1449,25 @@ export function useUpdateLoan() {
       notes?: string | null;
       status?: 'active' | 'settled' | 'overdue';
     }) => api.put<{ loan: Loan; message: string }>(`/api/finance/loans/${id}`, data),
+    onMutate: async ({ id, ...data }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'loans'] });
+      const previous = queryClient.getQueryData<LoansResponse>(['finance', 'loans']);
+      if (previous) {
+        const next: LoansResponse = {
+          ...previous,
+          loans: previous.loans.map((l) => (l.id === id ? ({ ...l, ...data } as Loan) : l))
+        };
+        queryClient.setQueryData(['finance', 'loans'], next);
+        writeFinanceCache('loans', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'loans'], context.previous);
+        writeFinanceCache('loans', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
     }
@@ -855,6 +1495,33 @@ export function useRepayLoan() {
       note,
       logToLedger
     }),
+    onMutate: async ({ id, repaymentAmount }) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'loans'] });
+      const previous = queryClient.getQueryData<LoansResponse>(['finance', 'loans']);
+      if (previous) {
+        const next: LoansResponse = {
+          ...previous,
+          loans: previous.loans.map((l) => {
+            if (l.id !== id) return l;
+            const remaining = Math.max(0, (l.remainingAmount ?? l.principalAmount) - repaymentAmount);
+            return {
+              ...l,
+              remainingAmount: remaining,
+              status: remaining <= 0 ? ('settled' as const) : l.status
+            };
+          })
+        };
+        queryClient.setQueryData(['finance', 'loans'], next);
+        writeFinanceCache('loans', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'loans'], context.previous);
+        writeFinanceCache('loans', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [
         ['finance', 'loans'],
@@ -870,6 +1537,25 @@ export function useDeleteLoan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete<{ message: string }>(`/api/finance/loans/${id}`),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['finance', 'loans'] });
+      const previous = queryClient.getQueryData<LoansResponse>(['finance', 'loans']);
+      if (previous) {
+        const next: LoansResponse = {
+          ...previous,
+          loans: previous.loans.filter((l) => l.id !== id)
+        };
+        queryClient.setQueryData(['finance', 'loans'], next);
+        writeFinanceCache('loans', next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['finance', 'loans'], context.previous);
+        writeFinanceCache('loans', context.previous);
+      }
+    },
     onSuccess: () => {
       invalidateFinanceKeys(queryClient, [['finance', 'loans']]);
     }
@@ -881,7 +1567,12 @@ export function useDeleteLoan() {
 export function useFinanceAnalytics(options?: QueryOptions) {
   return useQuery({
     queryKey: ['finance', 'analytics'],
-    queryFn: () => api.get<FinanceAnalyticsResponse>('/api/finance/analytics'),
+    initialData: () => readFinanceCache<FinanceAnalyticsResponse>('analytics'),
+    queryFn: async () => {
+      const res = await api.get<FinanceAnalyticsResponse>('/api/finance/analytics');
+      writeFinanceCache('analytics', res);
+      return res;
+    },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME
   });

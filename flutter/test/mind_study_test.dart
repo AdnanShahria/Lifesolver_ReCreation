@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lifesolver/mind/services/mind_local_cache.dart';
 import 'package:lifesolver/auth/models/app_user.dart';
 import 'package:lifesolver/auth/models/auth_state.dart';
 import 'package:lifesolver/auth/providers/auth_provider.dart';
@@ -509,6 +513,66 @@ void main() {
         pattern: PaperPattern.grid,
       );
       expect(p2.shouldRepaint(p1), isTrue);
+    });
+
+    test('MindLocalCache.dehydrateCanvasForCloud uploads inline media to R2 URL and falls back to local:// when offline', () async {
+      final largeBase64 = base64Encode(Uint8List.fromList(List.filled(2048, 42)));
+      final dataUri = 'data:image/png;base64,$largeBase64';
+      final canvas = <String, dynamic>{
+        'version': 1,
+        'activePageIndex': 0,
+        'pages': [
+          {
+            'id': 'p1',
+            'width': 1000,
+            'height': 1414,
+            'strokes': <dynamic>[],
+            'textBoxes': <dynamic>[],
+            'images': [
+              {
+                'id': 'img-1',
+                'src': dataUri,
+                'x': 0,
+                'y': 0,
+                'width': 1000,
+                'height': 1414,
+              },
+            ],
+          },
+        ],
+      };
+
+      final uploaded = await MindLocalCache.dehydrateCanvasForCloud(
+        canvas,
+        maxBytes: 100,
+        uploadMedia: (bytes, filename, mimeType) async {
+          expect(bytes.length, 2048);
+          expect(filename, 'img-1.png');
+          expect(mimeType, 'image/png');
+          return 'https://lifesolver.orbitsaas.cloud/cdn/mind/u1/img-1.png';
+        },
+      );
+      expect(uploaded.slimmed, isTrue);
+      expect(
+        uploaded.uploadedUrls['img-1'],
+        'https://lifesolver.orbitsaas.cloud/cdn/mind/u1/img-1.png',
+      );
+      expect(
+        uploaded.payload['pages'][0]['images'][0]['src'],
+        'https://lifesolver.orbitsaas.cloud/cdn/mind/u1/img-1.png',
+      );
+
+      final offlineFallback = await MindLocalCache.dehydrateCanvasForCloud(
+        canvas,
+        maxBytes: 100,
+        uploadMedia: (_, __, ___) async => null,
+      );
+      expect(offlineFallback.slimmed, isTrue);
+      expect(offlineFallback.uploadedUrls, isEmpty);
+      expect(
+        offlineFallback.payload['pages'][0]['images'][0]['src'],
+        'local://img-1',
+      );
     });
   });
 }

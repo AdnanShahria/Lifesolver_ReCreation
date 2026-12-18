@@ -11,6 +11,7 @@ import { authRouter } from './Auth';
 import { plannerRouter } from './Planner';
 import { financeRouter } from './Finance';
 import { mindRouter } from './Mind';
+import { focusRouter } from './Focus';
 import { adminRouter } from './Admin/AdminRouter';
 import { createSyncBatchRouter } from './Sync/BatchRouter';
 
@@ -197,10 +198,8 @@ app.get('/api/health/habits', authMiddleware, subscriptionMiddleware, async (c) 
   return jsonOk(c, { habits: [] });
 });
 
-// 5. Focus (Pomodoro, Screen Time Telemetry)
-app.get('/api/focus/telemetry', authMiddleware, async (c) => {
-  return jsonOk(c, { focusMinutes: 0, blockedDistractions: 0 });
-});
+// 5. Focus (Pomodoro, Stopwatch, Flowtime, Timers, Stats, Shield & Telemetry)
+app.route('/api/focus', focusRouter);
 
 // 6. Assets (Inventory, Warranties, Vault)
 app.get('/api/assets/inventory', authMiddleware, subscriptionMiddleware, async (c) => {

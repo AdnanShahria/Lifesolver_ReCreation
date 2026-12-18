@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_top_nav.dart';
+import '../../home/widgets/modules_switcher_sheet.dart';
 
 /// Floating pill bottom navigation dock matching `PlannerBottomNavDock` 1:1.
 class MindBottomNavDock extends ConsumerWidget {
@@ -62,6 +63,14 @@ class MindBottomNavDock extends ConsumerWidget {
                     onTap: () => context.go('/planner'),
                   ),
                 ),
+                Expanded(
+                  child: _MindNavSlot(
+                    icon: LucideIcons.walletCards,
+                    label: 'Finance',
+                    isActive: false,
+                    onTap: () => context.go('/finance'),
+                  ),
+                ),
                 const Expanded(
                   child: _MindNavSlot(
                     icon: LucideIcons.brain,
@@ -71,18 +80,14 @@ class MindBottomNavDock extends ConsumerWidget {
                 ),
                 Expanded(
                   child: _MindNavSlot(
-                    icon: LucideIcons.walletCards,
-                    label: 'Finance',
+                    icon: LucideIcons.chevronsUpDown,
+                    label: 'Modules',
                     isActive: false,
-                    onTap: () => context.push('/finance'),
-                  ),
-                ),
-                Expanded(
-                  child: _MindNavSlot(
-                    icon: LucideIcons.user,
-                    label: 'Profile',
-                    isActive: false,
-                    onTap: () => context.go('/me'),
+                    onTap: () => showModulesSwitcherSheet(
+                      context,
+                      ref,
+                      currentModuleKey: 'mind',
+                    ),
                   ),
                 ),
               ],

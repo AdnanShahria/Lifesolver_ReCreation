@@ -97,6 +97,7 @@ class OfflineStore {
 
   static final Map<String, CachedApiEntry> _readCacheMem = {};
   static List<OfflineMutationOp>? _outboxMem;
+  static Map<String, String>? _idMapMem;
   static Map<String, dynamic>? _cachedUserMem;
   static String? _ownerUserIdMem;
 
@@ -367,6 +368,51 @@ class OfflineStore {
     ops.add(op);
     await saveOutbox(ops);
     return op;
+  }
+
+  // ── Persistent Temp-ID -> Server-ID Map ──────────────────────────
+
+  static Future<Map<String, String>> loadIdMap() async {
+    if (_idMapMem != null) return Map<String, String>.from(_idMapMem!);
+    try {
+      final root = await _rootDir();
+      if (root == null) {
+        _idMapMem = {};
+        return {};
+      }
+      final file = File('${root.path}/id_map.json');
+      if (!await file.exists()) {
+        _idMapMem = {};
+        return {};
+      }
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        final loaded = <String, String>{};
+        decoded.forEach((k, v) {
+          if (v is String && v.isNotEmpty) {
+            loaded[k.toString()] = v;
+          }
+        });
+        _idMapMem = loaded;
+        return Map<String, String>.from(loaded);
+      }
+    } catch (_) {}
+    _idMapMem = {};
+    return {};
+  }
+
+  static Future<void> saveIdMap(Map<String, String> idMap) async {
+    final entries = idMap.entries.toList();
+    final bounded = entries.length > 500
+        ? Map<String, String>.fromEntries(entries.sublist(entries.length - 500))
+        : Map<String, String>.from(idMap);
+    _idMapMem = bounded;
+    try {
+      final root = await _rootDir();
+      if (root == null) return;
+      final file = File('${root.path}/id_map.json');
+      await file.writeAsString(jsonEncode(bounded), flush: true);
+    } catch (_) {}
   }
 
   // ── Optimistic Response & Disk Cache Patching ────────────────────
@@ -686,12 +732,20 @@ class OfflineStore {
       final noteId = _extractEntityIdFromPath(cleanPath, 'notes');
       final noteObj = data['note'];
 
+      bool isTruthFlag(dynamic v) =>
+          v == true || v == 1 || v == '1' || v == 'true';
+
       for (final entry in entries) {
         final env = Map<String, dynamic>.from(entry.envelope);
         final envData = env['data'] is Map
             ? Map<String, dynamic>.from(env['data'] as Map)
             : null;
         if (envData == null || envData['notes'] is! List) continue;
+        final queryParams =
+            Uri.tryParse(entry.key)?.queryParameters ?? const <String, String>{};
+        final cachedView = (queryParams['view'] ?? 'all').toLowerCase();
+        final cachedFolderId = (queryParams['folderId'] ?? '').trim();
+
         final notes = (envData['notes'] as List)
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
@@ -700,11 +754,52 @@ class OfflineStore {
         if (method == 'DELETE' && noteId != null) {
           notes.removeWhere((n) => n['id']?.toString() == noteId);
         } else if (method == 'POST' && noteObj is Map && noteId == null) {
+          if (cachedView == 'trash' || cachedView == 'archived') continue;
+          final noteFolderId = noteObj['folderId']?.toString().trim() ?? '';
+          final noteType = noteObj['noteType']?.toString() ?? 'note';
+          var matches = true;
+          if (cachedFolderId.isNotEmpty) {
+            matches = noteFolderId == cachedFolderId;
+          } else {
+            switch (cachedView) {
+              case 'study':
+                matches = noteType == 'study_canvas';
+                break;
+              case 'notes':
+                matches = noteType != 'study_canvas';
+                break;
+              case 'pinned':
+                matches = isTruthFlag(noteObj['isPinned']);
+                break;
+              case 'important':
+                matches = isTruthFlag(noteObj['isImportant']);
+                break;
+              case 'favorites':
+                matches = isTruthFlag(noteObj['isFavorite']);
+                break;
+            }
+          }
+          if (!matches) continue;
           notes.insert(0, Map<String, dynamic>.from(noteObj));
         } else if (noteObj is Map && noteId != null) {
           final idx = notes.indexWhere((n) => n['id']?.toString() == noteId);
-          if (idx != -1) {
+          final noteFolderId = noteObj['folderId']?.toString().trim() ?? '';
+          final movedOutOfFolder =
+              cachedFolderId.isNotEmpty && noteFolderId != cachedFolderId;
+          if (movedOutOfFolder) {
+            if (idx != -1) {
+              notes.removeAt(idx);
+            } else {
+              continue;
+            }
+          } else if (idx != -1) {
             notes[idx] = Map<String, dynamic>.from(noteObj);
+          } else if (cachedFolderId.isNotEmpty &&
+              noteFolderId == cachedFolderId &&
+              !isTruthFlag(noteObj['isTrashed'])) {
+            notes.insert(0, Map<String, dynamic>.from(noteObj));
+          } else {
+            continue;
           }
         }
         envData['notes'] = notes;
@@ -835,6 +930,7 @@ class OfflineStore {
   static Future<void> clearAll() async {
     _readCacheMem.clear();
     _outboxMem = [];
+    _idMapMem = {};
     _cachedUserMem = null;
     _ownerUserIdMem = null;
     try {

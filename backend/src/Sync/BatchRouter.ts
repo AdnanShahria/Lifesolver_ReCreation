@@ -18,7 +18,7 @@ export type AppFetchDispatcher = (
   executionCtx?: any
 ) => Response | Promise<Response>;
 
-const ALLOWED_PREFIXES = ['/api/planner/', '/api/mind/', '/api/finance/'] as const;
+const ALLOWED_PREFIXES = ['/api/planner/', '/api/mind/', '/api/finance/', '/api/focus/'] as const;
 
 const operationSchema = z.object({
   opId: z.string().min(1).max(120),
@@ -50,6 +50,7 @@ function resolveBatchDomain(path: string): CacheDomain | null {
   if (path.startsWith('/api/planner/')) return 'planner';
   if (path.startsWith('/api/mind/')) return 'mind';
   if (path.startsWith('/api/finance/')) return 'finance';
+  if (path.startsWith('/api/focus/')) return 'focus';
   if (path === '/api/auth/profile') return 'profile';
   return null;
 }

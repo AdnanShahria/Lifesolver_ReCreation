@@ -35,6 +35,7 @@ import '../finance/widgets/finance_action_dock.dart';
 import '../finance/widgets/finance_top_nav.dart';
 import '../finance/widgets/finance_ui_primitives.dart';
 import '../finance/widgets/finance_views_drawer.dart';
+import 'widgets/modules_switcher_sheet.dart';
 
 /// Hosts the full 9-tab Finance mobile experience matching Web `FinancePage.tsx`
 /// + `FinanceTopNav` + `FinanceActionDock` + push-canvas `FinanceViewsDrawer` + floating pill dock.
@@ -225,192 +226,6 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
       _isSearchOpen = false;
       _searchCtrl.clear();
     });
-  }
-
-  void _showAppsVerticalsSheet(BuildContext ctx) {
-    final c = FinanceColors.of(ctx);
-    final themeMode = ref.read(financeThemeModeProvider);
-    final isDark = themeMode == ThemeMode.dark;
-
-    const verticals = [
-      (key: 'planner', label: 'Planner', sub: 'Tasks & sprints', icon: LucideIcons.checkSquare, color: Color(0xFF0284C7), route: '/planner', active: true),
-      (key: 'mind', label: 'Mind', sub: 'Notes, Canvas & Study', icon: LucideIcons.brain, color: Color(0xFF7C3AED), route: '/mind', active: true),
-      (key: 'finance', label: 'Finance', sub: 'Ledger & budgets', icon: LucideIcons.walletCards, color: Color(0xFF059669), route: '/finance', active: true),
-      (key: 'health', label: 'Health', sub: 'Workouts & sleep', icon: LucideIcons.activity, color: Color(0xFFE11D48), route: '/module/health', active: false),
-      (key: 'focus', label: 'Focus', sub: 'Pomodoro & blocks', icon: LucideIcons.target, color: Color(0xFFD97706), route: '/module/focus', active: false),
-      (key: 'assets', label: 'Assets', sub: 'Vault & inventory', icon: LucideIcons.layers, color: Color(0xFF0D9488), route: '/module/assets', active: false),
-      (key: 'network', label: 'Network', sub: 'People & CRM', icon: LucideIcons.users, color: Color(0xFF4F46E5), route: '/module/network', active: false),
-      (key: 'copilot', label: 'Copilot', sub: 'AI command center', icon: LucideIcons.sparkles, color: Color(0xFF9333EA), route: '/module/copilot', active: false),
-    ];
-
-    FinanceModalSheet.show(
-      ctx,
-      builder: (sheetCtx) => FinanceModalSheet(
-        title: 'LifeSolver OS',
-        titleLeading: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: c.accentSoft,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: c.accent.withValues(alpha: 0.3)),
-          ),
-          child: Icon(LucideIcons.sparkles, size: 15, color: c.accent),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Switch Vertical & Preferences',
-                  style: TextStyle(fontSize: 12, color: c.textSecondary),
-                ),
-                TdPressable(
-                  onTap: () {
-                    ref.read(financeThemeModeProvider.notifier).toggle();
-                    Navigator.of(sheetCtx).pop();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: c.bgSecondary,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.borderButton),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isDark ? LucideIcons.sun : LucideIcons.moon,
-                          size: 14,
-                          color: isDark ? c.amber : c.indigo,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          isDark ? 'Light' : 'Dark',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 2.35,
-              ),
-              itemCount: verticals.length,
-              itemBuilder: (_, idx) {
-                final v = verticals[idx];
-                final isCurrent = v.key == 'finance';
-                return TdPressable(
-                  onTap: () {
-                    Navigator.of(sheetCtx).pop();
-                    if (isCurrent) return;
-                    ctx.go(v.route);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isCurrent ? c.accentSoft : c.bgSecondary,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: isCurrent ? c.accent : c.borderButton,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(v.icon, size: 17, color: v.color),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                v.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                v.sub,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 14),
-            Divider(height: 1, color: c.separator),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _SystemBtn(
-                    label: 'Home Hub',
-                    icon: LucideIcons.layoutGrid,
-                    onTap: () {
-                      Navigator.of(sheetCtx).pop();
-                      ctx.go('/home');
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _SystemBtn(
-                    label: 'Planner',
-                    icon: LucideIcons.calendarClock,
-                    onTap: () {
-                      Navigator.of(sheetCtx).pop();
-                      ctx.go('/planner');
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _SystemBtn(
-                    label: 'Profile',
-                    icon: LucideIcons.user,
-                    onTap: () {
-                      Navigator.of(sheetCtx).pop();
-                      ctx.go('/me');
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
@@ -786,8 +601,12 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       child: _MobileBottomNavDock(
                         onHome: () => context.go('/home'),
                         onPlanner: () => context.go('/planner'),
-                        onMe: () => context.go('/me'),
-                        onApps: () => _showAppsVerticalsSheet(themedCtx),
+                        onMind: () => context.go('/mind'),
+                        onModules: () => showModulesSwitcherSheet(
+                          themedCtx,
+                          ref,
+                          currentModuleKey: 'finance',
+                        ),
                       ),
                     ),
                   ],
@@ -839,14 +658,14 @@ class _KeepAliveTabScrollWrapperState extends State<_KeepAliveTabScrollWrapper>
 class _MobileBottomNavDock extends StatelessWidget {
   final VoidCallback onHome;
   final VoidCallback onPlanner;
-  final VoidCallback onMe;
-  final VoidCallback onApps;
+  final VoidCallback onMind;
+  final VoidCallback onModules;
 
   const _MobileBottomNavDock({
     required this.onHome,
     required this.onPlanner,
-    required this.onMe,
-    required this.onApps,
+    required this.onMind,
+    required this.onModules,
   });
 
   @override
@@ -905,18 +724,18 @@ class _MobileBottomNavDock extends StatelessWidget {
               ),
               Expanded(
                 child: _BottomNavSlot(
-                  icon: LucideIcons.user,
-                  label: 'Me',
+                  icon: LucideIcons.brain,
+                  label: 'Mind',
                   isActive: false,
-                  onTap: onMe,
+                  onTap: onMind,
                 ),
               ),
               Expanded(
                 child: _BottomNavSlot(
                   icon: LucideIcons.chevronsUpDown,
-                  label: 'Apps',
+                  label: 'Modules',
                   isActive: false,
-                  onTap: onApps,
+                  onTap: onModules,
                 ),
               ),
             ],
@@ -1559,49 +1378,6 @@ class _InlineFinanceSearchPanel extends ConsumerWidget {
         fontWeight: FontWeight.w600,
         letterSpacing: 0.4,
         color: c.textTertiary,
-      ),
-    );
-  }
-}
-
-class _SystemBtn extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _SystemBtn({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = FinanceColors.of(context);
-    return TdPressable(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        decoration: BoxDecoration(
-          color: c.bgSecondary,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: c.borderButton),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 13, color: c.textSecondary),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: c.textSecondary,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

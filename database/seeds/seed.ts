@@ -245,5 +245,104 @@ export async function seed(db: ReturnType<typeof drizzle>) {
 
   // Flashcards remain user-created so the Cards tab stays clean until created.
 
+  // Focus OS starter timers, settings & sample sessions for dev account
+  await db.insert(schema.focusTimersTable).values([
+    {
+      id: 'ft_seed_deepwork',
+      userId,
+      name: 'Deep Work',
+      icon: 'flame',
+      monogram: null,
+      color: '#8b5cf6',
+      mode: 'pomodoro',
+      defaultMinutes: 40,
+      shortBreakMinutes: 8,
+      longBreakMinutes: 20,
+      isPinned: 1,
+      sortOrder: 0,
+      archived: 0
+    },
+    {
+      id: 'ft_seed_study',
+      userId,
+      name: 'Study',
+      icon: 'book-open',
+      monogram: null,
+      color: '#10b981',
+      mode: 'pomodoro',
+      defaultMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      isPinned: 1,
+      sortOrder: 1,
+      archived: 0
+    },
+    {
+      id: 'ft_seed_exam',
+      userId,
+      name: 'Exam Prep',
+      icon: 'graduation-cap',
+      monogram: null,
+      color: '#6366f1',
+      mode: 'stopwatch',
+      defaultMinutes: 60,
+      shortBreakMinutes: 10,
+      longBreakMinutes: 20,
+      isPinned: 0,
+      sortOrder: 2,
+      archived: 0
+    }
+  ]).onConflictDoNothing();
+
+  await db.insert(schema.focusSettingsTable).values({
+    userId,
+    pomoMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    longBreakInterval: 4,
+    dailyGoalMinutes: 120,
+    syncAcrossDevices: 1,
+    uiSfxEnabled: 1
+  }).onConflictDoNothing();
+
+  await db.insert(schema.focusSessionsTable).values([
+    {
+      id: 'fs_seed_01',
+      userId,
+      type: 'pomodoro',
+      durationMinutes: 40,
+      durationSeconds: 2400,
+      plannedSeconds: 2400,
+      timerId: 'ft_seed_deepwork',
+      taskId: 'tsk_sample_01',
+      label: 'Deep Work',
+      startedAt: `${isoOffset(0)}T08:30:00.000Z`,
+      endedAt: `${isoOffset(0)}T09:10:00.000Z`,
+      status: 'completed',
+      completed: 1,
+      flowRating: 3,
+      ambientSound: 'ambient_pad,rain',
+      deviceType: 'web'
+    },
+    {
+      id: 'fs_seed_02',
+      userId,
+      type: 'pomodoro',
+      durationMinutes: 25,
+      durationSeconds: 1500,
+      plannedSeconds: 1500,
+      timerId: 'ft_seed_study',
+      mindNoteId: 'note_seed_cornell_01',
+      label: 'Eigenvalues & Spectral Theorem (Cornell)',
+      startedAt: `${isoOffset(-1)}T19:00:00.000Z`,
+      endedAt: `${isoOffset(-1)}T19:25:00.000Z`,
+      status: 'completed',
+      completed: 1,
+      flowRating: 3,
+      ambientSound: 'zen_drone,stream',
+      deviceType: 'mobile'
+    }
+  ]).onConflictDoNothing();
+
   console.log('✅ LifeSolver Database seed complete.');
 }

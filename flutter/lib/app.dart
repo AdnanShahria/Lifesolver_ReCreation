@@ -49,6 +49,20 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
           ref.invalidate(financeAnalyticsProvider);
         }
       },
+      onIdsRemapped: (remappedIds) {
+        if (!mounted || remappedIds.isEmpty) return;
+        final selectedFolderId = ref.read(mindSelectedFolderIdProvider);
+        if (selectedFolderId != null &&
+            remappedIds.containsKey(selectedFolderId)) {
+          ref.read(mindSelectedFolderIdProvider.notifier).state =
+              remappedIds[selectedFolderId];
+        }
+        final activeNoteId = ref.read(mindActiveNoteIdProvider);
+        if (activeNoteId != null && remappedIds.containsKey(activeNoteId)) {
+          ref.read(mindActiveNoteIdProvider.notifier).state =
+              remappedIds[activeNoteId];
+        }
+      },
     );
   }
 

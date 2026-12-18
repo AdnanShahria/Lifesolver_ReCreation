@@ -134,18 +134,31 @@ export async function hydrateCanvasPages(pages: StudyPageData[]): Promise<{
 }
 
 /**
- * Keeps Cloudflare D1 payloads safely under row size limits by offloading
- * heavy base64 images to persistent device IndexedDB (`idb://`) when needed.
+ * Keeps Cloudflare D1 payloads safely under row size limits by uploading inline
+ * base64 images to R2 cloud storage when available and falling back to device IndexedDB (`idb://`).
  */
 export async function dehydrateCanvasForCloud(
   canvasData: StudyCanvasData,
-  maxBytes = CLOUD_CANVAS_MAX_BYTES,
+  optionsOrMaxBytes?:
+    | number
+    | {
+        maxBytes?: number;
+        alwaysUploadInlineMedia?: boolean;
+        uploadImage?: (dataUrl: string, id: string) => Promise<string | null>;
+      },
 ): Promise<{ payload: StudyCanvasData; slimmed: boolean }> {
+  const opts =
+    typeof optionsOrMaxBytes === 'number'
+      ? { maxBytes: optionsOrMaxBytes }
+      : (optionsOrMaxBytes ?? {});
+  const maxBytes = opts.maxBytes ?? CLOUD_CANVAS_MAX_BYTES;
+  const alwaysUpload = Boolean(opts.alwaysUploadInlineMedia && opts.uploadImage);
   const serializedLen = JSON.stringify(canvasData).length;
-  if (serializedLen <= maxBytes) {
+  if (serializedLen <= maxBytes && !alwaysUpload) {
     return { payload: canvasData, slimmed: false };
   }
 
+  let didSlim = false;
   const nextPages = await Promise.all(
     canvasData.pages.map(async (page) => {
       const hasInlineData = page.images.some((im) =>
@@ -157,10 +170,30 @@ export async function dehydrateCanvasForCloud(
         page.images.map(async (im) => {
           if (!im.dataUrl?.startsWith('data:')) return im;
           await saveStudyMedia(im.id, im.dataUrl);
-          return {
-            ...im,
-            dataUrl: `${IDB_MEDIA_PREFIX}${im.id}`,
-          };
+          if (opts.uploadImage) {
+            try {
+              const remoteUrl = await opts.uploadImage(im.dataUrl, im.id);
+              if (
+                remoteUrl &&
+                (remoteUrl.startsWith('https://') ||
+                  remoteUrl.startsWith('http://') ||
+                  remoteUrl.startsWith('/cdn/'))
+              ) {
+                didSlim = true;
+                return { ...im, dataUrl: remoteUrl };
+              }
+            } catch {
+              // Fallback below if offline or upload failed
+            }
+          }
+          if (serializedLen > maxBytes) {
+            didSlim = true;
+            return {
+              ...im,
+              dataUrl: `${IDB_MEDIA_PREFIX}${im.id}`,
+            };
+          }
+          return im;
         }),
       );
       return { ...page, images: nextImages };
@@ -172,6 +205,6 @@ export async function dehydrateCanvasForCloud(
       ...canvasData,
       pages: nextPages,
     },
-    slimmed: true,
+    slimmed: didSlim,
   };
 }

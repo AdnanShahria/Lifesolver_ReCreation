@@ -5,6 +5,8 @@ import { useTheme } from './_core/ThemeContext';
 import { usePwa } from './_core/pwa/PwaContext';
 import { applyDocumentChromeColors } from './_core/pwa/themeColorConfig';
 import { OfflineSyncBanner } from './_core/pwa/OfflineSyncBanner';
+import { FocusProvider } from './Focus/context/FocusContext';
+import { BenchoFocusMiniDock } from './Focus/components/BenchoFocusMiniDock';
 
 const loadLandingPage = () =>
   import('./Landing/LandingPage').then((m) => ({ default: m.LandingPage }));
@@ -18,6 +20,8 @@ const loadPlannerPage = () =>
   import('./Planner/PlannerPage').then((m) => ({ default: m.PlannerPage }));
 const loadMindPage = () =>
   import('./Mind/MindPage').then((m) => ({ default: m.MindPage }));
+const loadFocusPage = () =>
+  import('./Focus/FocusPage').then((m) => ({ default: m.FocusPage }));
 const loadSuperAdminPage = () =>
   import('./Admin').then((m) => ({ default: m.SuperAdminPage }));
 const loadSettingsPage = () =>
@@ -31,6 +35,7 @@ const AuthPage = lazy(loadAuthPage);
 const FinancePage = lazy(loadFinancePage);
 const PlannerPage = lazy(loadPlannerPage);
 const MindPage = lazy(loadMindPage);
+const FocusPage = lazy(loadFocusPage);
 const SuperAdminPage = lazy(loadSuperAdminPage);
 const SettingsPage = lazy(loadSettingsPage);
 const VerticalPlaceholderPage = lazy(loadVerticalPlaceholderPage);
@@ -45,6 +50,7 @@ export function prefetchRoute(path: string): void {
   if (clean.startsWith('/planner')) void loadPlannerPage();
   else if (clean.startsWith('/mind')) void loadMindPage();
   else if (clean.startsWith('/finance')) void loadFinancePage();
+  else if (clean.startsWith('/focus')) void loadFocusPage();
   else if (clean.startsWith('/dashboard')) void loadQuickDashboardView();
   else if (clean.startsWith('/settings')) void loadSettingsPage();
   else if (clean.startsWith('/admin') || clean.startsWith('/sysadmin')) void loadSuperAdminPage();
@@ -147,7 +153,12 @@ function AppRoutes() {
         <Route path="/health" element={<VerticalPlaceholderPage />} />
 
         {/* ── Vertical 5: Focus OS ── */}
-        <Route path="/focus" element={<VerticalPlaceholderPage />} />
+        <Route
+          path="/focus"
+          element={
+            isAuthenticated ? <FocusPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
 
         {/* ── Vertical 6: Assets OS ── */}
         <Route path="/assets" element={<VerticalPlaceholderPage />} />
@@ -189,9 +200,12 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <RouteChromeSync />
-      <AppRoutes />
-      <OfflineSyncBanner />
+      <FocusProvider>
+        <RouteChromeSync />
+        <AppRoutes />
+        <BenchoFocusMiniDock />
+        <OfflineSyncBanner />
+      </FocusProvider>
     </BrowserRouter>
   );
 }

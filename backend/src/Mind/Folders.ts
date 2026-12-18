@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq, and, asc, sql } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { noteFoldersTable, notesTable } from '@lifesolver/database';
+import { noteFoldersTable, notesTable, mindFilesTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import { assertOwnedNoteFolder, hasNoteFolderCycle } from '../_core/ownership';
@@ -56,18 +56,46 @@ mindFoldersRoute.get('/', async (c) => {
       if (row.folderId) countMap.set(row.folderId, Number(row.count));
     }
 
+    const childrenByParent = new Map<string, string[]>();
+    for (const f of folders) {
+      if (!f.parentFolderId) continue;
+      const list = childrenByParent.get(f.parentFolderId) ?? [];
+      list.push(f.id);
+      childrenByParent.set(f.parentFolderId, list);
+    }
+
+    const recursiveCountMemo = new Map<string, number>();
+    const computeRecursiveCount = (folderId: string, visited: Set<string>): number => {
+      const cached = recursiveCountMemo.get(folderId);
+      if (cached !== undefined) return cached;
+      if (visited.has(folderId)) return 0;
+      visited.add(folderId);
+
+      let total = countMap.get(folderId) ?? 0;
+      for (const childId of childrenByParent.get(folderId) ?? []) {
+        total += computeRecursiveCount(childId, visited);
+      }
+      recursiveCountMemo.set(folderId, total);
+      return total;
+    };
+
     return jsonOk(c, {
-      folders: folders.map((f) => ({
-        id: f.id,
-        name: f.name,
-        parentFolderId: f.parentFolderId ?? null,
-        color: f.color || '#8b5cf6',
-        icon: f.icon || 'folder',
-        orderIndex: f.orderIndex ?? 0,
-        isCollapsed: Boolean(f.isCollapsed),
-        noteCount: countMap.get(f.id) ?? 0,
-        createdAt: f.createdAt ?? new Date().toISOString()
-      }))
+      folders: folders.map((f) => {
+        const directNoteCount = countMap.get(f.id) ?? 0;
+        const noteCount = computeRecursiveCount(f.id, new Set<string>());
+        return {
+          id: f.id,
+          name: f.name,
+          parentFolderId: f.parentFolderId ?? null,
+          color: f.color || '#8b5cf6',
+          icon: f.icon || 'folder',
+          orderIndex: f.orderIndex ?? 0,
+          isCollapsed: Boolean(f.isCollapsed),
+          noteCount,
+          directNoteCount,
+          createdAt: f.createdAt ?? new Date().toISOString()
+        };
+      })
     });
   } catch (err) {
     console.error('GET /api/mind/folders error:', err);
@@ -222,7 +250,7 @@ mindFoldersRoute.delete('/:id', async (c) => {
       return jsonError(c, 'Folder not found', 'NOT_FOUND', 404);
     }
 
-    // Re-parent nested child folders and notes up one level
+    // Re-parent nested child folders, notes, and files up one level
     const fallbackParent = existing.parentFolderId ?? null;
     await Promise.all([
       db
@@ -232,7 +260,11 @@ mindFoldersRoute.delete('/:id', async (c) => {
       db
         .update(notesTable)
         .set({ folderId: fallbackParent })
-        .where(and(eq(notesTable.userId, userId), eq(notesTable.folderId, id)))
+        .where(and(eq(notesTable.userId, userId), eq(notesTable.folderId, id))),
+      db
+        .update(mindFilesTable)
+        .set({ folderId: fallbackParent })
+        .where(and(eq(mindFilesTable.userId, userId), eq(mindFilesTable.folderId, id)))
     ]);
 
     await db

@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../finance/providers/finance_providers.dart';
 import '../finance/theme/finance_theme.dart';
 import '../finance/widgets/finance_top_nav.dart';
+import 'widgets/modules_switcher_sheet.dart';
 
 /// Root tab shell hosting Home, Planner, and Me (Profile).
 class AppShell extends ConsumerWidget {
@@ -67,13 +68,13 @@ class AppShell extends ConsumerWidget {
   }
 }
 
-class _ShellDock extends StatelessWidget {
+class _ShellDock extends ConsumerWidget {
   const _ShellDock({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = FinanceColors.of(context);
     final index = navigationShell.currentIndex;
 
@@ -141,10 +142,14 @@ class _ShellDock extends StatelessWidget {
               ),
               Expanded(
                 child: _Slot(
-                  icon: LucideIcons.user,
-                  label: 'Me',
-                  isActive: index == 2,
-                  onTap: () => navigationShell.goBranch(2),
+                  icon: LucideIcons.chevronsUpDown,
+                  label: 'Modules',
+                  isActive: false,
+                  onTap: () => showModulesSwitcherSheet(
+                    context,
+                    ref,
+                    currentModuleKey: index == 2 ? 'profile' : 'home',
+                  ),
                 ),
               ),
             ],

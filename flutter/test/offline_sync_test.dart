@@ -150,4 +150,88 @@ void main() {
       isTrue,
     );
   });
+
+  test('OfflineStore persists idMap and SyncEngine resolves temp IDs across operations', () async {
+    await OfflineStore.saveIdMap({
+      'offline_folder_1': 'folder-uuid-123',
+      'offline_note_1': 'note-uuid-456',
+    });
+
+    final loaded = await OfflineStore.loadIdMap();
+    expect(loaded['offline_folder_1'], 'folder-uuid-123');
+    expect(loaded['offline_note_1'], 'note-uuid-456');
+
+    await SyncEngine.instance.init();
+    expect(SyncEngine.instance.resolveServerId('offline_folder_1'), 'folder-uuid-123');
+    expect(SyncEngine.instance.resolveServerId('already-real-id'), 'already-real-id');
+    expect(
+      SyncEngine.instance.replaceKnownTempIdsInString('/api/mind/notes/offline_note_1'),
+      '/api/mind/notes/note-uuid-456',
+    );
+
+    await SyncEngine.instance.enqueueMutation(
+      method: 'POST',
+      path: '/api/mind/notes',
+      body: {
+        'title': 'Inside Nested Folder',
+        'folderId': 'offline_folder_1',
+      },
+    );
+
+    final outbox = await OfflineStore.loadOutbox();
+    expect(outbox.length, 1);
+    expect(outbox.first.body['folderId'], 'folder-uuid-123');
+  });
+
+  test('OfflineStore.applyOptimisticCachePatch respects folderId and view on /api/mind/notes', () async {
+    final folderAKey = OfflineStore.buildCacheKey(
+      '/api/mind/notes',
+      {'view': 'all', 'folderId': 'folder-a', 'lite': '1'},
+    );
+    final folderBKey = OfflineStore.buildCacheKey(
+      '/api/mind/notes',
+      {'view': 'all', 'folderId': 'folder-b', 'lite': '1'},
+    );
+    final studyViewKey = OfflineStore.buildCacheKey(
+      '/api/mind/notes',
+      {'view': 'study', 'lite': '1'},
+    );
+    final trashViewKey = OfflineStore.buildCacheKey(
+      '/api/mind/notes',
+      {'view': 'trash', 'lite': '1'},
+    );
+
+    for (final k in [folderAKey, folderBKey, studyViewKey, trashViewKey]) {
+      await OfflineStore.saveReadCache(k, {
+        'ok': true,
+        'data': {'notes': <dynamic>[]},
+      });
+    }
+
+    final createEnv = OfflineStore.buildOptimisticEnvelope(
+      method: 'POST',
+      path: '/api/mind/notes',
+      body: {
+        'title': 'Calculus PDF',
+        'noteType': 'study_canvas',
+        'folderId': 'folder-a',
+      },
+      tempId: 'offline_note_99',
+    );
+    await OfflineStore.applyOptimisticCachePatch(
+      method: 'POST',
+      path: '/api/mind/notes',
+      optimisticEnvelope: createEnv,
+    );
+
+    final cacheA = await OfflineStore.loadReadCache(folderAKey);
+    final cacheB = await OfflineStore.loadReadCache(folderBKey);
+    final cacheStudy = await OfflineStore.loadReadCache(studyViewKey);
+    final cacheTrash = await OfflineStore.loadReadCache(trashViewKey);
+
+    expect((cacheA?.envelope['data']['notes'] as List).length, 1);
+    expect((cacheB?.envelope['data']['notes'] as List), isEmpty);
+    expect((cacheStudy?.envelope['data']['notes'] as List).length, 1);
+    expect((cacheTrash?.envelope['data']['notes'] as List), isEmpty);
+  });
 }

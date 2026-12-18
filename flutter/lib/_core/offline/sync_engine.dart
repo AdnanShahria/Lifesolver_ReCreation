@@ -34,7 +34,9 @@ class SyncEngine extends ChangeNotifier {
   Timer? _periodicTimer;
   Timer? _remotePollTimer;
   Future<void> Function(Set<String> domains)? _onDomainsSynced;
+  void Function(Map<String, String> remappedIds)? _onIdsRemapped;
 
+  final Map<String, String> _idMap = {};
   final Map<String, String> _lastKnownVersions = {};
   String? _versionsEtag;
   DateTime? _lastVersionCheckAt;
@@ -49,6 +51,16 @@ class SyncEngine extends ChangeNotifier {
   final Set<String> _pendingDomains = {};
 
   bool hasPendingForDomain(String domain) => _pendingDomains.contains(domain);
+
+  String resolveServerId(String id) => _idMap[id] ?? id;
+
+  Map<String, String> get idMapSnapshot => Map.unmodifiable(_idMap);
+
+  String replaceKnownTempIdsInString(String value) =>
+      _replaceTempIdsInString(value, _idMap);
+
+  dynamic replaceKnownTempIdsInValue(dynamic value) =>
+      _replaceTempIdsInValue(value, _idMap);
 
   static String? resolveDomain(String path) {
     final clean = path.split('?').first;
@@ -167,12 +179,21 @@ class SyncEngine extends ChangeNotifier {
 
   Future<void> init({
     Future<void> Function(Set<String> domains)? onDomainsSynced,
+    void Function(Map<String, String> remappedIds)? onIdsRemapped,
   }) async {
     if (onDomainsSynced != null) {
       _onDomainsSynced = onDomainsSynced;
     }
+    if (onIdsRemapped != null) {
+      _onIdsRemapped = onIdsRemapped;
+    }
     if (_initialized) return;
     _initialized = true;
+
+    final loadedIdMap = await OfflineStore.loadIdMap();
+    _idMap
+      ..clear()
+      ..addAll(loadedIdMap);
 
     final outbox = await OfflineStore.loadOutbox();
     _syncPendingMeta(outbox);
@@ -190,6 +211,12 @@ class SyncEngine extends ChangeNotifier {
     Future<void> Function(Set<String> domains)? callback,
   ) {
     _onDomainsSynced = callback;
+  }
+
+  void setOnIdsRemapped(
+    void Function(Map<String, String> remappedIds)? callback,
+  ) {
+    _onIdsRemapped = callback;
   }
 
   void _syncPendingMeta(List<OfflineMutationOp> ops) {
@@ -253,15 +280,17 @@ class SyncEngine extends ChangeNotifier {
     required String path,
     dynamic body,
   }) async {
-    final domain = resolveDomain(path) ?? 'planner';
+    final resolvedPath = _replaceTempIdsInString(path, _idMap);
+    final resolvedBody = _replaceTempIdsInValue(body, _idMap);
+    final domain = resolveDomain(resolvedPath) ?? 'planner';
     final tempId = method.toUpperCase() == 'POST'
         ? 'offline_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}'
         : null;
 
     await OfflineStore.enqueueOutboxOp(
       method: method,
-      path: path,
-      body: body,
+      path: resolvedPath,
+      body: resolvedBody,
       domain: domain,
       tempId: tempId,
     );
@@ -271,13 +300,13 @@ class SyncEngine extends ChangeNotifier {
 
     final envelope = OfflineStore.buildOptimisticEnvelope(
       method: method,
-      path: path,
-      body: body,
+      path: resolvedPath,
+      body: resolvedBody,
       tempId: tempId ?? 'updated',
     );
     await OfflineStore.applyOptimisticCachePatch(
       method: method,
-      path: path,
+      path: resolvedPath,
       optimisticEnvelope: envelope,
     );
 
@@ -323,7 +352,8 @@ class SyncEngine extends ChangeNotifier {
     _lastError = null;
     notifyListeners();
 
-    final idMap = <String, String>{};
+    final idMap = Map<String, String>.from(_idMap);
+    final newlyMapped = <String, String>{};
     final touchedDomains = <String>{};
     var totalSynced = 0;
 
@@ -361,7 +391,10 @@ class SyncEngine extends ChangeNotifier {
           if (serverIdMap is Map) {
             serverIdMap.forEach((k, v) {
               if (v is String && v.isNotEmpty) {
-                idMap[k.toString()] = v;
+                final key = k.toString();
+                idMap[key] = v;
+                _idMap[key] = v;
+                newlyMapped[key] = v;
               }
             });
           }
@@ -381,6 +414,8 @@ class SyncEngine extends ChangeNotifier {
               final serverId = r?['serverId']?.toString();
               if (op.tempId != null && serverId != null && serverId.isNotEmpty) {
                 idMap[op.tempId!] = serverId;
+                _idMap[op.tempId!] = serverId;
+                newlyMapped[op.tempId!] = serverId;
               }
               queue.removeAt(0);
               totalSynced += 1;
@@ -435,6 +470,11 @@ class SyncEngine extends ChangeNotifier {
         }
       }
 
+      if (newlyMapped.isNotEmpty) {
+        await OfflineStore.saveIdMap(_idMap);
+        _onIdsRemapped?.call(Map<String, String>.from(newlyMapped));
+      }
+
       await OfflineStore.saveOutbox(queue);
       _syncPendingMeta(queue);
 
@@ -479,6 +519,7 @@ class SyncEngine extends ChangeNotifier {
     _isSyncing = false;
     _pendingCount = 0;
     _pendingDomains.clear();
+    _idMap.clear();
     _lastKnownVersions.clear();
     _versionsEtag = null;
     _lastVersionCheckAt = null;

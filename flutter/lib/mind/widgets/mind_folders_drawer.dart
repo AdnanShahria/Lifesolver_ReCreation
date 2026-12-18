@@ -259,7 +259,7 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
             ),
           ),
           content: Text(
-            'Subfolders inside will also be removed. Notes inside stay safe in All Mind Items.',
+            'Subfolders and notes inside will be moved up one level safely.',
             style: TextStyle(fontSize: 13, color: c.textSecondary),
           ),
           actions: [

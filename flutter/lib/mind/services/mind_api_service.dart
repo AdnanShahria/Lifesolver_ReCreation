@@ -36,6 +36,10 @@ class MindApiService {
     );
   }
 
+  static final Options _directSyncOptions = Options(
+    extra: const {'preferDirectSync': true},
+  );
+
   // ── Notes & Study Notebooks ──────────────────────────────────────
 
   Future<MindNotesBundle> getNotes({
@@ -114,6 +118,7 @@ class MindApiService {
     return ApiClient.request(
       () => _dio.post(
         '/api/mind/notes',
+        options: _directSyncOptions,
         data: {
           'title': title,
           'content': content,
@@ -205,7 +210,11 @@ class MindApiService {
     if (touchLastOpened) payload['touchLastOpened'] = true;
 
     return ApiClient.request(
-      () => _dio.put('/api/mind/notes/$id', data: payload),
+      () => _dio.put(
+        '/api/mind/notes/$id',
+        data: payload,
+        options: _directSyncOptions,
+      ),
       (data) {
         final map = _asMap(data);
         return NoteItem.fromJson(_asMap(map['note']));
@@ -237,6 +246,7 @@ class MindApiService {
     return ApiClient.request(
       () => _dio.post(
         '/api/mind/notes/batch',
+        options: _directSyncOptions,
         data: {
           'noteIds': noteIds,
           'action': action,
@@ -249,14 +259,14 @@ class MindApiService {
 
   Future<int> emptyTrash() {
     return ApiClient.request(
-      () => _dio.post('/api/mind/notes/trash/empty'),
+      () => _dio.post('/api/mind/notes/trash/empty', options: _directSyncOptions),
       (data) => mindParseInt(_asMap(data)['deleted']),
     );
   }
 
   Future<void> deleteNotePermanent(String id) {
     return ApiClient.request(
-      () => _dio.delete('/api/mind/notes/$id'),
+      () => _dio.delete('/api/mind/notes/$id', options: _directSyncOptions),
       (_) {},
     );
   }
@@ -285,6 +295,7 @@ class MindApiService {
     return ApiClient.request(
       () => _dio.post(
         '/api/mind/folders',
+        options: _directSyncOptions,
         data: {
           'name': name,
           'parentFolderId': parentFolderId,
@@ -304,6 +315,7 @@ class MindApiService {
     return ApiClient.request(
       () => _dio.put(
         '/api/mind/folders/$id',
+        options: _directSyncOptions,
         data: {
           if (name != null) 'name': name,
           if (isCollapsed != null) 'isCollapsed': isCollapsed,
@@ -316,7 +328,7 @@ class MindApiService {
 
   Future<void> deleteFolder(String id) {
     return ApiClient.request(
-      () => _dio.delete('/api/mind/folders/$id'),
+      () => _dio.delete('/api/mind/folders/$id', options: _directSyncOptions),
       (_) {},
     );
   }
@@ -357,6 +369,7 @@ class MindApiService {
     return ApiClient.request(
       () => _dio.post(
         '/api/mind/flashcards',
+        options: _directSyncOptions,
         data: {
           'front': front,
           'back': back,
@@ -373,6 +386,7 @@ class MindApiService {
       () => _dio.post(
         '/api/mind/flashcards/$id/review',
         data: {'quality': quality},
+        options: _directSyncOptions,
       ),
       (data) => FlashcardItem.fromJson(_asMap(_asMap(data)['flashcard'])),
     );
@@ -380,7 +394,7 @@ class MindApiService {
 
   Future<void> deleteFlashcard(String id) {
     return ApiClient.request(
-      () => _dio.delete('/api/mind/flashcards/$id'),
+      () => _dio.delete('/api/mind/flashcards/$id', options: _directSyncOptions),
       (_) {},
     );
   }
@@ -427,6 +441,7 @@ class MindApiService {
     return ApiClient.request(
       () => _dio.post(
         '/api/mind/mcqs',
+        options: _directSyncOptions,
         data: {
           if (id != null && id.trim().isNotEmpty) 'id': id.trim(),
           'partName': partName,
@@ -479,7 +494,11 @@ class MindApiService {
     if (noteId != null) payload['noteId'] = noteId;
 
     return ApiClient.request(
-      () => _dio.put('/api/mind/mcqs/$id', data: payload),
+      () => _dio.put(
+        '/api/mind/mcqs/$id',
+        data: payload,
+        options: _directSyncOptions,
+      ),
       (data) => McqItem.fromJson(_asMap(_asMap(data)['mcq'])),
     );
   }
@@ -492,6 +511,7 @@ class MindApiService {
       () => _dio.post(
         '/api/mind/mcqs/$id/attempt',
         data: {'selectedIndex': selectedIndex},
+        options: _directSyncOptions,
       ),
       (data) {
         final map = _asMap(data);
@@ -505,7 +525,7 @@ class MindApiService {
 
   Future<void> deleteMcq(String id) {
     return ApiClient.request(
-      () => _dio.delete('/api/mind/mcqs/$id'),
+      () => _dio.delete('/api/mind/mcqs/$id', options: _directSyncOptions),
       (_) {},
     );
   }
@@ -520,7 +540,14 @@ class MindApiService {
       'file': MultipartFile.fromBytes(bytes, filename: filename),
     });
     return ApiClient.request(
-      () => _dio.post('/api/planner/media/image', data: formData),
+      () => _dio.post(
+        '/api/planner/media/image',
+        data: formData,
+        options: Options(
+          sendTimeout: const Duration(seconds: 45),
+          receiveTimeout: const Duration(seconds: 45),
+        ),
+      ),
       (data) {
         final map = _asMap(data);
         return map['url']?.toString() ?? '';
@@ -530,11 +557,13 @@ class MindApiService {
 
   // ── Study File / PDF Upload (/api/mind/files/upload) ─────────────
 
-  Future<({String key, String name, String mimeType, int size, String url})>
+  Future<({String id, String key, String name, String mimeType, int size, String url})>
       uploadStudyFile({
     required Uint8List bytes,
     required String filename,
     required String mimeType,
+    String? folderId,
+    String? noteId,
   }) {
     final formData = FormData.fromMap({
       'file': MultipartFile.fromBytes(
@@ -542,15 +571,26 @@ class MindApiService {
         filename: filename,
         contentType: DioMediaType.parse(mimeType),
       ),
+      if (folderId != null && folderId.trim().isNotEmpty)
+        'folderId': folderId.trim(),
+      if (noteId != null && noteId.trim().isNotEmpty) 'noteId': noteId.trim(),
     });
     return ApiClient.request(
-      () => _dio.post('/api/mind/files/upload', data: formData),
+      () => _dio.post(
+        '/api/mind/files/upload',
+        data: formData,
+        options: Options(
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      ),
       (data) {
         final map = _asMap(data);
         final file = map['file'] is Map
             ? Map<String, dynamic>.from(map['file'] as Map)
             : map;
         return (
+          id: file['id']?.toString() ?? '',
           key: file['key']?.toString() ?? '',
           name: file['name']?.toString() ?? filename,
           mimeType: file['mimeType']?.toString() ?? mimeType,

@@ -84,7 +84,8 @@ const List<LifeSolverModule> kLifeSolverModules = [
         'Run distraction-free focus sessions linked directly to your Planner tasks.',
     icon: LucideIcons.target,
     accent: CyberNoirTheme.amberOrange,
-    isAvailable: false,
+    isAvailable: true,
+    route: '/focus',
     capabilities: [
       'Configurable Pomodoro and deep-work timers',
       'Session tracking linked to Planner tasks',

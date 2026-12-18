@@ -11,6 +11,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
+import '../../focus/widgets/study_focus_corner_prompt.dart';
 import '../models/mind_enums.dart';
 import '../models/note_item.dart';
 import '../providers/mind_providers.dart';
@@ -186,7 +187,12 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
       _aiSummary = saved.aiSummary;
       _markedSnippet = saved.markedSnippet;
       _isDirty = false;
-    } catch (_) {
+    } catch (err) {
+      if (!silent && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save note to cloud: $err')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -429,7 +435,11 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                 : _titleCtrl.text.trim(),
             content: _contentCtrl.text,
             noteType: NoteType.studyCanvas,
+            folderId: _folderId,
             paperPattern: PaperPattern.cornell,
+            studySubject: _subjectCtrl.text.trim().isEmpty
+                ? null
+                : _subjectCtrl.text.trim(),
             tags: _tags,
             color: _color == MindNoteColor.defaultColor
                 ? MindNoteColor.violet
@@ -542,8 +552,10 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                     ),
             ),
             child: SafeArea(
-              child: Column(
-              children: [
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
                 // ── Top Bar ──────────────────────────────────────────
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -1263,6 +1275,19 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                     ),
                   ),
                 ),
+                ],
+              ),
+                  Positioned(
+                    right: 14,
+                    bottom: 72,
+                    child: StudyFocusCornerPrompt(
+                      studyTitle: _titleCtrl.text.trim().isNotEmpty
+                          ? _titleCtrl.text.trim()
+                          : 'Study Note',
+                      mindNoteId: _note.id,
+                      studyKind: 'note',
+                    ),
+                  ),
                 ],
               ),
             ),

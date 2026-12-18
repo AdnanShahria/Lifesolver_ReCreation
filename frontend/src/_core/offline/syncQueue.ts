@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createStore, get, set } from 'idb-keyval';
 import { broadcastCrossTab, subscribeCrossTab } from './crossTabSync';
 
-export type SyncDomain = 'planner' | 'mind' | 'finance' | 'profile';
+export type SyncDomain = 'planner' | 'mind' | 'finance' | 'focus' | 'profile';
 
 export interface QueuedMutation {
   id: string;
@@ -78,6 +78,7 @@ export function resolveMutationDomain(endpoint: string): SyncDomain | null {
   if (endpoint.startsWith('/api/planner')) return 'planner';
   if (endpoint.startsWith('/api/mind')) return 'mind';
   if (endpoint.startsWith('/api/finance')) return 'finance';
+  if (endpoint.startsWith('/api/focus')) return 'focus';
   if (endpoint.startsWith('/api/auth/profile')) return 'profile';
   return null;
 }

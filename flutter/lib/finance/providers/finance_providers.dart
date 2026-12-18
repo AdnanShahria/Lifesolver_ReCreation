@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +13,7 @@ import '../models/loan.dart';
 import '../models/savings_pot.dart';
 import '../models/transaction.dart';
 import '../services/finance_api_service.dart';
+import '../services/finance_local_cache.dart';
 import '../utils/finance_categories.dart';
 import '../utils/finance_custom_meta.dart';
 
@@ -218,8 +220,19 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
     if (userId == null) return const [];
     await FinanceCustomMetaStore.ensureLoaded();
     final api = ref.watch(financeApiServiceProvider);
+    final cached = FinanceLocalCache.readSync<List<FinancialAccount>>(userId, 'accounts');
+    if (cached != null) {
+      unawaited(refresh());
+      return cached;
+    }
     try {
       final res = await api.getAccounts();
+      FinanceLocalCache.write<List<FinancialAccount>>(
+        userId,
+        'accounts',
+        res.accounts,
+        (list) => list.map((a) => a.toJson()).toList(),
+      );
       return res.accounts;
     } catch (_) {
       return const [];
@@ -236,13 +249,51 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
 
   Future<FinancialAccount> addAccount(Map<String, dynamic> payload) async {
     final api = ref.read(financeApiServiceProvider);
-    final created = await api.createAccount(payload);
-    final current = state.valueOrNull ?? [];
-    state = AsyncValue.data([...current, created]);
-    ref.invalidate(ledgerProvider);
-    ref.invalidate(financeAnalyticsProvider);
-    ref.invalidate(financeBootstrapProvider);
-    return created;
+    final userId = ref.read(authProvider).valueOrNull?.user?.id ?? 'anon';
+    final tempId = FinanceLocalCache.makeTempId('acc');
+    final optimistic = FinancialAccount.fromJson({
+      ...payload,
+      'id': tempId,
+      'currentBalance': payload['initialBalance'] ?? payload['currentBalance'] ?? 0,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    final previous = state.valueOrNull ?? [];
+    final next = [...previous, optimistic];
+    state = AsyncValue.data(next);
+    FinanceLocalCache.write<List<FinancialAccount>>(
+      userId,
+      'accounts',
+      next,
+      (list) => list.map((a) => a.toJson()).toList(),
+    );
+
+    unawaited(() async {
+      try {
+        final created = await api.createAccount(payload);
+        final current = state.valueOrNull ?? [];
+        final synced = current.map((a) => a.id == tempId ? created : a).toList();
+        state = AsyncValue.data(synced);
+        FinanceLocalCache.write<List<FinancialAccount>>(
+          userId,
+          'accounts',
+          synced,
+          (list) => list.map((a) => a.toJson()).toList(),
+        );
+        ref.invalidate(ledgerProvider);
+        ref.invalidate(financeAnalyticsProvider);
+        ref.invalidate(financeBootstrapProvider);
+      } catch (_) {
+        state = AsyncValue.data(previous);
+        FinanceLocalCache.write<List<FinancialAccount>>(
+          userId,
+          'accounts',
+          previous,
+          (list) => list.map((a) => a.toJson()).toList(),
+        );
+      }
+    }());
+
+    return optimistic;
   }
 
   Future<FinancialAccount> updateAccountData(String id, Map<String, dynamic> payload) async {
@@ -385,8 +436,21 @@ class LedgerNotifier extends AsyncNotifier<LedgerResponse> {
     final isSpecial = ref.watch(financeLedgerSubModeProvider);
     final selectedAcc = ref.watch(selectedAccountFilterProvider);
     final api = ref.watch(financeApiServiceProvider);
+    final cacheKey = 'ledger_${isSpecial}_${selectedAcc ?? 'all'}';
+    final cached = FinanceLocalCache.readSync<LedgerResponse>(userId, cacheKey);
+    if (cached != null) {
+      unawaited(refresh());
+      return cached;
+    }
     try {
-      return await api.getLedger(isSpecial: isSpecial, accountId: selectedAcc);
+      final res = await api.getLedger(isSpecial: isSpecial, accountId: selectedAcc);
+      FinanceLocalCache.write<LedgerResponse>(
+        userId,
+        cacheKey,
+        res,
+        (r) => r.transactions.map((t) => t.toJson()).toList(),
+      );
+      return res;
     } catch (_) {
       return const LedgerResponse(transactions: [], summary: LedgerSummary());
     }
@@ -406,13 +470,48 @@ class LedgerNotifier extends AsyncNotifier<LedgerResponse> {
 
   Future<TransactionItem> createTransaction(Map<String, dynamic> payload) async {
     final api = ref.read(financeApiServiceProvider);
-    final created = await api.createTransaction(payload);
-    await refresh();
-    ref.invalidate(accountsProvider);
-    ref.invalidate(budgetsProvider);
-    ref.invalidate(financeAnalyticsProvider);
-    ref.invalidate(allLedgerTransactionsProvider);
-    return created;
+    final userId = ref.read(authProvider).valueOrNull?.user?.id ?? 'anon';
+    final isSpecial = ref.read(financeLedgerSubModeProvider);
+    final selectedAcc = ref.read(selectedAccountFilterProvider);
+    final cacheKey = 'ledger_${isSpecial}_${selectedAcc ?? 'all'}';
+    final tempId = FinanceLocalCache.makeTempId('tx');
+    final optimistic = TransactionItem.fromJson({
+      ...payload,
+      'id': tempId,
+      'date': payload['date'] ?? DateTime.now().toIso8601String().split('T').first,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    final previous = state.valueOrNull ?? const LedgerResponse(transactions: [], summary: LedgerSummary());
+    final next = LedgerResponse(
+      transactions: [optimistic, ...previous.transactions],
+      summary: previous.summary,
+    );
+    state = AsyncValue.data(next);
+    FinanceLocalCache.write<LedgerResponse>(userId, cacheKey, next, (r) => r.transactions.map((t) => t.toJson()).toList());
+
+    unawaited(() async {
+      try {
+        final created = await api.createTransaction(payload);
+        final cur = state.valueOrNull;
+        if (cur != null) {
+          final synced = LedgerResponse(
+            transactions: cur.transactions.map((t) => t.id == tempId ? created : t).toList(),
+            summary: cur.summary,
+          );
+          state = AsyncValue.data(synced);
+          FinanceLocalCache.write<LedgerResponse>(userId, cacheKey, synced, (r) => r.transactions.map((t) => t.toJson()).toList());
+        }
+        ref.invalidate(accountsProvider);
+        ref.invalidate(budgetsProvider);
+        ref.invalidate(financeAnalyticsProvider);
+        ref.invalidate(allLedgerTransactionsProvider);
+      } catch (_) {
+        state = AsyncValue.data(previous);
+        FinanceLocalCache.write<LedgerResponse>(userId, cacheKey, previous, (r) => r.transactions.map((t) => t.toJson()).toList());
+      }
+    }());
+
+    return optimistic;
   }
 
   Future<TransactionItem> updateTransaction(String id, Map<String, dynamic> payload) async {
@@ -511,8 +610,15 @@ class BudgetsNotifier extends AsyncNotifier<BudgetsResponse> {
       );
     }
     await FinanceCustomMetaStore.ensureLoaded();
+    final cached = FinanceLocalCache.readSync<BudgetsResponse>(userId, 'budgets');
+    if (cached != null) {
+      unawaited(refresh());
+      return cached;
+    }
     try {
-      return await ref.watch(financeApiServiceProvider).getBudgets();
+      final res = await ref.watch(financeApiServiceProvider).getBudgets();
+      FinanceLocalCache.write<BudgetsResponse>(userId, 'budgets', res, (_) => null);
+      return res;
     } catch (_) {
       return const BudgetsResponse(
         budgets: [],
@@ -526,9 +632,45 @@ class BudgetsNotifier extends AsyncNotifier<BudgetsResponse> {
   }
 
   Future<BudgetModel> createBudget(Map<String, dynamic> payload) async {
-    final created = await ref.read(financeApiServiceProvider).createBudget(payload);
-    await refresh();
-    return created;
+    final userId = ref.read(authProvider).valueOrNull?.user?.id ?? 'anon';
+    final tempId = FinanceLocalCache.makeTempId('budget');
+    final optimistic = BudgetModel.fromJson({
+      ...payload,
+      'id': tempId,
+      'spentAmount': 0,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    final previous = state.valueOrNull ??
+        const BudgetsResponse(
+          budgets: [],
+          overview: BudgetsOverview(totalTarget: 0, totalSpent: 0, totalRemaining: 0, overallPercent: 0),
+        );
+    final next = BudgetsResponse(
+      budgets: [optimistic, ...previous.budgets],
+      overview: previous.overview,
+    );
+    state = AsyncValue.data(next);
+    FinanceLocalCache.write<BudgetsResponse>(userId, 'budgets', next, (_) => null);
+
+    unawaited(() async {
+      try {
+        final created = await ref.read(financeApiServiceProvider).createBudget(payload);
+        final cur = state.valueOrNull;
+        if (cur != null) {
+          final synced = BudgetsResponse(
+            budgets: cur.budgets.map((b) => b.id == tempId ? created : b).toList(),
+            overview: cur.overview,
+          );
+          state = AsyncValue.data(synced);
+          FinanceLocalCache.write<BudgetsResponse>(userId, 'budgets', synced, (_) => null);
+        }
+      } catch (_) {
+        state = AsyncValue.data(previous);
+        FinanceLocalCache.write<BudgetsResponse>(userId, 'budgets', previous, (_) => null);
+      }
+    }());
+
+    return optimistic;
   }
 
   Future<BudgetModel> updateBudget(String id, Map<String, dynamic> payload) async {
@@ -583,8 +725,15 @@ class SavingsNotifier extends AsyncNotifier<SavingsResponse> {
     if (userId == null) {
       return const SavingsResponse(savings: [], summary: SavingsSummary());
     }
+    final cached = FinanceLocalCache.readSync<SavingsResponse>(userId, 'savings');
+    if (cached != null) {
+      unawaited(refresh());
+      return cached;
+    }
     try {
-      return await ref.watch(financeApiServiceProvider).getSavings();
+      final res = await ref.watch(financeApiServiceProvider).getSavings();
+      FinanceLocalCache.write<SavingsResponse>(userId, 'savings', res, (_) => null);
+      return res;
     } catch (_) {
       return const SavingsResponse(savings: [], summary: SavingsSummary());
     }
@@ -595,9 +744,41 @@ class SavingsNotifier extends AsyncNotifier<SavingsResponse> {
   }
 
   Future<SavingsPot> createPot(Map<String, dynamic> payload) async {
-    final created = await ref.read(financeApiServiceProvider).createSavingsPot(payload);
-    await refresh();
-    return created;
+    final userId = ref.read(authProvider).valueOrNull?.user?.id ?? 'anon';
+    final tempId = FinanceLocalCache.makeTempId('pot');
+    final optimistic = SavingsPot.fromJson({
+      ...payload,
+      'id': tempId,
+      'currentAmount': 0,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    final previous = state.valueOrNull ?? const SavingsResponse(savings: [], summary: SavingsSummary());
+    final next = SavingsResponse(
+      savings: [optimistic, ...previous.savings],
+      summary: previous.summary,
+    );
+    state = AsyncValue.data(next);
+    FinanceLocalCache.write<SavingsResponse>(userId, 'savings', next, (_) => null);
+
+    unawaited(() async {
+      try {
+        final created = await ref.read(financeApiServiceProvider).createSavingsPot(payload);
+        final cur = state.valueOrNull;
+        if (cur != null) {
+          final synced = SavingsResponse(
+            savings: cur.savings.map((p) => p.id == tempId ? created : p).toList(),
+            summary: cur.summary,
+          );
+          state = AsyncValue.data(synced);
+          FinanceLocalCache.write<SavingsResponse>(userId, 'savings', synced, (_) => null);
+        }
+      } catch (_) {
+        state = AsyncValue.data(previous);
+        FinanceLocalCache.write<SavingsResponse>(userId, 'savings', previous, (_) => null);
+      }
+    }());
+
+    return optimistic;
   }
 
   Future<SavingsPot> updatePot(String id, Map<String, dynamic> payload) async {
@@ -667,8 +848,15 @@ class BillsNotifier extends AsyncNotifier<BillsResponse> {
       return const BillsResponse(bills: [], summary: BillsSummary());
     }
     await FinanceCustomMetaStore.ensureLoaded();
+    final cached = FinanceLocalCache.readSync<BillsResponse>(userId, 'bills');
+    if (cached != null) {
+      unawaited(refresh());
+      return cached;
+    }
     try {
-      return await ref.watch(financeApiServiceProvider).getBills();
+      final res = await ref.watch(financeApiServiceProvider).getBills();
+      FinanceLocalCache.write<BillsResponse>(userId, 'bills', res, (_) => null);
+      return res;
     } catch (_) {
       return const BillsResponse(bills: [], summary: BillsSummary());
     }
@@ -679,9 +867,41 @@ class BillsNotifier extends AsyncNotifier<BillsResponse> {
   }
 
   Future<BillModel> createBill(Map<String, dynamic> payload) async {
-    final created = await ref.read(financeApiServiceProvider).createBill(payload);
-    await refresh();
-    return created;
+    final userId = ref.read(authProvider).valueOrNull?.user?.id ?? 'anon';
+    final tempId = FinanceLocalCache.makeTempId('bill');
+    final optimistic = BillModel.fromJson({
+      ...payload,
+      'id': tempId,
+      'status': payload['status'] ?? 'unpaid',
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    final previous = state.valueOrNull ?? const BillsResponse(bills: [], summary: BillsSummary());
+    final next = BillsResponse(
+      bills: [optimistic, ...previous.bills],
+      summary: previous.summary,
+    );
+    state = AsyncValue.data(next);
+    FinanceLocalCache.write<BillsResponse>(userId, 'bills', next, (_) => null);
+
+    unawaited(() async {
+      try {
+        final created = await ref.read(financeApiServiceProvider).createBill(payload);
+        final cur = state.valueOrNull;
+        if (cur != null) {
+          final synced = BillsResponse(
+            bills: cur.bills.map((b) => b.id == tempId ? created : b).toList(),
+            summary: cur.summary,
+          );
+          state = AsyncValue.data(synced);
+          FinanceLocalCache.write<BillsResponse>(userId, 'bills', synced, (_) => null);
+        }
+      } catch (_) {
+        state = AsyncValue.data(previous);
+        FinanceLocalCache.write<BillsResponse>(userId, 'bills', previous, (_) => null);
+      }
+    }());
+
+    return optimistic;
   }
 
   Future<BillModel> updateBill(String id, Map<String, dynamic> payload) async {
@@ -729,8 +949,15 @@ class LoansNotifier extends AsyncNotifier<LoansResponse> {
       return const LoansResponse(loans: [], summary: LoansSummary());
     }
     await FinanceCustomMetaStore.ensureLoaded();
+    final cached = FinanceLocalCache.readSync<LoansResponse>(userId, 'loans');
+    if (cached != null) {
+      unawaited(refresh());
+      return cached;
+    }
     try {
-      return await ref.watch(financeApiServiceProvider).getLoans();
+      final res = await ref.watch(financeApiServiceProvider).getLoans();
+      FinanceLocalCache.write<LoansResponse>(userId, 'loans', res, (_) => null);
+      return res;
     } catch (_) {
       return const LoansResponse(loans: [], summary: LoansSummary());
     }
@@ -741,9 +968,42 @@ class LoansNotifier extends AsyncNotifier<LoansResponse> {
   }
 
   Future<LoanModel> createLoan(Map<String, dynamic> payload) async {
-    final created = await ref.read(financeApiServiceProvider).createLoan(payload);
-    await refresh();
-    return created;
+    final userId = ref.read(authProvider).valueOrNull?.user?.id ?? 'anon';
+    final tempId = FinanceLocalCache.makeTempId('loan');
+    final optimistic = LoanModel.fromJson({
+      ...payload,
+      'id': tempId,
+      'remainingAmount': payload['remainingAmount'] ?? payload['principalAmount'] ?? 0,
+      'status': payload['status'] ?? 'active',
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    final previous = state.valueOrNull ?? const LoansResponse(loans: [], summary: LoansSummary());
+    final next = LoansResponse(
+      loans: [optimistic, ...previous.loans],
+      summary: previous.summary,
+    );
+    state = AsyncValue.data(next);
+    FinanceLocalCache.write<LoansResponse>(userId, 'loans', next, (_) => null);
+
+    unawaited(() async {
+      try {
+        final created = await ref.read(financeApiServiceProvider).createLoan(payload);
+        final cur = state.valueOrNull;
+        if (cur != null) {
+          final synced = LoansResponse(
+            loans: cur.loans.map((l) => l.id == tempId ? created : l).toList(),
+            summary: cur.summary,
+          );
+          state = AsyncValue.data(synced);
+          FinanceLocalCache.write<LoansResponse>(userId, 'loans', synced, (_) => null);
+        }
+      } catch (_) {
+        state = AsyncValue.data(previous);
+        FinanceLocalCache.write<LoansResponse>(userId, 'loans', previous, (_) => null);
+      }
+    }());
+
+    return optimistic;
   }
 
   Future<LoanModel> updateLoan(String id, Map<String, dynamic> payload) async {

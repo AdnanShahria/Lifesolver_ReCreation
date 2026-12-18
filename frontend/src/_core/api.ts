@@ -37,7 +37,7 @@ export function clearApiEtagCache(): void {
   etagCache.clear();
 }
 
-export function clearApiEtagCacheForDomain(domain: 'planner' | 'mind' | 'finance' | 'profile'): void {
+export function clearApiEtagCacheForDomain(domain: 'planner' | 'mind' | 'finance' | 'focus' | 'profile'): void {
   const prefix = domain === 'profile' ? '/api/auth/' : `/api/${domain}`;
   for (const k of etagCache.keys()) {
     if (k.includes(prefix)) {

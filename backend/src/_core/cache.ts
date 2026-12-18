@@ -1,9 +1,9 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppVariables, Env } from '../types';
 
-export type CacheDomain = 'planner' | 'finance' | 'mind' | 'profile';
+export type CacheDomain = 'planner' | 'finance' | 'mind' | 'focus' | 'profile';
 
-export const ALL_CACHE_DOMAINS: readonly CacheDomain[] = ['planner', 'mind', 'finance', 'profile'];
+export const ALL_CACHE_DOMAINS: readonly CacheDomain[] = ['planner', 'mind', 'finance', 'focus', 'profile'];
 export const INTERNAL_BATCH_HEADER = 'X-LS-Internal-Batch';
 let internalBatchToken: string | null = null;
 export function getInternalBatchToken(): string {
@@ -146,13 +146,14 @@ export async function getAllDomainVersions(
   userId: string,
   opts?: { bypassL1?: boolean }
 ): Promise<Record<CacheDomain, string>> {
-  const [planner, mind, finance, profile] = await Promise.all([
+  const [planner, mind, finance, focus, profile] = await Promise.all([
     getDomainVersion(env, userId, 'planner', opts),
     getDomainVersion(env, userId, 'mind', opts),
     getDomainVersion(env, userId, 'finance', opts),
+    getDomainVersion(env, userId, 'focus', opts),
     getDomainVersion(env, userId, 'profile', opts)
   ]);
-  return { planner, mind, finance, profile };
+  return { planner, mind, finance, focus, profile };
 }
 
 export async function bumpDomainVersion(

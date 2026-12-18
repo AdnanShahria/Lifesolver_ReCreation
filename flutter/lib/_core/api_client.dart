@@ -194,6 +194,26 @@ class ApiClient {
             options.path,
             options.data,
           )) {
+            if (options.extra['preferDirectSync'] == true &&
+                !SyncEngine.instance.isOffline) {
+              final domain = SyncEngine.resolveDomain(options.path);
+              if (domain != null &&
+                  SyncEngine.instance.hasPendingForDomain(domain)) {
+                await SyncEngine.instance.flushBatch();
+              }
+              if (!SyncEngine.instance.isOffline &&
+                  (domain == null ||
+                      !SyncEngine.instance.hasPendingForDomain(domain))) {
+                options.path =
+                    SyncEngine.instance.replaceKnownTempIdsInString(options.path);
+                if (options.data != null) {
+                  options.data =
+                      SyncEngine.instance.replaceKnownTempIdsInValue(options.data);
+                }
+                return handler.next(options);
+              }
+            }
+
             final fullPath = OfflineStore.buildFullPath(
               options.path,
               options.queryParameters,
@@ -242,6 +262,16 @@ class ApiClient {
               );
             }
             SyncEngine.instance.markOnline();
+          } else if (options.extra['preferDirectSync'] == true &&
+              options.method.toUpperCase() != 'GET' &&
+              response.statusCode != null &&
+              response.statusCode! >= 200 &&
+              response.statusCode! < 300) {
+            final domain = SyncEngine.resolveDomain(options.path);
+            if (domain != null) {
+              await OfflineStore.invalidateDomainReadCache(domain);
+            }
+            SyncEngine.instance.markOnline();
           }
           return handler.next(response);
         },
@@ -261,6 +291,31 @@ class ApiClient {
 
           if (isNetworkOrOffline) {
             SyncEngine.instance.markOffline();
+
+            if (options.extra['preferDirectSync'] == true &&
+                SyncEngine.isSyncableMutation(
+                  options.method,
+                  options.path,
+                  options.data,
+                )) {
+              final fullPath = OfflineStore.buildFullPath(
+                options.path,
+                options.queryParameters,
+              );
+              final optimisticEnvelope =
+                  await SyncEngine.instance.enqueueMutation(
+                method: options.method.toUpperCase(),
+                path: fullPath,
+                body: options.data,
+              );
+              return handler.resolve(
+                Response<dynamic>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: optimisticEnvelope,
+                ),
+              );
+            }
 
             if (options.extra['bypassOfflineQueue'] != true &&
                 options.extra['bypassOfflineCache'] != true &&

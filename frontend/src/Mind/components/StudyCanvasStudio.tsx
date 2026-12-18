@@ -2583,7 +2583,10 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     setIsImportingPdf(true);
     try {
       const [uploaded, rasterized] = await Promise.all([
-        uploadStudyFile(file),
+        uploadStudyFile(file, {
+          folderId: defaultFolderId ?? note?.folderId ?? null,
+          noteId,
+        }),
         rasterizePdfToStudyPages(file),
       ]);
 
@@ -2645,7 +2648,28 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
       await flushLocalDraft(true);
       const rawCanvasData = buildCanvasPayload();
       const { payload: cloudCanvasData, slimmed } =
-        await dehydrateCanvasForCloud(rawCanvasData);
+        await dehydrateCanvasForCloud(rawCanvasData, {
+          uploadImage: async (dataUrl, id) => {
+            try {
+              const blob = await fetch(dataUrl).then((r) => r.blob());
+              const ext = blob.type.includes('webp')
+                ? 'webp'
+                : blob.type.includes('jpeg')
+                  ? 'jpg'
+                  : 'png';
+              const imgFile = new File([blob], `${id}.${ext}`, {
+                type: blob.type || 'image/png',
+              });
+              const res = await uploadStudyFile(imgFile, {
+                folderId: defaultFolderId ?? note?.folderId ?? null,
+                noteId,
+              });
+              return res?.url || null;
+            } catch {
+              return null;
+            }
+          },
+        });
       const firstPattern = pages[0]?.paperPattern || 'cornell';
       const cleanTitle = title.trim() || 'Untitled Study Notebook';
       const cleanSubject = studySubject.trim() || null;

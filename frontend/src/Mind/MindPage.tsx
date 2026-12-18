@@ -55,6 +55,10 @@ import { KeepNoteModal } from './components/KeepNoteModal';
 import { dehydrateCanvasForCloud } from './utils/studyCache';
 import { MAX_PDF_UPLOAD_BYTES } from './utils/studyMedia';
 import { MindBatchDock } from './components/MindBatchDock';
+import {
+  StudyFocusCornerPrompt,
+  type StudyFocusContextInfo,
+} from '../Focus/components/StudyFocusCornerPrompt';
 
 const StudyCanvasStudio = lazy(() =>
   import('./components/StudyCanvasStudio').then((m) => ({ default: m.StudyCanvasStudio }))
@@ -288,6 +292,28 @@ export const MindPage: React.FC = () => {
     }
   };
 
+  const uploadDataUrlAsStudyFile = async (
+    dataUrl: string,
+    id: string,
+    opts?: { folderId?: string | null; noteId?: string | null },
+  ): Promise<string | null> => {
+    try {
+      const blob = await fetch(dataUrl).then((r) => r.blob());
+      const ext = blob.type.includes('webp')
+        ? 'webp'
+        : blob.type.includes('jpeg')
+          ? 'jpg'
+          : 'png';
+      const imgFile = new File([blob], `${id}.${ext}`, {
+        type: blob.type || 'image/png',
+      });
+      const uploaded = await uploadStudyFile(imgFile, opts);
+      return uploaded?.url || null;
+    } catch {
+      return null;
+    }
+  };
+
   const handleUploadPdfFile = async (folderId: string | null, file: File) => {
     if (isUploadingPdf) return;
     if (file.size > MAX_PDF_UPLOAD_BYTES) {
@@ -298,7 +324,7 @@ export const MindPage: React.FC = () => {
     try {
       const { rasterizePdfToStudyPages } = await import('./components/StudyCanvasStudio');
       const [uploaded, rasterized] = await Promise.all([
-        uploadStudyFile(file),
+        uploadStudyFile(file, { folderId }),
         rasterizePdfToStudyPages(file),
       ]);
 
@@ -317,8 +343,14 @@ export const MindPage: React.FC = () => {
         sourcePdfPageCount: rasterized.totalPages,
         pages: rasterized.pages,
       };
-      const { payload: cloudCanvasData } =
-        await dehydrateCanvasForCloud(rawCanvasData);
+      const { payload: cloudCanvasData } = await dehydrateCanvasForCloud(
+        rawCanvasData,
+        {
+          alwaysUploadInlineMedia: true,
+          uploadImage: (dataUrl, id) =>
+            uploadDataUrlAsStudyFile(dataUrl, id, { folderId }),
+        },
+      );
 
       const cleanTitle = file.name.replace(/\.pdf$/i, '').trim() || 'PDF Study Notebook';
       const created = await mind.createNote.mutateAsync({
@@ -1588,6 +1620,32 @@ export const MindPage: React.FC = () => {
           </CommandPaletteSection>
         )}
       </CommandPalette>
+
+      <StudyFocusCornerPrompt
+        studyContext={(() => {
+          if (studyStudioState.open) {
+            return {
+              id: studyStudioState.note?.id ?? null,
+              title: studyStudioState.note?.title || studyStudioState.defaultTitle || 'Study Notebook',
+              kind: 'canvas',
+            } satisfies StudyFocusContextInfo;
+          }
+          if (keepModalState.open) {
+            return {
+              id: keepModalState.note?.id ?? null,
+              title: keepModalState.note?.title || (keepModalState.mode === 'checklist' ? 'Study Checklist' : 'Study Note'),
+              kind: 'note',
+            } satisfies StudyFocusContextInfo;
+          }
+          if (mind.activeView === 'cards') {
+            return { id: null, title: 'SM-2 Flashcards Review', kind: 'flashcards' } satisfies StudyFocusContextInfo;
+          }
+          if (mind.activeView === 'mcq') {
+            return { id: null, title: 'MCQ Exam Practice', kind: 'mcq' } satisfies StudyFocusContextInfo;
+          }
+          return null;
+        })()}
+      />
     </div>
   );
 };

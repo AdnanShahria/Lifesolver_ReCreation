@@ -13,10 +13,12 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
 
+import '../../_core/offline/sync_engine.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
+import '../../focus/widgets/study_focus_corner_prompt.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
@@ -462,9 +464,15 @@ class _MindScreenState extends ConsumerState<MindScreen>
 
     if (result == null || !mounted) return;
 
+    final rawFolderId = ref.read(mindSelectedFolderIdProvider);
+    final resolvedFolderId = rawFolderId != null && rawFolderId.isNotEmpty
+        ? SyncEngine.instance.resolveServerId(rawFolderId)
+        : null;
+
     final created = await ref.read(mindNotesProvider.notifier).createNote(
           title: result.title.isEmpty ? 'Study Notebook' : result.title,
           noteType: NoteType.studyCanvas,
+          folderId: resolvedFolderId,
           paperPattern: result.pattern,
           studySubject: result.subject,
           color: MindNoteColor.violet,
@@ -564,13 +572,23 @@ class _MindScreenState extends ConsumerState<MindScreen>
       }
 
       try {
-        // Upload raw PDF to /api/mind/files/upload silently in background
+        final rawFolderId =
+            targetFolder?.id ?? ref.read(mindSelectedFolderIdProvider);
+        final resolvedFolderId =
+            rawFolderId != null && rawFolderId.isNotEmpty
+                ? SyncEngine.instance.resolveServerId(rawFolderId)
+                : null;
+        final resolvedSubject =
+            targetFolder?.name ?? ref.read(mindSelectedSubjectProvider);
+
+        // Upload raw PDF to /api/mind/files/upload in parallel while rasterizing pages
         final uploadFuture = ref
             .read(mindApiServiceProvider)
             .uploadStudyFile(
               bytes: pdfBytes,
               filename: file.name,
               mimeType: 'application/pdf',
+              folderId: resolvedFolderId,
             )
             .then<String?>((res) => res.url.isNotEmpty ? res.url : null)
             .catchError((_) => null);
@@ -626,19 +644,15 @@ class _MindScreenState extends ConsumerState<MindScreen>
           return;
         }
 
-        progressText.value = 'Creating PDF Study Notebook...';
+        progressText.value = 'Uploading PDF to cloud...';
         final uploadedUrl = await uploadFuture.timeout(
-          const Duration(seconds: 3),
+          const Duration(seconds: 25),
           onTimeout: () => null,
         );
 
         final cleanTitle = file.name
             .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
             .trim();
-        final resolvedFolderId =
-            targetFolder?.id ?? ref.read(mindSelectedFolderIdProvider);
-        final resolvedSubject =
-            targetFolder?.name ?? ref.read(mindSelectedSubjectProvider);
 
         final doc = StudyDocument(
           version: 1,
@@ -649,10 +663,33 @@ class _MindScreenState extends ConsumerState<MindScreen>
           sourcePdfUrl: uploadedUrl,
         );
 
+        progressText.value = 'Syncing study pages to cloud...';
         final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(
           doc.toJson(),
+          alwaysUploadInlineMedia: true,
+          uploadMedia: (bytes, filename, mimeType) async {
+            final res = await ref.read(mindApiServiceProvider).uploadStudyFile(
+                  bytes: bytes,
+                  filename: filename,
+                  mimeType: mimeType,
+                  folderId: resolvedFolderId,
+                );
+            return res.url.isNotEmpty ? res.url : null;
+          },
         );
 
+        if (dehydrated.uploadedUrls.isNotEmpty) {
+          for (final page in doc.pages) {
+            for (final img in page.images) {
+              final nextUrl = dehydrated.uploadedUrls[img.id];
+              if (nextUrl != null && nextUrl.isNotEmpty) {
+                img.urlOrBase64 = nextUrl;
+              }
+            }
+          }
+        }
+
+        progressText.value = 'Saving Study Notebook to database...';
         final created = await ref.read(mindNotesProvider.notifier).createNote(
               title: cleanTitle.isEmpty ? 'PDF Study Notebook' : cleanTitle,
               noteType: NoteType.studyCanvas,
@@ -662,6 +699,11 @@ class _MindScreenState extends ConsumerState<MindScreen>
               canvasData: dehydrated.payload,
               color: MindNoteColor.rose,
             );
+
+        if (resolvedFolderId != null) {
+          ref.read(mindSelectedFolderIdProvider.notifier).state =
+              resolvedFolderId;
+        }
 
         final ownerId = ref.read(authProvider).valueOrNull?.user?.id;
         await MindLocalCache.saveDraft(
@@ -1249,6 +1291,19 @@ class _MindScreenState extends ConsumerState<MindScreen>
                 ref.read(mindNotesProvider.notifier).emptyTrash(),
           ),
         ),
+
+        // Floating Study Focus Corner Prompt when reviewing Flashcards or MCQs
+        if (activeView == MindView.flashcards || activeView == MindView.mcq)
+          Positioned(
+            right: 14,
+            bottom: actionDockBottom + 62,
+            child: StudyFocusCornerPrompt(
+              studyTitle: activeView == MindView.flashcards
+                  ? 'SM-2 Flashcards Review'
+                  : 'MCQ Exam Practice',
+              studyKind: activeView == MindView.flashcards ? 'flashcards' : 'mcq',
+            ),
+          ),
 
         // Bottom Floating Pill Dock
         if (!_isSearchOpen || viewInsetBottom == 0)

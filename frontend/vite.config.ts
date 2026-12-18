@@ -71,9 +71,6 @@ export default defineConfig({
           if (id.includes('react-markdown') || id.includes('remark-') || id.includes('unified') || id.includes('mdast')) {
             return 'vendor-markdown';
           }
-          if (id.includes('@radix-ui') || id.includes('react-aria-components') || id.includes('@internationalized') || id.includes('lucide-react') || id.includes('@remixicon')) {
-            return 'vendor-ui';
-          }
           if (id.includes('react-dom') || id.includes('react-router') || id.includes('/react/')) {
             return 'vendor-react';
           }

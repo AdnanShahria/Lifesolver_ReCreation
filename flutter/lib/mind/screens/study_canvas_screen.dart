@@ -14,9 +14,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
+import '../../_core/offline/sync_engine.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
+import '../../focus/widgets/study_focus_corner_prompt.dart';
 import '../canvas/paper_pattern_painter.dart';
 import '../canvas/saber_color_utils.dart';
 import '../canvas/shape_detector.dart';
@@ -363,9 +365,35 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     _cloudSyncTimer = null;
     if (mounted) setState(() => _isSaving = true);
     try {
+      final resolvedId = SyncEngine.instance.resolveServerId(_note.id);
+      if (resolvedId != _note.id) {
+        _note = _note.copyWith(id: resolvedId);
+      }
       await _saveLocalNow(pendingCloudSync: true);
       final rawCanvas = _doc.toJson();
-      final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(rawCanvas);
+      final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(
+        rawCanvas,
+        uploadMedia: (bytes, filename, mimeType) async {
+          final res = await ref.read(mindApiServiceProvider).uploadStudyFile(
+                bytes: bytes,
+                filename: filename,
+                mimeType: mimeType,
+                folderId: _note.folderId,
+                noteId: _note.id,
+              );
+          return res.url.isNotEmpty ? res.url : null;
+        },
+      );
+      if (dehydrated.uploadedUrls.isNotEmpty) {
+        for (final page in _doc.pages) {
+          for (final img in page.images) {
+            final nextUrl = dehydrated.uploadedUrls[img.id];
+            if (nextUrl != null && nextUrl.isNotEmpty) {
+              img.urlOrBase64 = nextUrl;
+            }
+          }
+        }
+      }
       final updated = await ref.read(mindNotesProvider.notifier).updateNote(
             _note.id,
             title: _titleController.text.trim().isEmpty
@@ -384,9 +412,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         _pendingCloudSync = false;
       }
       await _saveLocalNow(pendingCloudSync: false);
-    } catch (_) {
+    } catch (err) {
       // Keep local draft + pendingCloudSync so next 30s batch syncs automatically
       _pendingCloudSync = true;
+      if (!silent && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Saved locally — cloud sync failed: $err')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -1159,25 +1192,30 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         if (mounted) _jumpToPage(jumpTarget);
       });
 
-      // Silently upload original PDF to R2/storage in background
+      // Upload original PDF to R2/database and sync canvas immediately
       final bytesForUpload = pdfBytes;
       final fileNameForUpload =
           picked.name.isNotEmpty ? picked.name : 'study_document.pdf';
-      unawaited(() async {
-        try {
-          final uploaded = await ref.read(mindApiServiceProvider).uploadStudyFile(
-                bytes: bytesForUpload,
-                filename: fileNameForUpload,
-                mimeType: 'application/pdf',
-              );
-          if (mounted && uploaded.url.isNotEmpty) {
-            _doc.sourcePdfUrl = uploaded.url;
-            _scheduleAutoSave();
-          }
-        } catch (_) {
-          // Offline / storage-optional: rasterized pages already embedded cleanly
+      try {
+        final uploaded = await ref
+            .read(mindApiServiceProvider)
+            .uploadStudyFile(
+              bytes: bytesForUpload,
+              filename: fileNameForUpload,
+              mimeType: 'application/pdf',
+              folderId: _note.folderId,
+              noteId: SyncEngine.instance.resolveServerId(_note.id),
+            )
+            .timeout(const Duration(seconds: 25));
+        if (mounted && uploaded.url.isNotEmpty) {
+          _doc.sourcePdfUrl = uploaded.url;
         }
-      }());
+      } catch (_) {
+        // Offline / storage-optional: rasterized pages already embedded cleanly
+      }
+      if (mounted) {
+        unawaited(_saveNow(silent: true));
+      }
 
       if (themedCtx.mounted) {
         ScaffoldMessenger.of(themedCtx).showSnackBar(
@@ -2852,6 +2890,19 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         ],
                       ),
                     ),
+
+                  // Floating Study Focus Corner Prompt
+                  Positioned(
+                    right: 14,
+                    bottom: isWide ? 18 : 76,
+                    child: StudyFocusCornerPrompt(
+                      studyTitle: _titleController.text.trim().isNotEmpty
+                          ? _titleController.text.trim()
+                          : 'Study Notebook',
+                      mindNoteId: _note.id,
+                      studyKind: 'canvas',
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -7,6 +7,7 @@ import {
   noteFoldersTable,
   flashcardsTable,
   mcqsTable,
+  mindFilesTable,
   type Note
 } from '@lifesolver/database';
 import { callAi } from '../_routers/AiRouter';
@@ -108,6 +109,100 @@ function projectCanvasData(
     deferred: true,
     pages: []
   };
+}
+
+function isRemoteFileUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  return s.startsWith('https://') || s.startsWith('http://') || s.startsWith('/cdn/');
+}
+
+function extractCanvasFileUrls(canvasData: unknown): string[] {
+  if (!canvasData || typeof canvasData !== 'object') return [];
+  const doc = canvasData as Record<string, unknown>;
+  const urls = new Set<string>();
+  if (isRemoteFileUrl(doc.sourcePdfUrl)) {
+    urls.add(doc.sourcePdfUrl.trim());
+  }
+  const pages = Array.isArray(doc.pages) ? doc.pages : [];
+  for (const rawPage of pages) {
+    if (!rawPage || typeof rawPage !== 'object') continue;
+    const images = Array.isArray((rawPage as Record<string, unknown>).images)
+      ? ((rawPage as Record<string, unknown>).images as unknown[])
+      : [];
+    for (const rawImg of images) {
+      if (!rawImg || typeof rawImg !== 'object') continue;
+      const img = rawImg as Record<string, unknown>;
+      if (isRemoteFileUrl(img.src)) urls.add(img.src.trim());
+      if (isRemoteFileUrl(img.dataUrl)) urls.add(img.dataUrl.trim());
+    }
+  }
+  return Array.from(urls).slice(0, 50);
+}
+
+async function linkMindFilesForNote(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  noteId: string,
+  folderId: string | null | undefined,
+  canvasData: unknown
+): Promise<void> {
+  try {
+    const urls = extractCanvasFileUrls(canvasData);
+    if (urls.length > 0) {
+      await db
+        .update(mindFilesTable)
+        .set({
+          noteId,
+          ...(folderId !== undefined ? { folderId } : {})
+        })
+        .where(and(eq(mindFilesTable.userId, userId), inArray(mindFilesTable.url, urls)));
+    } else if (folderId !== undefined) {
+      await db
+        .update(mindFilesTable)
+        .set({ folderId })
+        .where(and(eq(mindFilesTable.userId, userId), eq(mindFilesTable.noteId, noteId)));
+    }
+  } catch (err) {
+    console.warn('linkMindFilesForNote warning:', err);
+  }
+}
+
+async function collectDescendantFolderIds(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  rootFolderId: string
+): Promise<string[]> {
+  const userFolders = await db
+    .select({
+      id: noteFoldersTable.id,
+      parentFolderId: noteFoldersTable.parentFolderId
+    })
+    .from(noteFoldersTable)
+    .where(eq(noteFoldersTable.userId, userId))
+    .all();
+
+  const childrenMap = new Map<string, string[]>();
+  for (const f of userFolders) {
+    if (!f.parentFolderId) continue;
+    const list = childrenMap.get(f.parentFolderId) ?? [];
+    list.push(f.id);
+    childrenMap.set(f.parentFolderId, list);
+  }
+
+  const visited = new Set<string>();
+  const queue = [rootFolderId];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    if (visited.has(curr)) continue;
+    visited.add(curr);
+    for (const childId of childrenMap.get(curr) ?? []) {
+      if (!visited.has(childId)) {
+        queue.push(childId);
+      }
+    }
+  }
+  return Array.from(visited);
 }
 
 export function formatNoteResponse(row: Note, opts?: { lite?: boolean }) {
@@ -344,7 +439,13 @@ mindNotesRoute.get('/', async (c) => {
     const conditions = [eq(notesTable.userId, userId)];
 
     if (folderId) {
-      conditions.push(eq(notesTable.folderId, folderId));
+      const directOnly = c.req.query('directOnly') === '1';
+      if (directOnly) {
+        conditions.push(eq(notesTable.folderId, folderId));
+      } else {
+        const folderIds = await collectDescendantFolderIds(db, userId, folderId);
+        conditions.push(inArray(notesTable.folderId, folderIds));
+      }
       conditions.push(eq(notesTable.isTrashed, 0));
     } else {
       switch (view) {
@@ -555,6 +656,10 @@ mindNotesRoute.post('/', async (c) => {
       .returning()
       .get();
 
+    if (defaultCanvas) {
+      await linkMindFilesForNote(db, userId, id, data.folderId ?? null, defaultCanvas);
+    }
+
     return jsonOk(c, { note: formatNoteResponse(created!) }, 201);
   } catch (err) {
     console.error('POST /api/mind/notes error:', err);
@@ -629,6 +734,16 @@ mindNotesRoute.put('/:id', async (c) => {
 
     if (!updated) {
       return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    if (data.canvasData !== undefined || data.folderId !== undefined) {
+      await linkMindFilesForNote(
+        db,
+        userId,
+        id,
+        data.folderId !== undefined ? data.folderId : updated.folderId ?? null,
+        data.canvasData
+      );
     }
 
     return jsonOk(c, { note: formatNoteResponse(updated) });

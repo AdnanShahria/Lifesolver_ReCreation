@@ -296,7 +296,7 @@ class StudyImageBox {
   });
 
   final String id;
-  final String urlOrBase64;
+  String urlOrBase64;
   double x;
   double y;
   double width;

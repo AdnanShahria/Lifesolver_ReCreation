@@ -185,11 +185,20 @@ export interface UploadedStudyFile {
   storage: 'r2' | 'inline-client';
 }
 
-export async function uploadStudyFile(file: File): Promise<UploadedStudyFile | null> {
+export async function uploadStudyFile(
+  file: File,
+  opts?: { folderId?: string | null; noteId?: string | null },
+): Promise<UploadedStudyFile | null> {
   try {
     const token = localStorage.getItem('ls_token');
     const formData = new FormData();
     formData.append('file', file);
+    if (opts?.folderId) {
+      formData.append('folderId', opts.folderId);
+    }
+    if (opts?.noteId) {
+      formData.append('noteId', opts.noteId);
+    }
 
     const headers = new Headers();
     if (token) {

@@ -108,9 +108,27 @@ export const mcqsTable = sqliteTable('mcqs', {
   index('idx_mcqs_user_part').on(table.userId, table.partName, table.isImportant)
 ]);
 
+export const mindFilesTable = sqliteTable('mind_files', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => usersTable.id, { onDelete: 'cascade' }),
+  folderId: text('folder_id').references(() => noteFoldersTable.id, { onDelete: 'set null' }),
+  noteId: text('note_id').references(() => notesTable.id, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').default(0).notNull(),
+  r2Key: text('r2_key').notNull(),
+  url: text('url').default('').notNull(),
+  storage: text('storage').default('r2').notNull(),
+  createdAt: text('created_at').default(sql`(datetime('now'))`)
+}, (table) => [
+  index('idx_mind_files_user_folder').on(table.userId, table.folderId),
+  index('idx_mind_files_user_note').on(table.userId, table.noteId)
+]);
+
 export type NoteFolder = typeof noteFoldersTable.$inferSelect;
 export type Note = typeof notesTable.$inferSelect;
 export type Bookmark = typeof bookmarksTable.$inferSelect;
 export type Flashcard = typeof flashcardsTable.$inferSelect;
 export type JournalEntry = typeof journalEntriesTable.$inferSelect;
 export type McqItem = typeof mcqsTable.$inferSelect;
+export type MindFile = typeof mindFilesTable.$inferSelect;

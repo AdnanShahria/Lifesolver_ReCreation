@@ -9,6 +9,7 @@ import '../auth/screens/register_screen.dart';
 import '../auth/screens/reset_password_screen.dart';
 import '../auth/screens/splash_screen.dart';
 import '../auth/screens/verify_otp_screen.dart';
+import '../focus/screens/focus_screen.dart';
 import '../home/app_shell.dart';
 import '../home/coming_soon_module_screen.dart';
 import '../home/finance_shell_screen.dart';
@@ -177,6 +178,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/mind',
         builder: (context, state) => const MindScreen(),
+      ),
+      GoRoute(
+        path: '/focus',
+        builder: (context, state) => const FocusScreen(),
       ),
       GoRoute(
         path: '/module/:key',
