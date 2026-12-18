@@ -321,10 +321,10 @@ class PlannerBottomNavDock extends ConsumerWidget {
               ),
               Expanded(
                 child: _BottomNavSlot(
-                  icon: LucideIcons.sparkles,
-                  label: 'Copilot',
+                  icon: LucideIcons.user,
+                  label: 'Me',
                   isActive: false,
-                  onTap: () => context.go('/module/copilot'),
+                  onTap: () => context.go('/me'),
                 ),
               ),
               Expanded(

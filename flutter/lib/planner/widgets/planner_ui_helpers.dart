@@ -202,11 +202,11 @@ void showPlannerErrorSnackBar(
   final accent = isLimitError ? c.amber : c.rose;
   final message = formatPlannerErrorMessage(error, fallback: fallback);
 
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
+  _showAutoDismiss(messenger,
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        persist: false,
+        margin: EdgeInsets.fromLTRB(14, 0, 14, MediaQuery.paddingOf(context).bottom + 130),
         backgroundColor: c.bgPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
@@ -246,11 +246,11 @@ void showPlannerUndoSnackBar(
   if (messenger == null) return;
   final c = FinanceColors.of(context);
 
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
+  _showAutoDismiss(messenger,
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        persist: false,
+        margin: EdgeInsets.fromLTRB(14, 0, 14, MediaQuery.paddingOf(context).bottom + 130),
         backgroundColor: c.bgPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
@@ -279,11 +279,11 @@ void showPlannerInfoSnackBar(BuildContext context, String message) {
   if (messenger == null) return;
   final c = FinanceColors.of(context);
 
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
+  _showAutoDismiss(messenger,
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        persist: false,
+        margin: EdgeInsets.fromLTRB(14, 0, 14, MediaQuery.paddingOf(context).bottom + 130),
         backgroundColor: c.bgPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
@@ -501,3 +501,14 @@ const List<String> kPlannerListColorPalette = [
   '#6366F1',
   '#E11D48',
 ];
+
+/// Shows [bar] and force-closes it after its duration (some Flutter versions keep action snackbars open).
+void _showAutoDismiss(ScaffoldMessengerState messenger, SnackBar bar) {
+  messenger.hideCurrentSnackBar();
+  final ctrl = messenger.showSnackBar(bar);
+  Future<void>.delayed(bar.duration + const Duration(milliseconds: 300), () {
+    try {
+      ctrl.close();
+    } catch (_) {}
+  });
+}

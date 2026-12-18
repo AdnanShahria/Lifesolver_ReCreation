@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -616,7 +617,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
           backgroundColor: c.canvasBg,
           resizeToAvoidBottomInset: false,
           body: PopScope(
-            canPop: !_isSearchOpen && selectedTaskIds.isEmpty,
+            canPop: false,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
               if (_menuCtrl.value > 0.1) {
@@ -625,6 +626,8 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                 _closeSearch();
               } else if (selectedTaskIds.isNotEmpty) {
                 ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
+              } else {
+                context.go('/home');
               }
             },
             child: AnimatedBuilder(

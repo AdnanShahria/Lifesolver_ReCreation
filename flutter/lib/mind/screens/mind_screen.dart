@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
@@ -1364,7 +1365,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
           backgroundColor: c.canvasBg,
           resizeToAvoidBottomInset: false,
           body: PopScope(
-            canPop: !_isSearchOpen && selectedIds.isEmpty,
+            canPop: false,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
               if (!isWideLandscape && _menuCtrl.value > 0.1) {
@@ -1373,6 +1374,15 @@ class _MindScreenState extends ConsumerState<MindScreen>
                 _closeSearch();
               } else if (selectedIds.isNotEmpty) {
                 ref.read(mindSelectedNoteIdsProvider.notifier).state = <String>{};
+              } else {
+                final router = GoRouter.maybeOf(context);
+                if (router == null) {
+                  Navigator.of(context).maybePop();
+                } else if (router.canPop()) {
+                  router.pop();
+                } else {
+                  router.go('/home');
+                }
               }
             },
             child: responsiveBody,

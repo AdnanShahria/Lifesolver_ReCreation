@@ -1,10 +1,16 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../_core/theme.dart';
+import '../finance/providers/finance_providers.dart';
+import '../finance/theme/finance_theme.dart';
+import '../finance/widgets/finance_top_nav.dart';
 
 /// Root tab shell hosting Home, Planner, and Me (Profile).
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({
     super.key,
     required this.navigationShell,
@@ -13,57 +19,194 @@ class AppShell extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
-    // Planner hosts its own Finance-parity floating pill nav + secondary action dock.
-    final hideShellBottomBar = navigationShell.currentIndex == 1;
-    return Scaffold(
-      body: navigationShell,
-      bottomNavigationBar: hideShellBottomBar
-          ? null
-          : Container(
-        decoration: const BoxDecoration(
-          border: Border(
-            top: BorderSide(color: CyberNoirTheme.borderSubtle),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(financeThemeModeProvider);
+    final platform = MediaQuery.platformBrightnessOf(context);
+    final brightness = switch (themeMode) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => platform,
+    };
+    final theme = FinanceTheme.build(brightness);
+    final isDark = brightness == Brightness.dark;
+    final index = navigationShell.currentIndex;
+    // Planner hosts its own floating pill nav + action dock.
+    final hideShellBottomBar = index == 1;
+
+    return Theme(
+      data: theme,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: PopScope(
+          // Home exits the app; Planner handles its own back; Me returns Home.
+          canPop: index == 0 || index == 1,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            navigationShell.goBranch(0);
+          },
+          child: Scaffold(
+            backgroundColor: theme.scaffoldBackgroundColor,
+            body: Stack(
+              children: [
+                Positioned.fill(child: navigationShell),
+                if (!hideShellBottomBar)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: MediaQuery.paddingOf(context).bottom > 0
+                        ? MediaQuery.paddingOf(context).bottom + 4
+                        : 10,
+                    child: _ShellDock(navigationShell: navigationShell),
+                  ),
+              ],
+            ),
           ),
         ),
-        child: NavigationBar(
-          selectedIndex: navigationShell.currentIndex,
-          onDestinationSelected: (index) {
-            navigationShell.goBranch(
-              index,
-              initialLocation: index == navigationShell.currentIndex,
-            );
-          },
-          backgroundColor: CyberNoirTheme.surfaceCard,
-          surfaceTintColor: Colors.transparent,
-          indicatorColor: CyberNoirTheme.violetSurface,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(LucideIcons.home, size: 20),
-              selectedIcon: Icon(
-                LucideIcons.home,
-                size: 20,
-                color: CyberNoirTheme.primaryViolet,
-              ),
-              label: 'Home',
+      ),
+    );
+  }
+}
+
+class _ShellDock extends StatelessWidget {
+  const _ShellDock({required this.navigationShell});
+
+  final StatefulNavigationShell navigationShell;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
+    final index = navigationShell.currentIndex;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          height: 58,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          decoration: BoxDecoration(
+            gradient: c.pillSurfaceGradient,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: c.isDark
+                  ? c.glassCardBorder
+                  : Colors.white.withValues(alpha: 0.78),
             ),
-            NavigationDestination(
-              icon: Icon(LucideIcons.checkSquare, size: 20),
-              selectedIcon: Icon(
-                LucideIcons.checkSquare,
-                size: 20,
-                color: CyberNoirTheme.primaryViolet,
+            boxShadow: [
+              BoxShadow(
+                color: c.isDark
+                    ? Colors.black.withValues(alpha: 0.65)
+                    : const Color(0x240F172A),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
               ),
-              label: 'Planner',
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _Slot(
+                  icon: LucideIcons.layoutGrid,
+                  label: 'Home',
+                  isActive: index == 0,
+                  onTap: () => navigationShell.goBranch(
+                    0,
+                    initialLocation: index == 0,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _Slot(
+                  icon: LucideIcons.calendarClock,
+                  label: 'Planner',
+                  isActive: false,
+                  onTap: () => navigationShell.goBranch(1),
+                ),
+              ),
+              Expanded(
+                child: _Slot(
+                  icon: LucideIcons.walletCards,
+                  label: 'Finance',
+                  isActive: false,
+                  onTap: () => context.push('/finance'),
+                ),
+              ),
+              Expanded(
+                child: _Slot(
+                  icon: LucideIcons.brain,
+                  label: 'Mind',
+                  isActive: false,
+                  onTap: () => context.push('/mind'),
+                ),
+              ),
+              Expanded(
+                child: _Slot(
+                  icon: LucideIcons.user,
+                  label: 'Me',
+                  isActive: index == 2,
+                  onTap: () => navigationShell.goBranch(2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Slot extends StatelessWidget {
+  const _Slot({
+    required this.icon,
+    required this.label,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
+    final activeColor = c.accent;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        decoration: BoxDecoration(
+          color:
+              isActive ? activeColor.withValues(alpha: 0.16) : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedFinanceTabIcon(
+              icon: icon,
+              size: 16,
+              color: isActive ? activeColor : c.textSecondary,
+              isActive: isActive,
             ),
-            NavigationDestination(
-              icon: Icon(LucideIcons.user, size: 20),
-              selectedIcon: Icon(
-                LucideIcons.user,
-                size: 20,
-                color: CyberNoirTheme.primaryViolet,
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: isActive ? activeColor : c.textSecondary,
               ),
-              label: 'Me',
             ),
           ],
         ),

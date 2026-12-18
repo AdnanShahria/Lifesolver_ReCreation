@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/ota_updater.dart';
-import '../_core/theme.dart';
+import '../finance/theme/finance_theme.dart';
 import '../auth/providers/auth_provider.dart';
 import 'life_solver_modules.dart';
 
@@ -23,10 +23,11 @@ class HomeHubScreen extends ConsumerWidget {
   }
 
   void _showComingSoonSheet(BuildContext context, LifeSolverModule module) {
+    final c = FinanceColors.of(context);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: CyberNoirTheme.surfaceCard,
+      backgroundColor: c.bgPrimary,
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
@@ -40,7 +41,7 @@ class HomeHubScreen extends ConsumerWidget {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: CyberNoirTheme.borderSubtle,
+                      color: c.borderButton,
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
@@ -76,18 +77,18 @@ class HomeHubScreen extends ConsumerWidget {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: CyberNoirTheme.surfaceCardElevated,
+                              color: c.bgTertiary,
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(
-                                color: CyberNoirTheme.borderSubtle,
+                                color: c.borderButton,
                               ),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Coming soon',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: CyberNoirTheme.textSecondary,
+                                color: c.textSecondary,
                               ),
                             ),
                           ),
@@ -99,20 +100,20 @@ class HomeHubScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 Text(
                   module.description,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
-                    color: CyberNoirTheme.textSecondary,
+                    color: c.textSecondary,
                     height: 1.45,
                   ),
                 ),
                 if (module.capabilities.isNotEmpty) ...[
                   const SizedBox(height: 18),
-                  const Text(
+                  Text(
                     'Planned capabilities',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: CyberNoirTheme.textPrimary,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -134,9 +135,9 @@ class HomeHubScreen extends ConsumerWidget {
                           Expanded(
                             child: Text(
                               capability,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
-                                color: CyberNoirTheme.textPrimary,
+                                color: c.textPrimary,
                                 height: 1.4,
                               ),
                             ),
@@ -164,6 +165,7 @@ class HomeHubScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = FinanceColors.of(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       OtaUpdater.checkForUpdate(context);
     });
@@ -173,7 +175,7 @@ class HomeHubScreen extends ConsumerWidget {
     final firstName = _firstName(user?.name);
 
     return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
+      backgroundColor: c.canvasBg,
       body: SafeArea(
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
@@ -199,11 +201,11 @@ class HomeHubScreen extends ConsumerWidget {
                                     .headlineSmall,
                               ),
                               const SizedBox(height: 4),
-                              const Text(
+                              Text(
                                 'Your personal LifeSolver command center',
                                 style: TextStyle(
                                   fontSize: 14,
-                                  color: CyberNoirTheme.textSecondary,
+                                  color: c.textSecondary,
                                 ),
                               ),
                             ],
@@ -220,18 +222,18 @@ class HomeHubScreen extends ConsumerWidget {
                               height: 44,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: CyberNoirTheme.violetSurface,
+                                color: c.accentSoft,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: CyberNoirTheme.borderAccent,
+                                  color: c.accent.withValues(alpha: 0.3),
                                 ),
                               ),
                               child: Text(
                                 user?.initials ?? '?',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: CyberNoirTheme.textPrimary,
+                                  color: c.textPrimary,
                                 ),
                               ),
                             ),
@@ -252,7 +254,7 @@ class HomeHubScreen extends ConsumerWidget {
                               ),
                     ),
                     const SizedBox(height: 24),
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
@@ -260,14 +262,14 @@ class HomeHubScreen extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
-                            color: CyberNoirTheme.textPrimary,
+                            color: c.textPrimary,
                           ),
                         ),
                         Text(
                           '3 active • 5 upcoming',
                           style: TextStyle(
                             fontSize: 14,
-                            color: CyberNoirTheme.textSecondary,
+                            color: c.textSecondary,
                           ),
                         ),
                       ],
@@ -278,7 +280,7 @@ class HomeHubScreen extends ConsumerWidget {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
               sliver: SliverGrid(
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
@@ -332,12 +334,13 @@ class _QuickStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: CyberNoirTheme.surfaceCard,
+        color: c.bgPrimary,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: CyberNoirTheme.borderSubtle),
+        border: Border.all(color: c.borderButton),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -348,17 +351,17 @@ class _QuickStatusCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: CyberNoirTheme.violetSurface,
+                  color: c.accentSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   LucideIcons.layoutGrid,
                   size: 18,
-                  color: CyberNoirTheme.primaryViolet,
+                  color: c.accent,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -367,14 +370,14 @@ class _QuickStatusCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: CyberNoirTheme.textPrimary,
+                        color: c.textPrimary,
                       ),
                     ),
                     Text(
                       'Planner & Finance connected',
                       style: TextStyle(
                         fontSize: 14,
-                        color: CyberNoirTheme.textSecondary,
+                        color: c.textSecondary,
                       ),
                     ),
                   ],
@@ -393,18 +396,18 @@ class _QuickStatusCard extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: CyberNoirTheme.warningSurface,
+                  color: c.amberSoft,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: CyberNoirTheme.amberOrange.withValues(alpha: 0.4),
+                    color: c.amber.withValues(alpha: 0.4),
                   ),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Icon(
                       LucideIcons.alertCircle,
                       size: 16,
-                      color: CyberNoirTheme.amberOrange,
+                      color: c.amber,
                     ),
                     SizedBox(width: 8),
                     Expanded(
@@ -412,14 +415,14 @@ class _QuickStatusCard extends StatelessWidget {
                         'Verify your email to secure recovery',
                         style: TextStyle(
                           fontSize: 14,
-                          color: CyberNoirTheme.textPrimary,
+                          color: c.textPrimary,
                         ),
                       ),
                     ),
                     Icon(
                       LucideIcons.chevronRight,
                       size: 16,
-                      color: CyberNoirTheme.amberOrange,
+                      color: c.amber,
                     ),
                   ],
                 ),
@@ -433,18 +436,18 @@ class _QuickStatusCard extends StatelessWidget {
                 child: FilledButton.tonalIcon(
                   onPressed: onOpenPlanner,
                   style: FilledButton.styleFrom(
-                    backgroundColor: CyberNoirTheme.surfaceCardElevated,
-                    foregroundColor: CyberNoirTheme.textPrimary,
+                    backgroundColor: c.bgTertiary,
+                    foregroundColor: c.textPrimary,
                     minimumSize: const Size(44, 44),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: CyberNoirTheme.borderSubtle),
+                      side: BorderSide(color: c.borderButton),
                     ),
                   ),
-                  icon: const Icon(
+                  icon: Icon(
                     LucideIcons.checkSquare,
                     size: 16,
-                    color: CyberNoirTheme.primaryViolet,
+                    color: c.accent,
                   ),
                   label: const Text('Open Planner'),
                 ),
@@ -454,18 +457,18 @@ class _QuickStatusCard extends StatelessWidget {
                 child: FilledButton.tonalIcon(
                   onPressed: onOpenFinance,
                   style: FilledButton.styleFrom(
-                    backgroundColor: CyberNoirTheme.surfaceCardElevated,
-                    foregroundColor: CyberNoirTheme.textPrimary,
+                    backgroundColor: c.bgTertiary,
+                    foregroundColor: c.textPrimary,
                     minimumSize: const Size(44, 44),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: CyberNoirTheme.borderSubtle),
+                      side: BorderSide(color: c.borderButton),
                     ),
                   ),
-                  icon: const Icon(
+                  icon: Icon(
                     LucideIcons.wallet,
                     size: 16,
-                    color: CyberNoirTheme.cyanAccent,
+                    color: c.cyan,
                   ),
                   label: const Text('Open Finance'),
                 ),
@@ -489,9 +492,10 @@ class _ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     final borderColor = module.isAvailable
         ? module.accent.withValues(alpha: 0.35)
-        : CyberNoirTheme.borderSubtle;
+        : c.borderButton;
 
     return Semantics(
       button: true,
@@ -499,7 +503,7 @@ class _ModuleCard extends StatelessWidget {
           ? '${module.name}: ${module.subtitle}'
           : '${module.name}: Coming soon',
       child: Material(
-        color: CyberNoirTheme.surfaceCard,
+        color: c.bgPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: borderColor),
@@ -540,18 +544,18 @@ class _ModuleCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: CyberNoirTheme.surfaceCardElevated,
+                          color: c.bgTertiary,
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                            color: CyberNoirTheme.borderSubtle,
+                            color: c.borderButton,
                           ),
                         ),
-                        child: const Text(
+                        child: Text(
                           'Coming soon',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: CyberNoirTheme.textSecondary,
+                            color: c.textSecondary,
                           ),
                         ),
                       )
@@ -568,10 +572,10 @@ class _ModuleCard extends StatelessWidget {
                   module.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: CyberNoirTheme.textPrimary,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -579,9 +583,9 @@ class _ModuleCard extends StatelessWidget {
                   module.subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    color: CyberNoirTheme.textSecondary,
+                    color: c.textSecondary,
                     height: 1.3,
                   ),
                 ),

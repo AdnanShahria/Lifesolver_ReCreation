@@ -60,7 +60,7 @@ class FinanceThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() {
     _hydrate();
-    return ThemeMode.dark;
+    return ThemeMode.light;
   }
 
   Future<void> _hydrate() async {

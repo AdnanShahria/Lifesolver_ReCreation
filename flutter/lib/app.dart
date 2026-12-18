@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '_core/offline/sync_engine.dart';
 import '_core/router.dart';
 import '_core/theme.dart';
+import 'finance/theme/finance_theme.dart';
 import 'finance/providers/finance_providers.dart';
 import 'mind/providers/mind_providers.dart';
 import 'planner/providers/planner_providers.dart';
@@ -96,82 +98,77 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
   }
 }
 
-class _FloatingSyncStatusPill extends ConsumerWidget {
+class _FloatingSyncStatusPill extends ConsumerStatefulWidget {
   const _FloatingSyncStatusPill();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_FloatingSyncStatusPill> createState() =>
+      _FloatingSyncStatusPillState();
+}
+
+class _FloatingSyncStatusPillState
+    extends ConsumerState<_FloatingSyncStatusPill> {
+  bool _visible = false;
+  String _lastLabel = '';
+  Timer? _hideTimer;
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final sync = ref.watch(syncEngineProvider);
-    if (!sync.isOffline && sync.pendingCount == 0 && !sync.isSyncing) {
-      return const SizedBox.shrink();
+    final show = sync.isOffline && sync.pendingCount > 0;
+    final label = 'You are offline. Your changes are saved and will sync automatically.';
+
+    if (show && label != _lastLabel) {
+      _lastLabel = label;
+      _visible = true;
+      _hideTimer?.cancel();
+      _hideTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted) setState(() => _visible = false);
+      });
+    } else if (!show) {
+      _lastLabel = '';
+      _visible = false;
     }
+    if (!show || !_visible) return const SizedBox.shrink();
 
-    final isOffline = sync.isOffline;
-    final accentColor =
-        isOffline ? CyberNoirTheme.amberOrange : CyberNoirTheme.cyan400;
-
-    final String label;
-    if (isOffline) {
-      label = sync.pendingCount > 0
-          ? 'Offline · ${sync.pendingCount} saved locally'
-          : 'Offline · Local cache';
-    } else if (sync.isSyncing) {
-      label = 'Syncing ${sync.pendingCount} batched...';
-    } else {
-      label = '${sync.pendingCount} queued · Tap to sync';
-    }
-
+    final c = FinanceColors.of(context);
     return Positioned(
-      left: 0,
-      right: 0,
+      left: 16,
+      right: 16,
       top: MediaQuery.paddingOf(context).top + 6,
       child: IgnorePointer(
-        ignoring: isOffline || sync.isSyncing || sync.pendingCount == 0,
         child: Center(
           child: Material(
             color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: (!isOffline && !sync.isSyncing && sync.pendingCount > 0)
-                  ? () => SyncEngine.instance.flushBatch()
-                  : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: CyberNoirTheme.surfaceCard.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: accentColor.withValues(alpha: 0.45),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isOffline
-                          ? LucideIcons.wifiOff
-                          : LucideIcons.refreshCw,
-                      size: 13,
-                      color: accentColor,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.bgPrimary.withValues(alpha: 0.96),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: c.amber.withValues(alpha: 0.5)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.wifiOff, size: 14, color: c.amber),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
                       label,
-                      style: const TextStyle(
-                        fontSize: 11.5,
+                      style: TextStyle(
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: CyberNoirTheme.textPrimary,
+                        color: c.textPrimary,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

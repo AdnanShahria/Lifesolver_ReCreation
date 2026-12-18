@@ -7,7 +7,7 @@ import '../_core/debug_server_banner.dart';
 import '../_core/offline/offline_store.dart';
 import '../_core/offline/sync_engine.dart';
 import '../_core/ota_updater.dart';
-import '../_core/theme.dart';
+import '../finance/theme/finance_theme.dart';
 import '../auth/models/app_user.dart';
 import '../auth/providers/auth_provider.dart';
 
@@ -74,9 +74,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _confirmLogout() async {
+    final c = FinanceColors.of(context);
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      backgroundColor: CyberNoirTheme.surfaceCard,
+      backgroundColor: c.bgPrimary,
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
@@ -90,7 +91,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: CyberNoirTheme.borderSubtle,
+                      color: c.borderButton,
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
@@ -101,11 +102,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Your encrypted session token will be cleared from this device.',
                   style: TextStyle(
                     fontSize: 14,
-                    color: CyberNoirTheme.textSecondary,
+                    color: c.textSecondary,
                     height: 1.45,
                   ),
                 ),
@@ -114,7 +115,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: CyberNoirTheme.roseRed,
+                      backgroundColor: c.rose,
                       foregroundColor: Colors.white,
                     ),
                     onPressed: () => Navigator.of(sheetContext).pop(true),
@@ -149,17 +150,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     final authAsync = ref.watch(authProvider);
     final user = authAsync.valueOrNull?.user;
 
     return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
+      backgroundColor: c.canvasBg,
       appBar: AppBar(
         title: const Text('Account & Profile'),
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
           physics: const BouncingScrollPhysics(),
           children: [
             _ProfileHeaderCard(user: user),
@@ -168,21 +170,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: CyberNoirTheme.warningSurface,
+                  color: c.amberSoft,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: CyberNoirTheme.amberOrange.withValues(alpha: 0.4),
+                    color: c.amber.withValues(alpha: 0.4),
                   ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       LucideIcons.alertCircle,
                       size: 20,
-                      color: CyberNoirTheme.amberOrange,
+                      color: c.amber,
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -191,7 +193,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
-                              color: CyberNoirTheme.textPrimary,
+                              color: c.textPrimary,
                             ),
                           ),
                           SizedBox(height: 2),
@@ -199,7 +201,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             'Verify your email address to enable full account recovery.',
                             style: TextStyle(
                               fontSize: 14,
-                              color: CyberNoirTheme.textSecondary,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
@@ -220,19 +222,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: CyberNoirTheme.surfaceCard,
+                color: c.bgPrimary,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: CyberNoirTheme.borderSubtle),
+                border: Border.all(color: c.borderButton),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Workspace details',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
-                      color: CyberNoirTheme.textPrimary,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -295,18 +297,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               child: OutlinedButton.icon(
                 onPressed: _isLoggingOut ? null : _confirmLogout,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: CyberNoirTheme.roseRed,
+                  foregroundColor: c.rose,
                   side: BorderSide(
-                    color: CyberNoirTheme.roseRed.withValues(alpha: 0.45),
+                    color: c.rose.withValues(alpha: 0.45),
                   ),
                 ),
                 icon: _isLoggingOut
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: CyberNoirTheme.roseRed,
+                          color: c.rose,
                         ),
                       )
                     : const Icon(LucideIcons.logOut, size: 18),
@@ -327,6 +329,7 @@ class _ProfileHeaderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     final displayName = (user?.name.trim().isNotEmpty ?? false)
         ? user!.name.trim()
         : 'LifeSolver Member';
@@ -337,9 +340,9 @@ class _ProfileHeaderCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: CyberNoirTheme.surfaceCard,
+        color: c.bgPrimary,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: CyberNoirTheme.borderSubtle),
+        border: Border.all(color: c.borderButton),
       ),
       child: Row(
         children: [
@@ -347,9 +350,9 @@ class _ProfileHeaderCard extends StatelessWidget {
             width: 60,
             height: 60,
             decoration: BoxDecoration(
-              color: CyberNoirTheme.violetSurface,
+              color: c.accentSoft,
               shape: BoxShape.circle,
-              border: Border.all(color: CyberNoirTheme.borderAccent),
+              border: Border.all(color: c.accent.withValues(alpha: 0.3)),
             ),
             clipBehavior: Clip.antiAlias,
             child: avatarUrl != null &&
@@ -370,18 +373,18 @@ class _ProfileHeaderCard extends StatelessWidget {
               children: [
                 Text(
                   displayName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: CyberNoirTheme.textPrimary,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   displayEmail,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    color: CyberNoirTheme.textSecondary,
+                    color: c.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -392,13 +395,13 @@ class _ProfileHeaderCard extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: isVerified
-                        ? CyberNoirTheme.successSurface
-                        : CyberNoirTheme.warningSurface,
+                        ? c.emeraldSoft
+                        : c.amberSoft,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
                       color: (isVerified
-                              ? CyberNoirTheme.emeraldGreen
-                              : CyberNoirTheme.amberOrange)
+                              ? c.emerald
+                              : c.amber)
                           .withValues(alpha: 0.4),
                     ),
                   ),
@@ -411,8 +414,8 @@ class _ProfileHeaderCard extends StatelessWidget {
                             : LucideIcons.clock,
                         size: 14,
                         color: isVerified
-                            ? CyberNoirTheme.emeraldGreen
-                            : CyberNoirTheme.amberOrange,
+                            ? c.emerald
+                            : c.amber,
                       ),
                       const SizedBox(width: 6),
                       Text(
@@ -421,8 +424,8 @@ class _ProfileHeaderCard extends StatelessWidget {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: isVerified
-                              ? CyberNoirTheme.emeraldGreen
-                              : CyberNoirTheme.amberOrange,
+                              ? c.emerald
+                              : c.amber,
                         ),
                       ),
                     ],
@@ -444,13 +447,14 @@ class _InitialsAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     return Center(
       child: Text(
         initials,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 20,
           fontWeight: FontWeight.w700,
-          color: CyberNoirTheme.textPrimary,
+          color: c.textPrimary,
         ),
       ),
     );
@@ -470,25 +474,26 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
     return Row(
       children: [
-        Icon(icon, size: 18, color: CyberNoirTheme.textSecondary),
+        Icon(icon, size: 18, color: c.textSecondary),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
-              color: CyberNoirTheme.textSecondary,
+              color: c.textSecondary,
             ),
           ),
         ),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
-            color: CyberNoirTheme.textPrimary,
+            color: c.textPrimary,
           ),
         ),
       ],
@@ -515,6 +520,7 @@ class _OfflineSyncCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = FinanceColors.of(context);
     final sync = ref.watch(syncEngineProvider);
     final statusLabel = sync.isOffline
         ? 'Offline Mode'
@@ -522,28 +528,28 @@ class _OfflineSyncCard extends ConsumerWidget {
             ? 'Syncing...'
             : 'Online';
     final statusColor = sync.isOffline
-        ? CyberNoirTheme.amberOrange
-        : CyberNoirTheme.emeraldGreen;
+        ? c.amber
+        : c.emerald;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: CyberNoirTheme.surfaceCard,
+        color: c.bgPrimary,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: CyberNoirTheme.borderSubtle),
+        border: Border.all(color: c.borderButton),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Offline-First & Batched Sync',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: CyberNoirTheme.textPrimary,
+                    color: c.textPrimary,
                   ),
                 ),
               ),
@@ -595,9 +601,9 @@ class _OfflineSyncCard extends ConsumerWidget {
             const SizedBox(height: 10),
             Text(
               sync.lastError!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
-                color: CyberNoirTheme.amberOrange,
+                color: c.amber,
               ),
             ),
           ],

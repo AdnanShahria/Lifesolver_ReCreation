@@ -393,6 +393,9 @@ class SyncEngine extends ChangeNotifier {
               op.retries += 1;
               op.lastError = r?['error']?.toString() ?? 'Server error ($status)';
               _lastError = op.lastError;
+              if (op.retries >= 5) {
+                queue.removeAt(0);
+              }
               stop = true;
               break;
             } else {

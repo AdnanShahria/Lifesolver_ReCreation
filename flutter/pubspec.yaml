@@ -1,7 +1,7 @@
 name: lifesolver
 description: "LifeSolver — Omniscient Personal Life OS Mobile Client (Offline-First Drift + Riverpod)"
 publish_to: "none"
-version: 3.2.1+2
+version: 3.2.1+3
 
 environment:
   sdk: ">=3.7.0 <4.0.0"

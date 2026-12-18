@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../finance/providers/finance_providers.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../_core/theme.dart';
+import '../finance/theme/finance_theme.dart';
 import 'life_solver_modules.dart';
 
 /// Fallback screen when navigating directly to `/module/:key`.
-class ComingSoonModuleScreen extends StatelessWidget {
+class ComingSoonModuleScreen extends ConsumerWidget {
   const ComingSoonModuleScreen({
     super.key,
     required this.moduleKey,
@@ -14,11 +16,18 @@ class ComingSoonModuleScreen extends StatelessWidget {
   final String moduleKey;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(financeThemeModeProvider);
+    final b = mode == ThemeMode.dark ? Brightness.dark : mode == ThemeMode.light ? Brightness.light : MediaQuery.platformBrightnessOf(context);
+    return Theme(data: FinanceTheme.build(b), child: Builder(builder: (context) => _body(context)));
+  }
+
+  Widget _body(BuildContext context) {
+    final c = FinanceColors.of(context);
     final module = findLifeSolverModule(moduleKey);
 
     return Scaffold(
-      backgroundColor: CyberNoirTheme.bgRoot,
+      backgroundColor: c.canvasBg,
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Back to Home',
@@ -55,16 +64,16 @@ class ComingSoonModuleScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: CyberNoirTheme.surfaceCardElevated,
+                  color: c.bgTertiary,
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: CyberNoirTheme.borderSubtle),
+                  border: Border.all(color: c.borderButton),
                 ),
-                child: const Text(
+                child: Text(
                   'Coming soon',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: CyberNoirTheme.textSecondary,
+                    color: c.textSecondary,
                   ),
                 ),
               ),
@@ -76,9 +85,9 @@ class ComingSoonModuleScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 module.description,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
-                  color: CyberNoirTheme.textSecondary,
+                  color: c.textSecondary,
                   height: 1.5,
                 ),
               ),
@@ -87,19 +96,19 @@ class ComingSoonModuleScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: CyberNoirTheme.surfaceCard,
+                    color: c.bgPrimary,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: CyberNoirTheme.borderSubtle),
+                    border: Border.all(color: c.borderButton),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Planned capabilities',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
-                          color: CyberNoirTheme.textPrimary,
+                          color: c.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -121,9 +130,9 @@ class ComingSoonModuleScreen extends StatelessWidget {
                               Expanded(
                                 child: Text(
                                   capability,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 14,
-                                    color: CyberNoirTheme.textPrimary,
+                                    color: c.textPrimary,
                                     height: 1.4,
                                   ),
                                 ),

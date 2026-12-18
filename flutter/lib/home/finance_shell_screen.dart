@@ -468,7 +468,21 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
               systemNavigationBarColor: c.canvasBg,
               systemNavigationBarIconBrightness: c.isDark ? Brightness.light : Brightness.dark,
             ),
-            child: Scaffold(
+            child: PopScope(
+ canPop: false,
+ onPopInvokedWithResult: (didPop, _) {
+ if (didPop) return;
+ if (_menuCtrl.value > 0.1) {
+ _closeMenu();
+ } else if (_isSearchOpen) {
+ _closeInlineSearch();
+ } else if (context.canPop()) {
+ context.pop();
+ } else {
+ context.go('/home');
+ }
+ },
+ child: Scaffold(
               backgroundColor: c.canvasBg,
               resizeToAvoidBottomInset: false,
               body: AnimatedBuilder(
@@ -772,13 +786,14 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       child: _MobileBottomNavDock(
                         onHome: () => context.go('/home'),
                         onPlanner: () => context.go('/planner'),
-                        onCopilot: () => context.go('/module/copilot'),
+                        onMe: () => context.go('/me'),
                         onApps: () => _showAppsVerticalsSheet(themedCtx),
                       ),
                     ),
                   ],
                 ),
               ),
+            ),
             ),
           );
         },
@@ -824,13 +839,13 @@ class _KeepAliveTabScrollWrapperState extends State<_KeepAliveTabScrollWrapper>
 class _MobileBottomNavDock extends StatelessWidget {
   final VoidCallback onHome;
   final VoidCallback onPlanner;
-  final VoidCallback onCopilot;
+  final VoidCallback onMe;
   final VoidCallback onApps;
 
   const _MobileBottomNavDock({
     required this.onHome,
     required this.onPlanner,
-    required this.onCopilot,
+    required this.onMe,
     required this.onApps,
   });
 
@@ -890,10 +905,10 @@ class _MobileBottomNavDock extends StatelessWidget {
               ),
               Expanded(
                 child: _BottomNavSlot(
-                  icon: LucideIcons.sparkles,
-                  label: 'Copilot',
+                  icon: LucideIcons.user,
+                  label: 'Me',
                   isActive: false,
-                  onTap: onCopilot,
+                  onTap: onMe,
                 ),
               ),
               Expanded(
