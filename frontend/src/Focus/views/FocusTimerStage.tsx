@@ -164,7 +164,7 @@ export const FocusTimerStage: React.FC<FocusTimerStageProps> = ({
               className="td-pressable group mb-5 inline-flex items-center gap-2 rounded-full border border-border-button-default bg-background-secondary-default/80 px-4 py-1.5 text-xs font-medium text-text-primary hover:border-violet-500/45 cursor-pointer"
             >
               <span className="size-2 rounded-full" style={{ backgroundColor: activeColor }} />
-              <span className="max-w-[220px] truncate">{activeLabel}</span>
+              <span className="max-w-55 truncate">{activeLabel}</span>
               <ChevronRight className="size-3.5 text-text-tertiary group-hover:translate-x-0.5 transition-transform" />
             </button>
 
@@ -209,7 +209,7 @@ export const FocusTimerStage: React.FC<FocusTimerStageProps> = ({
               {phase === 'idle' ? (
                 <MagneticButton
                   onClick={() => startSession()}
-                  className="rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 px-10 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 hover:brightness-110 transition-all"
+                  className="rounded-full bg-linear-to-r from-violet-600 to-indigo-600 px-10 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 hover:brightness-110 transition-all"
                 >
                   <span className="flex items-center gap-2">
                     <Play className="size-4 fill-current" />
@@ -219,7 +219,7 @@ export const FocusTimerStage: React.FC<FocusTimerStageProps> = ({
               ) : phase === 'paused' ? (
                 <MagneticButton
                   onClick={resumeSession}
-                  className="rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 px-10 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25"
+                  className="rounded-full bg-linear-to-r from-violet-600 to-indigo-600 px-10 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25"
                 >
                   <span className="flex items-center gap-2">
                     <Play className="size-4 fill-current" />
@@ -236,7 +236,7 @@ export const FocusTimerStage: React.FC<FocusTimerStageProps> = ({
               ) : (
                 <MagneticButton
                   onClick={pauseSession}
-                  className="rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 px-10 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25"
+                  className="rounded-full bg-linear-to-r from-violet-600 to-indigo-600 px-10 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25"
                 >
                   <span className="flex items-center gap-2">
                     <Pause className="size-4 fill-current" />

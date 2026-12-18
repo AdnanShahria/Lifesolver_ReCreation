@@ -582,7 +582,7 @@ export const MindPage: React.FC = () => {
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 transition-all duration-300"
+                    className="h-full rounded-full bg-linear-to-r from-emerald-400 via-teal-400 to-cyan-400 transition-all duration-300"
                     style={{ width: `${checklistPct}%` }}
                   />
                 </div>
@@ -603,17 +603,17 @@ export const MindPage: React.FC = () => {
                         data: { checklist: updatedChecklist },
                       });
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/[0.06]"
+                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/6"
                   >
                     <span
                       className={cx(
                         'flex size-4 shrink-0 items-center justify-center rounded-[5px] border transition-all',
                         item.checked
-                          ? 'border-emerald-400 bg-gradient-to-br from-emerald-500 to-cyan-500 text-white'
-                          : 'border-slate-300 bg-white dark:border-white/25 dark:bg-white/[0.04]',
+                          ? 'border-emerald-400 bg-linear-to-br from-emerald-500 to-cyan-500 text-white'
+                          : 'border-slate-300 bg-white dark:border-white/25 dark:bg-white/4',
                       )}
                     >
-                      {item.checked && <Check className="size-2.5 stroke-[3]" />}
+                      {item.checked && <Check className="size-2.5 stroke-3" />}
                     </span>
                     <span
                       className={cx(
@@ -644,7 +644,7 @@ export const MindPage: React.FC = () => {
 
           {/* Marked Snippet */}
           {note.markedSnippet && (
-            <div className="mt-2 flex items-start gap-1.5 rounded-xl border border-cyan-500/25 bg-cyan-500/[0.08] px-2.5 py-2 text-xs text-text-primary">
+            <div className="mt-2 flex items-start gap-1.5 rounded-xl border border-cyan-500/25 bg-cyan-500/8 px-2.5 py-2 text-xs text-text-primary">
               <Quote className="mt-0.5 size-3.5 shrink-0 text-cyan-500" />
               <span className="line-clamp-2">{note.markedSnippet}</span>
             </div>

@@ -194,7 +194,7 @@ export const FocusDial: React.FC<FocusDialProps> = ({
                 </span>
               </button>
 
-              <Popover className="w-[272px] p-3.5 td-popover-enter">
+              <Popover className="w-68 p-3.5 td-popover-enter">
                 <div className="flex items-center justify-between mb-2.5">
                   <span className="text-xs font-semibold text-text-primary">Quick Duration</span>
                   <span className="text-[11px] text-text-tertiary">Minutes</span>

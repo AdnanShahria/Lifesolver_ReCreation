@@ -1036,9 +1036,9 @@ export const ZenFullscreenOverlay: React.FC = () => {
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.98 }}
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-0 z-[120] flex flex-col items-center justify-center bg-[#060609] text-zinc-100 select-none overflow-hidden"
+          className="fixed inset-0 z-120 flex flex-col items-center justify-center bg-[#060609] text-zinc-100 select-none overflow-hidden"
         >
-          <FocusAmbientAura color={activeColor} active={phase === 'running' || phase === 'break'} className="size-[420px]" />
+          <FocusAmbientAura color={activeColor} active={phase === 'running' || phase === 'break'} className="size-105" />
 
           <button
             type="button"

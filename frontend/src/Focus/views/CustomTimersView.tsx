@@ -142,7 +142,7 @@ export const CustomTimersView: React.FC<CustomTimersViewProps> = ({
               </Button>
               <MagneticButton
                 onClick={() => onStartTimerOnStage(t)}
-                className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-md shadow-violet-600/25"
+                className="rounded-xl bg-linear-to-r from-violet-600 to-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-md shadow-violet-600/25"
               >
                 <span className="flex items-center gap-1.5">
                   <Play className="size-3.5 fill-current" />
@@ -202,7 +202,7 @@ export const CustomTimersView: React.FC<CustomTimersViewProps> = ({
               >
                 <ChevronLeft className="size-4" />
               </button>
-              <span className="text-xs font-medium text-text-secondary min-w-[110px] text-center">
+              <span className="text-xs font-medium text-text-secondary min-w-27.5 text-center">
                 {detail.chart.rangeLabel}
               </span>
               <button

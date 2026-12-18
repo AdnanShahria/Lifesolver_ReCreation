@@ -27,7 +27,7 @@ class OtaUpdater {
   static const MethodChannel _channel = MethodChannel('app.lifesolver/updater');
   static const int fallbackBuildNumber = int.fromEnvironment(
     'APP_BUILD_NUMBER',
-    defaultValue: 3,
+    defaultValue: 4,
   );
   static const String fallbackVersion = String.fromEnvironment(
     'APP_VERSION',

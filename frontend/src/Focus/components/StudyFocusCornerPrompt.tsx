@@ -101,7 +101,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
           exit={{ opacity: 0, y: 20, scale: 0.94, filter: 'blur(4px)' }}
           transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[115] max-w-[340px] w-[calc(100vw-2rem)] sm:w-auto select-none"
+          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-115 max-w-85 w-[calc(100vw-2rem)] sm:w-auto select-none"
         >
           {showIdlePrompt && studyContext ? (
             <div className="rounded-2xl border border-violet-500/35 bg-zinc-950/92 text-zinc-100 p-4 shadow-2xl backdrop-blur-xl">
@@ -199,7 +199,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                 </button>
                 <MagneticButton
                   onClick={handleStart}
-                  className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-600/30"
+                  className="rounded-xl bg-linear-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-600/30"
                 >
                   <span className="flex items-center gap-1.5">
                     <Play className="size-3.5 fill-current" />
@@ -218,7 +218,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.96 }}
                     transition={{ duration: 0.18 }}
-                    className="w-[310px] rounded-2xl border border-violet-500/35 bg-zinc-950/95 text-zinc-100 p-3.5 shadow-2xl backdrop-blur-xl"
+                    className="w-77.5 rounded-2xl border border-violet-500/35 bg-zinc-950/95 text-zinc-100 p-3.5 shadow-2xl backdrop-blur-xl"
                   >
                     <div className="flex items-center justify-between mb-2.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
@@ -292,7 +292,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                 </svg>
 
                 <div className="min-w-0 pr-1">
-                  <div className="max-w-[115px] truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <div className="max-w-28.75 truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                     {activeLabel}
                   </div>
                   <div className="font-mono text-sm font-bold tabular-nums leading-tight">

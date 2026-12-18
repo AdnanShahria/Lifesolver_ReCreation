@@ -190,7 +190,7 @@ export const BenchoSlideToConfirm: React.FC<{
     <div
       ref={containerRef}
       className={cx(
-        'relative flex h-11 w-[248px] items-center overflow-hidden rounded-full border border-rose-500/35 bg-rose-500/10 p-1 select-none',
+        'relative flex h-11 w-62 items-center overflow-hidden rounded-full border border-rose-500/35 bg-rose-500/10 p-1 select-none',
         className
       )}
     >

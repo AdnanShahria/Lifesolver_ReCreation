@@ -78,7 +78,7 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
               />
             </svg>
             <div className="flex flex-col items-start pr-1">
-              <span className="max-w-[120px] truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              <span className="max-w-30 truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                 {activeLabel}
               </span>
               <span className="font-mono text-base font-bold leading-tight tabular-nums">
