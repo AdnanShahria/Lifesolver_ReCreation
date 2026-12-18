@@ -51,12 +51,19 @@ function toBase64(str: string): string {
  * Dispatches an email via OrbitMail HTTP API
  */
 export async function sendViaOrbitMail(env: Env, payload: EmailPayload): Promise<EmailDispatchResult> {
-  if (!env.ORBITMAIL_API_URL || !env.ORBITMAIL_API_KEY) {
+  if (!env.ORBITMAIL_API_KEY) {
     throw new Error('OrbitMail API credentials not configured');
   }
 
-  const endpoint = `${env.ORBITMAIL_API_URL.replace(/\/$/, '')}/v1/send`;
+  const endpoint =
+    env.ORBITMAIL_URL ||
+    (env.ORBITMAIL_API_URL
+      ? `${env.ORBITMAIL_API_URL.replace(/\/$/, '')}/v1/send`
+      : 'https://mail.orbitsaas.cloud/api/v1/send');
   const plainText = payload.text || htmlToPlainText(payload.html);
+  const rawFrom = env.ORBITMAIL_FROM || env.ORBITMAIL_FROM_EMAIL || env.GMAIL_USER || 'contact@orbitsaas.cloud';
+  const fromName = payload.fromName || env.ORBITMAIL_FROM_NAME;
+  const from = rawFrom.includes('<') ? rawFrom : fromName ? `${fromName} <${rawFrom}>` : rawFrom;
 
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -65,11 +72,8 @@ export async function sendViaOrbitMail(env: Env, payload: EmailPayload): Promise
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      from: {
-        email: env.ORBITMAIL_FROM_EMAIL || env.GMAIL_USER || 'noreply@orbitsaas.cloud',
-        name: payload.fromName || env.ORBITMAIL_FROM_NAME || 'OrbitMail · LifeSolver'
-      },
-      to: payload.to,
+      from,
+      to: Array.isArray(payload.to) ? payload.to : [payload.to],
       subject: payload.subject,
       html: payload.html,
       text: plainText

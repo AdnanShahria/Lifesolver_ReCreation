@@ -22,8 +22,10 @@ export interface Env extends CloudflareEnv {
   GOOGLE_IOS_CLIENT_ID?: string;
   GOOGLE_ANDROID_CLIENT_ID?: string;
   ADMIN_EMAILS?: string;
+  ORBITMAIL_URL?: string;
   ORBITMAIL_API_URL?: string;
   ORBITMAIL_API_KEY?: string;
+  ORBITMAIL_FROM?: string;
   ORBITMAIL_FROM_EMAIL?: string;
   ORBITMAIL_FROM_NAME?: string;
 }
