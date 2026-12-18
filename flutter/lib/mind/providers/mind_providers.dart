@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/providers/auth_provider.dart';
 import '../models/flashcard.dart';
+import '../models/mcq_item.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
@@ -15,6 +18,8 @@ final mindActiveViewProvider = StateProvider<MindView>((ref) => MindView.all);
 
 final mindSelectedFolderIdProvider = StateProvider<String?>((ref) => null);
 
+final mindSelectedSubjectProvider = StateProvider<String?>((ref) => null);
+
 final mindLayoutModeProvider =
     StateProvider<MindLayoutMode>((ref) => MindLayoutMode.grid);
 
@@ -27,9 +32,28 @@ final mindSelectedNoteIdsProvider =
 /// cleanly in dark mode while preserving hue & saturation).
 final mindSmartInvertProvider = StateProvider<bool>((ref) => true);
 
+/// Outer workspace backdrop Dark vs Light toggle for Study Canvas
+/// (independent of [mindSmartInvertProvider] Paper White vs Dark Paper).
+final mindCanvasBackdropDarkProvider = StateProvider<bool>((ref) => true);
+
+/// Currently active note ID highlighted in the Mind Tree File Explorer.
+final mindActiveNoteIdProvider = StateProvider<String?>((ref) => null);
+
 /// Saber-inspired stylus-only / palm-rejection toggle (when true, single-finger
 /// touch pans/scrolls while stylus draws; when false, finger can draw too).
 final mindStylusOnlyProvider = StateProvider<bool>((ref) => false);
+
+/// Unfiltered active notes list used by the nested File Explorer tree so every
+/// expanded folder shows its files regardless of the active folder/view filter.
+final mindTreeNotesProvider = FutureProvider<List<NoteItem>>((ref) async {
+  final userId = ref.watch(
+    authProvider.select((a) => a.valueOrNull?.user?.id),
+  );
+  if (userId == null) return const [];
+  final bundle =
+      await ref.read(mindApiServiceProvider).getNotes(view: MindView.all);
+  return bundle.notes;
+});
 
 final mindNotesProvider =
     AsyncNotifierProvider<MindNotesNotifier, MindNotesBundle>(
@@ -47,14 +71,18 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
     }
     final view = ref.watch(mindActiveViewProvider);
     final folderId = ref.watch(mindSelectedFolderIdProvider);
+    final selectedSubject = ref.watch(mindSelectedSubjectProvider);
     final search = ref.watch(mindSearchQueryProvider);
-    if (view == MindView.flashcards) {
+    if (folderId == null &&
+        (view == MindView.flashcards || view == MindView.mcq)) {
       return ref.read(mindApiServiceProvider).getNotes(view: MindView.all);
     }
     return ref.read(mindApiServiceProvider).getNotes(
           view: view,
           folderId: folderId,
           search: search,
+          studySubject:
+              (folderId == null && view == MindView.study) ? selectedSubject : null,
         );
   }
 
@@ -62,12 +90,19 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
     final api = ref.read(mindApiServiceProvider);
     final view = ref.read(mindActiveViewProvider);
     final folderId = ref.read(mindSelectedFolderIdProvider);
+    final selectedSubject = ref.read(mindSelectedSubjectProvider);
     final search = ref.read(mindSearchQueryProvider);
+    final keepAll =
+        folderId == null && (view == MindView.flashcards || view == MindView.mcq);
     try {
       final bundle = await api.getNotes(
-        view: view == MindView.flashcards ? MindView.all : view,
-        folderId: folderId,
-        search: search,
+        view: keepAll ? MindView.all : view,
+        folderId: keepAll ? null : folderId,
+        search: keepAll ? null : search,
+        studySubject:
+            (!keepAll && folderId == null && view == MindView.study)
+                ? selectedSubject
+                : null,
       );
       state = AsyncValue.data(bundle);
     } catch (err, st) {
@@ -87,9 +122,12 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
     PaperPattern paperPattern = PaperPattern.none,
     String paperColor = '#FFFFFF',
     String? studySubject,
+    String? aiSummary,
+    String? markedSnippet,
     List<String> tags = const [],
     MindNoteColor color = MindNoteColor.defaultColor,
     bool isPinned = false,
+    bool isImportant = false,
   }) async {
     final created = await ref.read(mindApiServiceProvider).createNote(
           title: title,
@@ -101,12 +139,16 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
           paperPattern: paperPattern,
           paperColor: paperColor,
           studySubject: studySubject,
+          aiSummary: aiSummary,
+          markedSnippet: markedSnippet,
           tags: tags,
           color: color,
           isPinned: isPinned,
+          isImportant: isImportant,
         );
     await refresh();
     ref.invalidate(mindFoldersProvider);
+    ref.invalidate(mindTreeNotesProvider);
     return created;
   }
 
@@ -122,10 +164,16 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
     PaperPattern? paperPattern,
     String? paperColor,
     String? studySubject,
+    bool clearSubject = false,
+    String? aiSummary,
+    bool clearAiSummary = false,
+    String? markedSnippet,
+    bool clearMarkedSnippet = false,
     List<String>? tags,
     MindNoteColor? color,
     bool? isPinned,
     bool? isFavorite,
+    bool? isImportant,
     bool? isArchived,
     bool? isTrashed,
     bool touchLastOpened = false,
@@ -143,10 +191,16 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
           paperPattern: paperPattern,
           paperColor: paperColor,
           studySubject: studySubject,
+          clearSubject: clearSubject,
+          aiSummary: aiSummary,
+          clearAiSummary: clearAiSummary,
+          markedSnippet: markedSnippet,
+          clearMarkedSnippet: clearMarkedSnippet,
           tags: tags,
           color: color,
           isPinned: isPinned,
           isFavorite: isFavorite,
+          isImportant: isImportant,
           isArchived: isArchived,
           isTrashed: isTrashed,
           touchLastOpened: touchLastOpened,
@@ -158,12 +212,37 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
           .map((n) => n.id == updated.id ? updated : n)
           .toList();
       state = AsyncValue.data(
-        MindNotesBundle(notes: replaced, counts: current.counts),
+        MindNotesBundle(
+          notes: replaced,
+          counts: current.counts,
+          subjects: current.subjects,
+        ),
       );
     }
     if (refreshList) {
       await refresh();
       ref.invalidate(mindFoldersProvider);
+      ref.invalidate(mindTreeNotesProvider);
+    }
+    return updated;
+  }
+
+  Future<NoteItem> summarizeNote(String id, {String? extraText}) async {
+    final updated = await ref
+        .read(mindApiServiceProvider)
+        .summarizeNote(id, extraText: extraText);
+    final current = state.valueOrNull;
+    if (current != null) {
+      final replaced = current.notes
+          .map((n) => n.id == updated.id ? updated : n)
+          .toList();
+      state = AsyncValue.data(
+        MindNotesBundle(
+          notes: replaced,
+          counts: current.counts,
+          subjects: current.subjects,
+        ),
+      );
     }
     return updated;
   }
@@ -180,17 +259,20 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
         );
     await refresh();
     ref.invalidate(mindFoldersProvider);
+    ref.invalidate(mindTreeNotesProvider);
   }
 
   Future<int> emptyTrash() async {
     final deleted = await ref.read(mindApiServiceProvider).emptyTrash();
     await refresh();
+    ref.invalidate(mindTreeNotesProvider);
     return deleted;
   }
 
   Future<void> deletePermanent(String id) async {
     await ref.read(mindApiServiceProvider).deleteNotePermanent(id);
     await refresh();
+    ref.invalidate(mindTreeNotesProvider);
   }
 }
 
@@ -256,6 +338,7 @@ class MindFoldersNotifier extends AsyncNotifier<List<NoteFolder>> {
     }
     await refresh();
     ref.invalidate(mindNotesProvider);
+    ref.invalidate(mindTreeNotesProvider);
   }
 }
 
@@ -317,6 +400,141 @@ class MindFlashcardsNotifier extends AsyncNotifier<List<FlashcardItem>> {
     final current = state.valueOrNull;
     if (current != null) {
       state = AsyncValue.data(current.where((c) => c.id != id).toList());
+    }
+    ref.read(mindNotesProvider.notifier).refresh();
+  }
+}
+
+final mindMcqsProvider =
+    AsyncNotifierProvider<MindMcqsNotifier, McqVaultBundle>(
+  MindMcqsNotifier.new,
+);
+
+class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
+  @override
+  Future<McqVaultBundle> build() {
+    final userId = ref.watch(
+      authProvider.select((a) => a.valueOrNull?.user?.id),
+    );
+    if (userId == null) return Future.value(const McqVaultBundle());
+    return ref.read(mindApiServiceProvider).getMcqs();
+  }
+
+  Future<void> refresh({
+    String? partName,
+    String? subject,
+    bool importantOnly = false,
+    String? search,
+  }) async {
+    try {
+      final bundle = await ref.read(mindApiServiceProvider).getMcqs(
+            partName: partName,
+            subject: subject,
+            importantOnly: importantOnly,
+            search: search,
+          );
+      state = AsyncValue.data(bundle);
+    } catch (err, st) {
+      if (!state.hasValue) state = AsyncValue.error(err, st);
+    }
+  }
+
+  McqVaultBundle _recomputeBundle(List<McqItem> mcqs) {
+    final parts = <String>{
+      for (final m in mcqs)
+        if (m.partName.trim().isNotEmpty) m.partName.trim(),
+    }.toList();
+    final totalAttempts = mcqs.fold<int>(0, (s, m) => s + m.attemptsCount);
+    final totalCorrect = mcqs.fold<int>(0, (s, m) => s + m.correctCount);
+    final accuracyPct = totalAttempts > 0
+        ? ((totalCorrect / totalAttempts) * 100).round()
+        : 0;
+    return McqVaultBundle(
+      mcqs: mcqs,
+      parts: parts,
+      stats: McqStats(
+        total: mcqs.length,
+        important: mcqs.where((m) => m.isImportant).length,
+        accuracyPct: accuracyPct,
+      ),
+    );
+  }
+
+  Future<McqItem> createMcq({
+    String? id,
+    String partName = 'Part 1',
+    String subject = 'General',
+    required String question,
+    required List<String> options,
+    int correctIndex = 0,
+    String explanation = '',
+    bool isImportant = false,
+    String? noteId,
+  }) async {
+    final created = await ref.read(mindApiServiceProvider).createMcq(
+          id: id,
+          partName: partName,
+          subject: subject,
+          question: question,
+          options: options,
+          correctIndex: correctIndex,
+          explanation: explanation,
+          isImportant: isImportant,
+          noteId: noteId,
+        );
+    await refresh();
+    ref.read(mindNotesProvider.notifier).refresh();
+    return created;
+  }
+
+  Future<List<McqItem>> importMcqsJson(dynamic rawPayload) async {
+    final dynamic payload = rawPayload is String
+        ? jsonDecode(rawPayload)
+        : rawPayload;
+    final imported =
+        await ref.read(mindApiServiceProvider).importMcqsJson(payload);
+    await refresh();
+    ref.read(mindNotesProvider.notifier).refresh();
+    return imported;
+  }
+
+  Future<McqItem> toggleImportant(McqItem item) async {
+    final updated = await ref
+        .read(mindApiServiceProvider)
+        .updateMcq(item.id, isImportant: !item.isImportant);
+    final current = state.valueOrNull;
+    if (current != null) {
+      final list = current.mcqs
+          .map((m) => m.id == updated.id ? updated : m)
+          .toList();
+      state = AsyncValue.data(_recomputeBundle(list));
+    }
+    ref.read(mindNotesProvider.notifier).refresh();
+    return updated;
+  }
+
+  Future<({bool isCorrect, McqItem mcq})> attemptMcq(
+    String id,
+    int selectedIndex,
+  ) async {
+    final res =
+        await ref.read(mindApiServiceProvider).attemptMcq(id, selectedIndex);
+    final current = state.valueOrNull;
+    if (current != null) {
+      final list = current.mcqs
+          .map((m) => m.id == res.mcq.id ? res.mcq : m)
+          .toList();
+      state = AsyncValue.data(_recomputeBundle(list));
+    }
+    return res;
+  }
+
+  Future<void> deleteMcq(String id) async {
+    await ref.read(mindApiServiceProvider).deleteMcq(id);
+    final current = state.valueOrNull;
+    if (current != null) {
+      final list = current.mcqs.where((m) => m.id != id).toList();
+      state = AsyncValue.data(_recomputeBundle(list));
     }
     ref.read(mindNotesProvider.notifier).refresh();
   }

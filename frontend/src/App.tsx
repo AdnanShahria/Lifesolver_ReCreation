@@ -6,6 +6,7 @@ import { QuickDashboardView } from './Dashboard/QuickDashboardView';
 import { AuthPage } from './Auth/AuthPage';
 import { FinancePage } from './Finance';
 import { PlannerPage } from './Planner/PlannerPage';
+import { MindPage } from './Mind/MindPage';
 import { SuperAdminPage } from './Admin';
 import { SettingsPage } from './Settings/SettingsPage';
 import { VerticalPlaceholderPage } from './_core/VerticalPlaceholderPage';
@@ -56,7 +57,12 @@ function AppRoutes() {
       />
 
       {/* ── Vertical 2: Mind OS ── */}
-      <Route path="/mind" element={<VerticalPlaceholderPage />} />
+      <Route
+        path="/mind"
+        element={
+          isAuthenticated ? <MindPage /> : <Navigate to="/auth?mode=login" replace />
+        }
+      />
 
       {/* ── Vertical 3: Finance OS ── */}
       <Route 

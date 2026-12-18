@@ -6,8 +6,10 @@ import {
   notesTable,
   noteFoldersTable,
   flashcardsTable,
+  mcqsTable,
   type Note
 } from '@lifesolver/database';
+import { callAi } from '../_routers/AiRouter';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import type { Env, AppVariables } from '../types';
@@ -35,10 +37,13 @@ const createNoteSchema = z.object({
   paperPattern: z.enum(PAPER_PATTERNS).default('none'),
   paperColor: z.string().trim().default('#FFFFFF'),
   studySubject: z.string().trim().max(120).optional().nullable(),
+  aiSummary: z.string().optional().nullable(),
+  markedSnippet: z.string().optional().nullable(),
   tags: z.array(z.string().trim()).optional().default([]),
   color: z.string().trim().default('default'),
   isPinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false),
-  isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false)
+  isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false),
+  isImportant: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional().default(false)
 });
 
 const updateNoteSchema = z.object({
@@ -51,10 +56,13 @@ const updateNoteSchema = z.object({
   paperPattern: z.enum(PAPER_PATTERNS).optional(),
   paperColor: z.string().trim().optional(),
   studySubject: z.string().trim().max(120).optional().nullable(),
+  aiSummary: z.string().optional().nullable(),
+  markedSnippet: z.string().optional().nullable(),
   tags: z.array(z.string().trim()).optional(),
   color: z.string().trim().optional(),
   isPinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
   isFavorite: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+  isImportant: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
   isArchived: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
   isTrashed: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
   touchLastOpened: z.boolean().optional()
@@ -62,7 +70,7 @@ const updateNoteSchema = z.object({
 
 const batchSchema = z.object({
   noteIds: z.array(z.string().min(1)).min(1),
-  action: z.enum(['pin', 'unpin', 'archive', 'unarchive', 'trash', 'restore', 'delete', 'move', 'color']),
+  action: z.enum(['pin', 'unpin', 'important', 'unimportant', 'archive', 'unarchive', 'trash', 'restore', 'delete', 'move', 'color']),
   data: z.record(z.string(), z.unknown()).optional()
 });
 
@@ -92,9 +100,12 @@ export function formatNoteResponse(row: Note) {
     paperPattern: row.paperPattern || 'none',
     paperColor: row.paperColor || '#FFFFFF',
     studySubject: row.studySubject ?? null,
+    aiSummary: row.aiSummary ?? null,
+    markedSnippet: row.markedSnippet ?? null,
     tags: parseJsonSafe<string[]>(row.tags, []),
     isPinned: Boolean(row.isPinned),
     isFavorite: Boolean(row.isFavorite),
+    isImportant: Boolean(row.isImportant),
     color: row.color || 'default',
     isArchived: Boolean(row.isArchived),
     isTrashed: Boolean(row.isTrashed),
@@ -243,7 +254,7 @@ async function ensureStarterNotes(db: ReturnType<typeof getDb>, userId: string) 
 
 async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const [noteRow, dueRow] = await Promise.all([
+  const [noteRow, dueRow, mcqRow] = await Promise.all([
     db
       .select({
         all: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 THEN 1 ELSE 0 END), 0)`,
@@ -251,6 +262,7 @@ async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
         study: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.noteType} = 'study_canvas' THEN 1 ELSE 0 END), 0)`,
         pinned: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isPinned} = 1 THEN 1 ELSE 0 END), 0)`,
         favorites: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isFavorite} = 1 THEN 1 ELSE 0 END), 0)`,
+        important: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isImportant} = 1 THEN 1 ELSE 0 END), 0)`,
         archived: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 1 THEN 1 ELSE 0 END), 0)`,
         trash: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 1 THEN 1 ELSE 0 END), 0)`
       })
@@ -263,8 +275,19 @@ async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
       })
       .from(flashcardsTable)
       .where(eq(flashcardsTable.userId, userId))
+      .get(),
+    db
+      .select({
+        totalMcqs: sql<number>`COUNT(*)`,
+        importantMcqs: sql<number>`COALESCE(SUM(CASE WHEN ${mcqsTable.isImportant} = 1 THEN 1 ELSE 0 END), 0)`
+      })
+      .from(mcqsTable)
+      .where(eq(mcqsTable.userId, userId))
       .get()
   ]);
+
+  const importantNotes = Number(noteRow?.important ?? 0);
+  const importantMcqs = Number(mcqRow?.importantMcqs ?? 0);
 
   return {
     all: Number(noteRow?.all ?? 0),
@@ -272,6 +295,10 @@ async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
     study: Number(noteRow?.study ?? 0),
     pinned: Number(noteRow?.pinned ?? 0),
     favorites: Number(noteRow?.favorites ?? 0),
+    important: importantNotes + importantMcqs,
+    importantNotes,
+    importantMcqs,
+    mcqs: Number(mcqRow?.totalMcqs ?? 0),
     archived: Number(noteRow?.archived ?? 0),
     trash: Number(noteRow?.trash ?? 0),
     dueFlashcards: Number(dueRow?.dueFlashcards ?? 0)
@@ -290,6 +317,7 @@ mindNotesRoute.get('/', async (c) => {
     const folderId = c.req.query('folderId');
     const search = (c.req.query('search') || '').trim().toLowerCase();
     const tag = (c.req.query('tag') || '').trim().toLowerCase();
+    const studySubject = (c.req.query('studySubject') || '').trim().toLowerCase();
     const limit = Math.min(Math.max(Number(c.req.query('limit') || 200), 1), 500);
 
     const conditions = [eq(notesTable.userId, userId)];
@@ -315,6 +343,11 @@ mindNotesRoute.get('/', async (c) => {
           conditions.push(eq(notesTable.isTrashed, 0));
           conditions.push(eq(notesTable.isArchived, 0));
           conditions.push(eq(notesTable.isFavorite, 1));
+          break;
+        case 'important':
+          conditions.push(eq(notesTable.isTrashed, 0));
+          conditions.push(eq(notesTable.isArchived, 0));
+          conditions.push(eq(notesTable.isImportant, 1));
           break;
         case 'study':
           conditions.push(eq(notesTable.isTrashed, 0));
@@ -344,8 +377,21 @@ mindNotesRoute.get('/', async (c) => {
     ]);
 
     let formatted = rows.map(formatNoteResponse);
+    const subjects = Array.from(
+      new Set(
+        formatted
+          .map((n) => (n.studySubject || '').trim())
+          .filter((s) => s.length > 0)
+      )
+    );
+
     if (!folderId && view === 'notes') {
       formatted = formatted.filter((n) => n.noteType !== 'study_canvas');
+    }
+    if (studySubject && studySubject !== 'all') {
+      formatted = formatted.filter(
+        (n) => (n.studySubject || '').trim().toLowerCase() === studySubject
+      );
     }
     if (tag) {
       formatted = formatted.filter((n) =>
@@ -357,13 +403,15 @@ mindNotesRoute.get('/', async (c) => {
         if (n.title.toLowerCase().includes(search)) return true;
         if (n.content.toLowerCase().includes(search)) return true;
         if ((n.studySubject || '').toLowerCase().includes(search)) return true;
+        if ((n.aiSummary || '').toLowerCase().includes(search)) return true;
+        if ((n.markedSnippet || '').toLowerCase().includes(search)) return true;
         if (n.tags.some((t) => t.toLowerCase().includes(search))) return true;
         if (n.checklist.some((item) => item.text.toLowerCase().includes(search))) return true;
         return false;
       });
     }
 
-    return jsonOk(c, { notes: formatted, counts });
+    return jsonOk(c, { notes: formatted, counts, subjects });
   } catch (err) {
     console.error('GET /api/mind/notes error:', err);
     return jsonError(c, 'Failed to load notes', 'NOTES_LOAD_ERROR', 500);
@@ -453,9 +501,12 @@ mindNotesRoute.post('/', async (c) => {
       paperPattern: data.paperPattern,
       paperColor: data.paperColor,
       studySubject: data.studySubject ?? null,
+      aiSummary: data.aiSummary ?? null,
+      markedSnippet: data.markedSnippet ?? null,
       tags: JSON.stringify(data.tags),
       isPinned: toBoolInt(data.isPinned) ?? 0,
       isFavorite: toBoolInt(data.isFavorite) ?? 0,
+      isImportant: toBoolInt(data.isImportant) ?? 0,
       color: data.color,
       isArchived: 0,
       isTrashed: 0,
@@ -519,10 +570,13 @@ mindNotesRoute.put('/:id', async (c) => {
     if (data.paperPattern !== undefined) updates.paperPattern = data.paperPattern;
     if (data.paperColor !== undefined) updates.paperColor = data.paperColor;
     if (data.studySubject !== undefined) updates.studySubject = data.studySubject;
+    if (data.aiSummary !== undefined) updates.aiSummary = data.aiSummary;
+    if (data.markedSnippet !== undefined) updates.markedSnippet = data.markedSnippet;
     if (data.tags !== undefined) updates.tags = JSON.stringify(data.tags);
     if (data.color !== undefined) updates.color = data.color;
     if (data.isPinned !== undefined) updates.isPinned = toBoolInt(data.isPinned);
     if (data.isFavorite !== undefined) updates.isFavorite = toBoolInt(data.isFavorite);
+    if (data.isImportant !== undefined) updates.isImportant = toBoolInt(data.isImportant);
     if (data.isArchived !== undefined) updates.isArchived = toBoolInt(data.isArchived);
     if (data.isTrashed !== undefined) updates.isTrashed = toBoolInt(data.isTrashed);
     if (data.touchLastOpened) updates.lastOpenedAt = now;
@@ -573,6 +627,12 @@ mindNotesRoute.post('/batch', async (c) => {
         break;
       case 'unpin':
         updates.isPinned = 0;
+        break;
+      case 'important':
+        updates.isImportant = 1;
+        break;
+      case 'unimportant':
+        updates.isImportant = 0;
         break;
       case 'archive':
         updates.isArchived = 1;
@@ -633,6 +693,147 @@ mindNotesRoute.post('/trash/empty', async (c) => {
   } catch (err) {
     console.error('POST /api/mind/notes/trash/empty error:', err);
     return jsonError(c, 'Failed to empty trash', 'TRASH_EMPTY_ERROR', 500);
+  }
+});
+
+// ── POST /api/mind/notes/:id/summarize ──────────────
+mindNotesRoute.post('/:id/summarize', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const db = getDb(c.env);
+
+    const existing = await db
+      .select()
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    if (!existing) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    let extraPrompt = '';
+    try {
+      const body = await c.req.json();
+      if (typeof body?.extraText === 'string') {
+        extraPrompt = body.extraText.trim();
+      }
+    } catch {
+      // Optional JSON body
+    }
+
+    const formatted = formatNoteResponse(existing);
+    const canvasPages = Array.isArray((formatted.canvasData as { pages?: unknown[] } | null)?.pages)
+      ? ((formatted.canvasData as { pages: Array<{ textBoxes?: Array<{ text?: string }>; strokes?: unknown[]; images?: unknown[] }> }).pages)
+      : [];
+
+    const canvasTexts = canvasPages
+      .flatMap((p) => (p.textBoxes ?? []).map((tb) => (tb.text ?? '').trim()))
+      .filter((t) => t.length > 0);
+    const totalStrokes = canvasPages.reduce((sum, p) => sum + (p.strokes?.length ?? 0), 0);
+    const totalImages = canvasPages.reduce((sum, p) => sum + (p.images?.length ?? 0), 0);
+
+    const checklistLines = formatted.checklist.map(
+      (item) => `- [${item.checked ? 'x' : ' '}] ${item.text}`
+    );
+
+    const sourceSections = [
+      `Title: ${formatted.title}`,
+      formatted.studySubject ? `Subject: ${formatted.studySubject}` : '',
+      formatted.content ? `Notes:\n${formatted.content}` : '',
+      formatted.markedSnippet ? `Highlighted/Marked Snippet:\n${formatted.markedSnippet}` : '',
+      checklistLines.length > 0 ? `Checklist:\n${checklistLines.join('\n')}` : '',
+      canvasTexts.length > 0 ? `Study Canvas Annotations:\n${canvasTexts.join('\n---\n')}` : '',
+      totalStrokes > 0 || totalImages > 0
+        ? `Handwritten strokes: ${totalStrokes}, Uploaded diagrams/slides: ${totalImages} across ${canvasPages.length || 1} page(s).`
+        : '',
+      extraPrompt ? `Additional Highlighted Text:\n${extraPrompt}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    let summary = '';
+    let generatedBy: 'ai' | 'extractive' = 'ai';
+
+    try {
+      const aiResult = await callAi(
+        {
+          stream: false,
+          maxTokens: 650,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are LifeSolver Study Coach. Summarize student notes cleanly into: 1) Core Idea (1-2 sentences), 2) Key Points & Formulas (3-5 crisp bullets), and 3) Quick Self-Test Cues (2 active-recall questions). Keep it concise and scannable.'
+            },
+            {
+              role: 'user',
+              content: sourceSections
+            }
+          ]
+        },
+        c.env
+      );
+
+      if (aiResult instanceof Response) {
+        if (aiResult.ok) {
+          const json = (await aiResult.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+            response?: string;
+          };
+          summary = (json.choices?.[0]?.message?.content ?? json.response ?? '').trim();
+        }
+      } else if (aiResult && typeof aiResult === 'object') {
+        const obj = aiResult as { response?: string; result?: { response?: string } };
+        summary = (obj.response ?? obj.result?.response ?? '').trim();
+      }
+    } catch (aiErr) {
+      console.warn('Note AI summarize fallback:', aiErr);
+    }
+
+    if (!summary) {
+      generatedBy = 'extractive';
+      const rawPoints = [
+        ...canvasTexts,
+        ...formatted.content.split(/\r?\n/).map((l) => l.trim()).filter(Boolean),
+        ...formatted.checklist.map((i) => i.text.trim()).filter(Boolean)
+      ];
+      const uniquePoints = Array.from(new Set(rawPoints)).slice(0, 5);
+      summary = [
+        `Core Idea: ${formatted.title}${formatted.studySubject ? ` (${formatted.studySubject})` : ''}.`,
+        formatted.markedSnippet ? `Key Highlight: ${formatted.markedSnippet}` : '',
+        uniquePoints.length > 0
+          ? `Key Points:\n${uniquePoints.map((p) => `• ${p}`).join('\n')}`
+          : '• Annotated study sheet ready for active recall review.',
+        totalStrokes > 0
+          ? `Canvas Activity: ${totalStrokes} ink strokes across ${canvasPages.length || 1} page(s).`
+          : ''
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    }
+
+    const now = new Date().toISOString();
+    await db
+      .update(notesTable)
+      .set({ aiSummary: summary, updatedAt: now })
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)));
+
+    const updated = await db
+      .select()
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    return jsonOk(c, {
+      summary,
+      generatedBy,
+      note: formatNoteResponse(updated!)
+    });
+  } catch (err) {
+    console.error('POST /api/mind/notes/:id/summarize error:', err);
+    return jsonError(c, 'Failed to summarize note', 'NOTE_SUMMARIZE_ERROR', 500);
   }
 });
 

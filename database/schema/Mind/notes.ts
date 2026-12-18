@@ -28,9 +28,12 @@ export const notesTable = sqliteTable('notes', {
   paperPattern: text('paper_pattern').default('none'), // 'none' | 'lined' | 'college' | 'grid' | 'dots' | 'cornell' | 'staffs'
   paperColor: text('paper_color').default('#FFFFFF'),
   studySubject: text('study_subject'),
+  aiSummary: text('ai_summary'),
+  markedSnippet: text('marked_snippet'),
   tags: text('tags'), // JSON array: ["tag1"]
   isPinned: integer('is_pinned').default(0),
   isFavorite: integer('is_favorite').default(0),
+  isImportant: integer('is_important').default(0),
   color: text('color').default('default'),
   isArchived: integer('is_archived').default(0),
   isTrashed: integer('is_trashed').default(0),
@@ -80,8 +83,29 @@ export const journalEntriesTable = sqliteTable('journal_entries', {
   createdAt: text('created_at').default(sql`(datetime('now'))`)
 });
 
+export const mcqsTable = sqliteTable('mcqs', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => usersTable.id, { onDelete: 'cascade' }),
+  partName: text('part_name').default('Part 1').notNull(),
+  subject: text('subject').default('General').notNull(),
+  question: text('question').notNull(),
+  optionsJson: text('options_json').notNull(), // JSON string[]
+  correctIndex: integer('correct_index').default(0).notNull(),
+  explanation: text('explanation').default(''),
+  isImportant: integer('is_important').default(0),
+  attemptsCount: integer('attempts_count').default(0),
+  correctCount: integer('correct_count').default(0),
+  lastResult: text('last_result'), // 'correct' | 'wrong' | null
+  noteId: text('note_id').references(() => notesTable.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').default(sql`(datetime('now'))`),
+  updatedAt: text('updated_at').default(sql`(datetime('now'))`)
+}, (table) => [
+  index('idx_mcqs_user_part').on(table.userId, table.partName, table.isImportant)
+]);
+
 export type NoteFolder = typeof noteFoldersTable.$inferSelect;
 export type Note = typeof notesTable.$inferSelect;
 export type Bookmark = typeof bookmarksTable.$inferSelect;
 export type Flashcard = typeof flashcardsTable.$inferSelect;
 export type JournalEntry = typeof journalEntriesTable.$inferSelect;
+export type McqItem = typeof mcqsTable.$inferSelect;

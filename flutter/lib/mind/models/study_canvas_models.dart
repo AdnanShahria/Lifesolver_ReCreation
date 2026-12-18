@@ -325,6 +325,71 @@ class StudyImageBox {
   }
 }
 
+/// Pinned margin comment / sticky annotation attached to a Study Canvas page.
+class StudyCommentPin {
+  const StudyCommentPin({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.text,
+    this.colorValue = 0xFFF59E0B,
+    this.resolved = false,
+    this.createdAt,
+  });
+
+  final String id;
+  final double x;
+  final double y;
+  final String text;
+  final int colorValue;
+  final bool resolved;
+  final String? createdAt;
+
+  Color get color => Color(colorValue);
+
+  StudyCommentPin copyWith({
+    String? id,
+    double? x,
+    double? y,
+    String? text,
+    int? colorValue,
+    bool? resolved,
+    String? createdAt,
+  }) {
+    return StudyCommentPin(
+      id: id ?? this.id,
+      x: x ?? this.x,
+      y: y ?? this.y,
+      text: text ?? this.text,
+      colorValue: colorValue ?? this.colorValue,
+      resolved: resolved ?? this.resolved,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'x': x,
+        'y': y,
+        'text': text,
+        'color': colorValue,
+        'resolved': resolved,
+        if (createdAt != null) 'createdAt': createdAt,
+      };
+
+  factory StudyCommentPin.fromJson(Map<String, dynamic> json) {
+    return StudyCommentPin(
+      id: json['id']?.toString() ?? '',
+      x: mindParseDouble(json['x'], fallback: 60),
+      y: mindParseDouble(json['y'], fallback: 60),
+      text: json['text']?.toString() ?? '',
+      colorValue: mindParseInt(json['color'], fallback: 0xFFF59E0B),
+      resolved: mindParseBool(json['resolved']),
+      createdAt: json['createdAt']?.toString(),
+    );
+  }
+}
+
 /// Single page inside a multi-page Study Notebook (default A4 aspect 1000 x 1414).
 class StudyPage {
   StudyPage({
@@ -336,9 +401,14 @@ class StudyPage {
     List<StudyStroke>? strokes,
     List<StudyTextBox>? textBoxes,
     List<StudyImageBox>? images,
+    List<StudyCommentPin>? comments,
+    this.isBookmarked = false,
+    this.pdfPageNumber,
+    this.outlineTitle,
   })  : strokes = strokes ?? [],
         textBoxes = textBoxes ?? [],
-        images = images ?? [];
+        images = images ?? [],
+        comments = comments ?? [];
 
   final String id;
   final double width;
@@ -348,6 +418,10 @@ class StudyPage {
   final List<StudyStroke> strokes;
   final List<StudyTextBox> textBoxes;
   final List<StudyImageBox> images;
+  final List<StudyCommentPin> comments;
+  bool isBookmarked;
+  int? pdfPageNumber;
+  String? outlineTitle;
 
   Size get size => Size(width, height);
   Color get paperColor => Color(paperColorValue);
@@ -361,6 +435,12 @@ class StudyPage {
         'strokes': strokes.map((s) => s.toJson()).toList(),
         'textBoxes': textBoxes.map((t) => t.toJson()).toList(),
         'images': images.map((img) => img.toJson()).toList(),
+        if (comments.isNotEmpty)
+          'comments': comments.map((c) => c.toJson()).toList(),
+        if (isBookmarked) 'isBookmarked': true,
+        if (pdfPageNumber != null) 'pdfPageNumber': pdfPageNumber,
+        if (outlineTitle != null && outlineTitle!.isNotEmpty)
+          'outlineTitle': outlineTitle,
       };
 
   factory StudyPage.fromJson(Map<String, dynamic> json) {
@@ -380,6 +460,8 @@ class StudyPage {
     final rawStrokes = json['strokes'] as List<dynamic>? ?? const [];
     final rawBoxes = json['textBoxes'] as List<dynamic>? ?? const [];
     final rawImages = json['images'] as List<dynamic>? ?? const [];
+    final rawComments = json['comments'] as List<dynamic>? ?? const [];
+    final rawOutline = json['outlineTitle']?.toString().trim();
 
     return StudyPage(
       id: json['id']?.toString() ?? '',
@@ -399,6 +481,15 @@ class StudyPage {
           .whereType<Map>()
           .map((m) => StudyImageBox.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
+      comments: rawComments
+          .whereType<Map>()
+          .map((m) => StudyCommentPin.fromJson(Map<String, dynamic>.from(m)))
+          .toList(),
+      isBookmarked: mindParseBool(json['isBookmarked']),
+      pdfPageNumber: json['pdfPageNumber'] == null
+          ? null
+          : mindParseInt(json['pdfPageNumber']),
+      outlineTitle: (rawOutline != null && rawOutline.isNotEmpty) ? rawOutline : null,
     );
   }
 }
@@ -409,11 +500,17 @@ class StudyDocument {
     this.version = 1,
     this.activePageIndex = 0,
     required this.pages,
+    this.darkPaper = false,
+    this.sourcePdfName,
+    this.sourcePdfUrl,
   });
 
   final int version;
   int activePageIndex;
   final List<StudyPage> pages;
+  bool darkPaper;
+  String? sourcePdfName;
+  String? sourcePdfUrl;
 
   factory StudyDocument.empty({PaperPattern pattern = PaperPattern.lined}) {
     return StudyDocument(
@@ -432,6 +529,11 @@ class StudyDocument {
         'version': version,
         'activePageIndex': activePageIndex,
         'pages': pages.map((p) => p.toJson()).toList(),
+        if (darkPaper) 'darkPaper': true,
+        if (sourcePdfName != null && sourcePdfName!.isNotEmpty)
+          'sourcePdfName': sourcePdfName,
+        if (sourcePdfUrl != null && sourcePdfUrl!.isNotEmpty)
+          'sourcePdfUrl': sourcePdfUrl,
       };
 
   String toJsonString() => jsonEncode(toJson());
@@ -465,8 +567,26 @@ class StudyDocument {
         .map((m) => StudyPage.fromJson(Map<String, dynamic>.from(m)))
         .toList();
 
+    final darkPaper = mindParseBool(map['darkPaper']);
+    final rawPdfName = map['sourcePdfName']?.toString().trim();
+    final rawPdfUrl = map['sourcePdfUrl']?.toString().trim();
+    final pdfName = (rawPdfName != null && rawPdfName.isNotEmpty) ? rawPdfName : null;
+    final pdfUrl = (rawPdfUrl != null && rawPdfUrl.isNotEmpty) ? rawPdfUrl : null;
+
     if (pages.isEmpty) {
-      return StudyDocument.empty(pattern: fallbackPattern);
+      return StudyDocument(
+        version: mindParseInt(map['version'], fallback: 1),
+        activePageIndex: 0,
+        pages: [
+          StudyPage(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            paperPattern: fallbackPattern,
+          ),
+        ],
+        darkPaper: darkPaper,
+        sourcePdfName: pdfName,
+        sourcePdfUrl: pdfUrl,
+      );
     }
 
     final idx = mindParseInt(map['activePageIndex'])
@@ -476,6 +596,9 @@ class StudyDocument {
       version: mindParseInt(map['version'], fallback: 1),
       activePageIndex: idx,
       pages: pages,
+      darkPaper: darkPaper,
+      sourcePdfName: pdfName,
+      sourcePdfUrl: pdfUrl,
     );
   }
 }

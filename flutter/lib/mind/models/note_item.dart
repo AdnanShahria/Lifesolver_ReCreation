@@ -52,9 +52,12 @@ class NoteItem {
     this.paperPattern = PaperPattern.none,
     this.paperColor = '#FFFFFF',
     this.studySubject,
+    this.aiSummary,
+    this.markedSnippet,
     this.tags = const [],
     this.isPinned = false,
     this.isFavorite = false,
+    this.isImportant = false,
     this.color = MindNoteColor.defaultColor,
     this.isArchived = false,
     this.isTrashed = false,
@@ -73,9 +76,12 @@ class NoteItem {
   final PaperPattern paperPattern;
   final String paperColor;
   final String? studySubject;
+  final String? aiSummary;
+  final String? markedSnippet;
   final List<String> tags;
   final bool isPinned;
   final bool isFavorite;
+  final bool isImportant;
   final MindNoteColor color;
   final bool isArchived;
   final bool isTrashed;
@@ -171,9 +177,16 @@ class NoteItem {
       studySubject: json['studySubject']?.toString().trim().isNotEmpty == true
           ? json['studySubject'].toString()
           : null,
+      aiSummary: json['aiSummary']?.toString().trim().isNotEmpty == true
+          ? json['aiSummary'].toString()
+          : null,
+      markedSnippet: json['markedSnippet']?.toString().trim().isNotEmpty == true
+          ? json['markedSnippet'].toString()
+          : null,
       tags: _parseTags(json['tags']),
       isPinned: mindParseBool(json['isPinned']),
       isFavorite: mindParseBool(json['isFavorite']),
+      isImportant: mindParseBool(json['isImportant']),
       color: MindNoteColor.fromKey(json['color']),
       isArchived: mindParseBool(json['isArchived']),
       isTrashed: mindParseBool(json['isTrashed']),
@@ -196,9 +209,14 @@ class NoteItem {
     String? paperColor,
     String? studySubject,
     bool clearSubject = false,
+    String? aiSummary,
+    bool clearAiSummary = false,
+    String? markedSnippet,
+    bool clearMarkedSnippet = false,
     List<String>? tags,
     bool? isPinned,
     bool? isFavorite,
+    bool? isImportant,
     MindNoteColor? color,
     bool? isArchived,
     bool? isTrashed,
@@ -217,9 +235,12 @@ class NoteItem {
       paperPattern: paperPattern ?? this.paperPattern,
       paperColor: paperColor ?? this.paperColor,
       studySubject: clearSubject ? null : (studySubject ?? this.studySubject),
+      aiSummary: clearAiSummary ? null : (aiSummary ?? this.aiSummary),
+      markedSnippet: clearMarkedSnippet ? null : (markedSnippet ?? this.markedSnippet),
       tags: tags ?? this.tags,
       isPinned: isPinned ?? this.isPinned,
       isFavorite: isFavorite ?? this.isFavorite,
+      isImportant: isImportant ?? this.isImportant,
       color: color ?? this.color,
       isArchived: isArchived ?? this.isArchived,
       isTrashed: isTrashed ?? this.isTrashed,

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import '../../_core/api_client.dart';
 import '../models/flashcard.dart';
+import '../models/mcq_item.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
@@ -12,10 +13,12 @@ class MindNotesBundle {
   const MindNotesBundle({
     this.notes = const [],
     this.counts = const MindCounts(),
+    this.subjects = const [],
   });
 
   final List<NoteItem> notes;
   final MindCounts counts;
+  final List<String> subjects;
 }
 
 /// API service for `/api/mind/*` endpoints.
@@ -40,6 +43,7 @@ class MindApiService {
     String? folderId,
     String? search,
     String? tag,
+    String? studySubject,
   }) {
     final params = <String, dynamic>{
       'view': view.apiValue,
@@ -52,6 +56,9 @@ class MindApiService {
     }
     if (tag != null && tag.trim().isNotEmpty) {
       params['tag'] = tag.trim();
+    }
+    if (studySubject != null && studySubject.trim().isNotEmpty) {
+      params['studySubject'] = studySubject.trim();
     }
 
     return ApiClient.request(
@@ -66,7 +73,12 @@ class MindApiService {
         final counts = MindCounts.fromJson(
           map['counts'] is Map ? Map<String, dynamic>.from(map['counts'] as Map) : null,
         );
-        return MindNotesBundle(notes: notes, counts: counts);
+        final rawSubjects = map['subjects'] as List<dynamic>? ?? const [];
+        final subjects = rawSubjects
+            .map((e) => e.toString().trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+        return MindNotesBundle(notes: notes, counts: counts, subjects: subjects);
       },
     );
   }
@@ -81,9 +93,12 @@ class MindApiService {
     PaperPattern paperPattern = PaperPattern.none,
     String paperColor = '#FFFFFF',
     String? studySubject,
+    String? aiSummary,
+    String? markedSnippet,
     List<String> tags = const [],
     MindNoteColor color = MindNoteColor.defaultColor,
     bool isPinned = false,
+    bool isImportant = false,
   }) {
     return ApiClient.request(
       () => _dio.post(
@@ -98,9 +113,12 @@ class MindApiService {
           'paperPattern': paperPattern.apiValue,
           'paperColor': paperColor,
           'studySubject': studySubject,
+          if (aiSummary != null) 'aiSummary': aiSummary,
+          if (markedSnippet != null) 'markedSnippet': markedSnippet,
           'tags': tags,
           'color': color.key,
           'isPinned': isPinned,
+          'isImportant': isImportant,
         },
       ),
       (data) {
@@ -122,10 +140,16 @@ class MindApiService {
     PaperPattern? paperPattern,
     String? paperColor,
     String? studySubject,
+    bool clearSubject = false,
+    String? aiSummary,
+    bool clearAiSummary = false,
+    String? markedSnippet,
+    bool clearMarkedSnippet = false,
     List<String>? tags,
     MindNoteColor? color,
     bool? isPinned,
     bool? isFavorite,
+    bool? isImportant,
     bool? isArchived,
     bool? isTrashed,
     bool touchLastOpened = false,
@@ -145,17 +169,48 @@ class MindApiService {
     if (canvasData != null) payload['canvasData'] = canvasData;
     if (paperPattern != null) payload['paperPattern'] = paperPattern.apiValue;
     if (paperColor != null) payload['paperColor'] = paperColor;
-    if (studySubject != null) payload['studySubject'] = studySubject;
+    if (clearSubject) {
+      payload['studySubject'] = null;
+    } else if (studySubject != null) {
+      payload['studySubject'] = studySubject;
+    }
+    if (clearAiSummary) {
+      payload['aiSummary'] = null;
+    } else if (aiSummary != null) {
+      payload['aiSummary'] = aiSummary;
+    }
+    if (clearMarkedSnippet) {
+      payload['markedSnippet'] = null;
+    } else if (markedSnippet != null) {
+      payload['markedSnippet'] = markedSnippet;
+    }
     if (tags != null) payload['tags'] = tags;
     if (color != null) payload['color'] = color.key;
     if (isPinned != null) payload['isPinned'] = isPinned;
     if (isFavorite != null) payload['isFavorite'] = isFavorite;
+    if (isImportant != null) payload['isImportant'] = isImportant;
     if (isArchived != null) payload['isArchived'] = isArchived;
     if (isTrashed != null) payload['isTrashed'] = isTrashed;
     if (touchLastOpened) payload['touchLastOpened'] = true;
 
     return ApiClient.request(
       () => _dio.put('/api/mind/notes/$id', data: payload),
+      (data) {
+        final map = _asMap(data);
+        return NoteItem.fromJson(_asMap(map['note']));
+      },
+    );
+  }
+
+  Future<NoteItem> summarizeNote(String id, {String? extraText}) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/notes/$id/summarize',
+        data: {
+          if (extraText != null && extraText.trim().isNotEmpty)
+            'extraText': extraText.trim(),
+        },
+      ),
       (data) {
         final map = _asMap(data);
         return NoteItem.fromJson(_asMap(map['note']));
@@ -319,6 +374,131 @@ class MindApiService {
     );
   }
 
+  // ── MCQ Vault ────────────────────────────────────────────────────
+
+  Future<McqVaultBundle> getMcqs({
+    String? partName,
+    String? subject,
+    bool importantOnly = false,
+    String? search,
+  }) {
+    final params = <String, dynamic>{};
+    if (partName != null && partName.trim().isNotEmpty) {
+      params['partName'] = partName.trim();
+    }
+    if (subject != null && subject.trim().isNotEmpty) {
+      params['subject'] = subject.trim();
+    }
+    if (importantOnly) {
+      params['importantOnly'] = '1';
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      params['search'] = search.trim();
+    }
+
+    return ApiClient.request(
+      () => _dio.get('/api/mind/mcqs', queryParameters: params),
+      (data) => McqVaultBundle.fromJson(_asMap(data)),
+    );
+  }
+
+  Future<McqItem> createMcq({
+    String? id,
+    String partName = 'Part 1',
+    String subject = 'General',
+    required String question,
+    required List<String> options,
+    int correctIndex = 0,
+    String explanation = '',
+    bool isImportant = false,
+    String? noteId,
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/mcqs',
+        data: {
+          if (id != null && id.trim().isNotEmpty) 'id': id.trim(),
+          'partName': partName,
+          'subject': subject,
+          'question': question,
+          'options': options,
+          'correctIndex': correctIndex,
+          'explanation': explanation,
+          'isImportant': isImportant,
+          if (noteId != null) 'noteId': noteId,
+        },
+      ),
+      (data) => McqItem.fromJson(_asMap(_asMap(data)['mcq'])),
+    );
+  }
+
+  Future<List<McqItem>> importMcqsJson(dynamic payload) {
+    return ApiClient.request(
+      () => _dio.post('/api/mind/mcqs/import', data: payload),
+      (data) {
+        final map = _asMap(data);
+        final rawList = map['mcqs'] as List<dynamic>? ?? const [];
+        return rawList
+            .whereType<Map>()
+            .map((m) => McqItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      },
+    );
+  }
+
+  Future<McqItem> updateMcq(
+    String id, {
+    String? partName,
+    String? subject,
+    String? question,
+    List<String>? options,
+    int? correctIndex,
+    String? explanation,
+    bool? isImportant,
+    String? noteId,
+  }) {
+    final payload = <String, dynamic>{};
+    if (partName != null) payload['partName'] = partName;
+    if (subject != null) payload['subject'] = subject;
+    if (question != null) payload['question'] = question;
+    if (options != null) payload['options'] = options;
+    if (correctIndex != null) payload['correctIndex'] = correctIndex;
+    if (explanation != null) payload['explanation'] = explanation;
+    if (isImportant != null) payload['isImportant'] = isImportant;
+    if (noteId != null) payload['noteId'] = noteId;
+
+    return ApiClient.request(
+      () => _dio.put('/api/mind/mcqs/$id', data: payload),
+      (data) => McqItem.fromJson(_asMap(_asMap(data)['mcq'])),
+    );
+  }
+
+  Future<({bool isCorrect, McqItem mcq})> attemptMcq(
+    String id,
+    int selectedIndex,
+  ) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/mcqs/$id/attempt',
+        data: {'selectedIndex': selectedIndex},
+      ),
+      (data) {
+        final map = _asMap(data);
+        return (
+          isCorrect: mindParseBool(map['isCorrect']),
+          mcq: McqItem.fromJson(_asMap(map['mcq'])),
+        );
+      },
+    );
+  }
+
+  Future<void> deleteMcq(String id) {
+    return ApiClient.request(
+      () => _dio.delete('/api/mind/mcqs/$id'),
+      (_) {},
+    );
+  }
+
   // ── Image Upload (reuses R2 media route) ─────────────────────────
 
   Future<String> uploadImage({
@@ -333,6 +513,39 @@ class MindApiService {
       (data) {
         final map = _asMap(data);
         return map['url']?.toString() ?? '';
+      },
+    );
+  }
+
+  // ── Study File / PDF Upload (/api/mind/files/upload) ─────────────
+
+  Future<({String key, String name, String mimeType, int size, String url})>
+      uploadStudyFile({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) {
+    final formData = FormData.fromMap({
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: filename,
+        contentType: DioMediaType.parse(mimeType),
+      ),
+    });
+    return ApiClient.request(
+      () => _dio.post('/api/mind/files/upload', data: formData),
+      (data) {
+        final map = _asMap(data);
+        final file = map['file'] is Map
+            ? Map<String, dynamic>.from(map['file'] as Map)
+            : map;
+        return (
+          key: file['key']?.toString() ?? '',
+          name: file['name']?.toString() ?? filename,
+          mimeType: file['mimeType']?.toString() ?? mimeType,
+          size: mindParseInt(file['size'], fallback: bytes.length),
+          url: file['url']?.toString() ?? '',
+        );
       },
     );
   }

@@ -342,9 +342,4 @@ INSERT OR IGNORE INTO notes (
   datetime('now')
 );
 
-INSERT OR IGNORE INTO flashcards (
-  id, user_id, front, back, deck_name, repetitions, interval, ease_factor, next_review_date, note_id, created_at
-) VALUES
-('fc_seed_01', 'usr_orbit_master_01', 'What does the Spectral Theorem guarantee for a real symmetric matrix A?', 'A has only real eigenvalues and can be orthogonally diagonalized as A = QΛQᵀ.', 'MATH 204', 0, 1, 2.5, date('now'), 'note_seed_cornell_01', datetime('now')),
-('fc_seed_02', 'usr_orbit_master_01', 'How is an eigenvalue λ defined for matrix A and nonzero vector v?', 'Av = λv, equivalently det(A - λI) = 0.', 'MATH 204', 1, 1, 2.5, date('now'), 'note_seed_cornell_01', datetime('now')),
-('fc_seed_03', 'usr_orbit_master_01', 'What quorum size does Raft require for leader election in an N-node cluster?', 'Strict majority: floor(N / 2) + 1 nodes.', 'CS 402', 0, 1, 2.5, date('now'), 'note_seed_grid_02', datetime('now'));
+-- Flashcards remain user-created so the Cards deck starts with a clean empty state until created.

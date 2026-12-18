@@ -26,6 +26,8 @@ enum MindView {
   notes('notes', 'Notes'),
   study('study', 'Study'),
   flashcards('flashcards', 'Cards'),
+  mcq('mcq', 'MCQ'),
+  important('important', 'Important'),
   pinned('pinned', 'Pinned'),
   archived('archived', 'Archive'),
   trash('trash', 'Trash');
@@ -80,6 +82,7 @@ enum StudyToolType {
   eraser('eraser', 'Eraser', LucideIcons.eraser),
   lasso('lasso', 'Lasso', LucideIcons.lasso),
   textBox('text_box', 'Text', LucideIcons.type),
+  comment('comment', 'Comment', LucideIcons.messageSquarePlus),
   pan('pan', 'Pan', LucideIcons.hand);
 
   const StudyToolType(this.id, this.label, this.icon);

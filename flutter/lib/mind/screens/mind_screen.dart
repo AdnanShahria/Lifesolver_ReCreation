@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:printing/printing.dart';
 
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
@@ -13,12 +18,16 @@ import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
+import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
 import '../widgets/flashcards_view.dart';
+import '../widgets/important_hub_view.dart';
+import '../widgets/mcq_vault_view.dart';
 import '../widgets/mind_action_dock.dart';
 import '../widgets/mind_bottom_nav_dock.dart';
 import '../widgets/mind_folders_drawer.dart';
 import '../widgets/mind_top_nav.dart';
+import '../widgets/mind_ui_library.dart';
 import '../widgets/note_masonry_card.dart';
 import 'keep_note_editor_screen.dart';
 import 'study_canvas_screen.dart';
@@ -34,13 +43,35 @@ class MindScreen extends ConsumerStatefulWidget {
 
 class _MindScreenState extends ConsumerState<MindScreen>
     with SingleTickerProviderStateMixin {
+  static const List<String> _studyPresetSubjects = [
+    'Mathematics',
+    'Physics',
+    'CS & AI',
+    'Biology',
+    'Chemistry',
+    'Exam Prep',
+  ];
+
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   Timer? _searchDebounce;
   bool _isSearchOpen = false;
+  bool _isTabletSidebarVisible = true;
 
   late final AnimationController _menuCtrl;
   late final Animation<double> _menuAnim;
+
+  Brightness? _cachedBrightness;
+  ThemeData? _cachedTheme;
+
+  ThemeData _resolveTheme(Brightness brightness) {
+    if (_cachedTheme != null && _cachedBrightness == brightness) {
+      return _cachedTheme!;
+    }
+    _cachedBrightness = brightness;
+    _cachedTheme = FinanceTheme.build(brightness);
+    return _cachedTheme!;
+  }
 
   @override
   void initState() {
@@ -103,7 +134,9 @@ class _MindScreenState extends ConsumerState<MindScreen>
       ref.read(mindNotesProvider.notifier).refresh(),
       ref.read(mindFoldersProvider.notifier).refresh(),
       ref.read(mindFlashcardsProvider.notifier).refresh(),
+      ref.read(mindMcqsProvider.notifier).refresh(),
     ]);
+    ref.invalidate(mindTreeNotesProvider);
   }
 
   Future<void> _openNote(NoteItem note) async {
@@ -112,6 +145,8 @@ class _MindScreenState extends ConsumerState<MindScreen>
       _toggleSelectNote(note.id);
       return;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
+    ref.read(mindActiveNoteIdProvider.notifier).state = note.id;
     if (note.isStudyCanvas) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -139,118 +174,102 @@ class _MindScreenState extends ConsumerState<MindScreen>
   }
 
   Future<void> _createQuickNote({bool checklist = false}) async {
-    final created = await ref.read(mindNotesProvider.notifier).createNote(
-          title: '',
-          noteType: checklist ? NoteType.checklist : NoteType.note,
-          checklist: checklist
-              ? [
-                  ChecklistItem(
-                    id: DateTime.now().microsecondsSinceEpoch.toString(),
-                    text: '',
-                  ),
-                ]
-              : null,
-        );
-    if (!mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final draft = NoteItem(
+      id: '',
+      folderId: ref.read(mindSelectedFolderIdProvider),
+      title: '',
+      noteType: checklist ? NoteType.checklist : NoteType.note,
+      checklist: checklist
+          ? [
+              ChecklistItem(
+                id: DateTime.now().microsecondsSinceEpoch.toString(),
+                text: '',
+              ),
+            ]
+          : const [],
+    );
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => KeepNoteEditorScreen(initialNote: created),
+        builder: (_) => KeepNoteEditorScreen(initialNote: draft),
       ),
     );
   }
 
-  Future<void> _promptNewStudyCanvas() async {
-    final c = FinanceColors.of(context);
-    final titleCtrl = TextEditingController();
-    final subjectCtrl = TextEditingController();
-    PaperPattern selectedPattern = PaperPattern.cornell;
+  Future<void> _showCreateMenuSheet() async {
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+    final c = theme.extension<FinanceColors>()!;
 
-    final confirmed = await FinanceModalSheet.show<bool>(
+    final choice = await showMindModalSheet<String>(
       context,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (_, setSheetState) => FinanceModalSheet(
-          title: 'New Study Notebook',
-          titleLeading: Icon(LucideIcons.penTool, size: 18, color: c.accent),
+      builder: (sheetCtx) => Theme(
+        data: theme,
+        child: FinanceModalSheet(
+          title: 'Create in Mind',
+          titleLeading: Icon(LucideIcons.plusCircle, size: 18, color: c.accent),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                controller: titleCtrl,
-                autofocus: true,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  hintText: 'Notebook title (e.g. Calculus Ch. 4)',
-                ),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.stickyNote,
+                accent: c.cyan,
+                title: 'Quick Note',
+                subtitle: 'Instant idea, memo, or voice note — zero friction',
+                onTap: () => Navigator.of(sheetCtx).pop('note'),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: subjectCtrl,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  hintText: 'Subject / Course (optional)',
-                ),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.listChecks,
+                accent: c.emerald,
+                title: 'Checklist',
+                subtitle: 'Google Keep-style interactive checkable list',
+                onTap: () => Navigator.of(sheetCtx).pop('checklist'),
               ),
-              const SizedBox(height: 14),
-              Text(
-                'PAPER TEMPLATE',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: c.textTertiary,
-                ),
+              const SizedBox(height: 10),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.penTool,
+                accent: c.accent,
+                title: 'Study Notebook',
+                subtitle:
+                    'Multi-page Saber canvas, Cornell paper, Highlighter & Shapes',
+                onTap: () => Navigator.of(sheetCtx).pop('study'),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: PaperPattern.values.map((pattern) {
-                  final active = selectedPattern == pattern;
-                  return TdPressable(
-                    onTap: () => setSheetState(() => selectedPattern = pattern),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: active ? c.accentSoft : c.bgSecondary,
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: active ? c.accent : c.borderButton,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            pattern.icon,
-                            size: 13,
-                            color: active ? c.accent : c.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            pattern.label,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: active ? c.accent : c.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
+              const SizedBox(height: 10),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.fileUp,
+                accent: c.rose,
+                title: 'Upload PDF & Study',
+                subtitle:
+                    'Import PDF slides or textbook pages directly onto Study Canvas',
+                onTap: () => Navigator.of(sheetCtx).pop('pdf'),
               ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.of(sheetCtx).pop(true),
-                  icon: const Icon(LucideIcons.sparkles, size: 16),
-                  label: const Text('Open Study Canvas'),
-                ),
+              const SizedBox(height: 10),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.checkCircle,
+                accent: c.sky,
+                title: 'MCQ Set',
+                subtitle:
+                    'Import JSON or add part-by-part exam MCQs in MCQ Vault',
+                onTap: () => Navigator.of(sheetCtx).pop('mcq'),
+              ),
+              const SizedBox(height: 10),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.sparkles,
+                accent: c.amber,
+                title: 'Flashcard',
+                subtitle: 'Create an SM-2 active recall flashcard',
+                onTap: () => Navigator.of(sheetCtx).pop('flashcard'),
               ),
             ],
           ),
@@ -258,26 +277,411 @@ class _MindScreenState extends ConsumerState<MindScreen>
       ),
     );
 
-    final title = titleCtrl.text.trim();
-    final subject = subjectCtrl.text.trim();
-    titleCtrl.dispose();
-    subjectCtrl.dispose();
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'note':
+        await _createQuickNote(checklist: false);
+      case 'checklist':
+        await _createQuickNote(checklist: true);
+      case 'study':
+        await _promptNewStudyCanvas();
+      case 'pdf':
+        await _uploadPdfAndStudy();
+      case 'mcq':
+        ref.read(mindSelectedFolderIdProvider.notifier).state = null;
+        ref.read(mindActiveViewProvider.notifier).state = MindView.mcq;
+      case 'flashcard':
+        await _promptQuickFlashcard();
+    }
+  }
 
-    if (confirmed != true || !mounted) return;
+  Future<void> _promptQuickFlashcard() async {
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+    final c = theme.extension<FinanceColors>()!;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final deckCtrl = TextEditingController(
+      text: ref.read(mindSelectedSubjectProvider) ?? 'General',
+    );
+    final frontCtrl = TextEditingController();
+    final backCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => Theme(
+        data: theme,
+        child: AlertDialog(
+          backgroundColor: c.bgPrimary,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(
+            'New Study Flashcard',
+            style: FinanceTypography.display(fontSize: 16, color: c.textPrimary),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: deckCtrl,
+                decoration: const InputDecoration(labelText: 'Deck / Subject'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: frontCtrl,
+                autofocus: true,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Front (Question)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: backCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Back (Answer)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(false),
+              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(true),
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final deck =
+        deckCtrl.text.trim().isEmpty ? 'General' : deckCtrl.text.trim();
+    final front = frontCtrl.text.trim();
+    final back = backCtrl.text.trim();
+    deckCtrl.dispose();
+    frontCtrl.dispose();
+    backCtrl.dispose();
+
+    if (ok != true || front.isEmpty || back.isEmpty || !mounted) return;
+    await ref.read(mindFlashcardsProvider.notifier).createCard(
+          front: front,
+          back: back,
+          deckName: deck,
+        );
+    if (!mounted) return;
+    ref.read(mindSelectedFolderIdProvider.notifier).state = null;
+    ref.read(mindActiveViewProvider.notifier).state = MindView.flashcards;
+    messenger?.showSnackBar(
+      SnackBar(content: Text('Flashcard created in "$deck"')),
+    );
+  }
+
+  Future<void> _promptCustomSubjectFilter() async {
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+    final c = theme.extension<FinanceColors>()!;
+    final ctrl = TextEditingController(
+      text: ref.read(mindSelectedSubjectProvider) ?? '',
+    );
+
+    final subject = await showDialog<String>(
+      context: context,
+      builder: (dlgCtx) => Theme(
+        data: theme,
+        child: AlertDialog(
+          backgroundColor: c.bgPrimary,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(
+            'Filter by Study Subject',
+            style: FinanceTypography.display(fontSize: 16, color: c.textPrimary),
+          ),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              hintText: 'e.g. Organic Chem, CSE 220...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(),
+              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(ctrl.text.trim()),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (!mounted || subject == null) return;
+    ref.read(mindSelectedSubjectProvider.notifier).state =
+        subject.isEmpty ? null : subject;
+  }
+
+  Future<void> _promptNewStudyCanvas() async {
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+
+    final result = await showMindModalSheet<
+        ({String title, String? subject, PaperPattern pattern})>(
+      context,
+      builder: (_) => Theme(
+        data: theme,
+        child: _NewStudyNotebookSheet(
+          initialSubject: ref.read(mindSelectedSubjectProvider),
+        ),
+      ),
+    );
+
+    if (result == null || !mounted) return;
 
     final created = await ref.read(mindNotesProvider.notifier).createNote(
-          title: title.isEmpty ? 'Untitled Study Notebook' : title,
+          title: result.title.isEmpty ? 'Study Notebook' : result.title,
           noteType: NoteType.studyCanvas,
-          paperPattern: selectedPattern,
-          studySubject: subject.isEmpty ? null : subject,
+          paperPattern: result.pattern,
+          studySubject: result.subject,
           color: MindNoteColor.violet,
         );
     if (!mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    ref.read(mindActiveNoteIdProvider.notifier).state = created.id;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => StudyCanvasScreen(initialNote: created),
       ),
     );
+  }
+
+  Future<void> _uploadPdfAndStudy({NoteFolder? targetFolder}) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+    final c = theme.extension<FinanceColors>()!;
+
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+        withData: true,
+      );
+      if (picked == null || picked.files.isEmpty || !mounted) return;
+      final file = picked.files.first;
+      Uint8List? pdfBytes = file.bytes;
+      if (pdfBytes == null && !kIsWeb && file.path != null) {
+        pdfBytes = await File(file.path!).readAsBytes();
+      }
+      if (pdfBytes == null || pdfBytes.isEmpty || !mounted) {
+        messenger?.showSnackBar(
+          const SnackBar(content: Text('Selected PDF file could not be read.')),
+        );
+        return;
+      }
+
+      final progressText = ValueNotifier<String>('Preparing PDF pages...');
+      bool progressOpen = true;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dlgCtx) => Theme(
+          data: theme,
+          child: AlertDialog(
+            backgroundColor: c.bgPrimary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: c.rose,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: progressText,
+                    builder: (_, label, __) => Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ).then((_) => progressOpen = false);
+
+      void dismissProgress() {
+        if (progressOpen && mounted) {
+          progressOpen = false;
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+      }
+
+      try {
+        // Upload raw PDF to /api/mind/files/upload silently in background
+        final uploadFuture = ref
+            .read(mindApiServiceProvider)
+            .uploadStudyFile(
+              bytes: pdfBytes,
+              filename: file.name,
+              mimeType: 'application/pdf',
+            )
+            .then<String?>((res) => res.url.isNotEmpty ? res.url : null)
+            .catchError((_) => null);
+
+        const int maxPages = 35;
+        final pages = <StudyPage>[];
+        int pageNum = 0;
+
+        await for (final raster in Printing.raster(pdfBytes, dpi: 135)) {
+          pageNum++;
+          if (pageNum > maxPages) break;
+          progressText.value = 'Rendering PDF page $pageNum...';
+          final pngBytes = await raster.toPng();
+          final dataUri = 'data:image/png;base64,${base64Encode(pngBytes)}';
+          const double pageW = 1000.0;
+          final double aspect =
+              raster.width > 0 ? (raster.height / raster.width) : 1.414;
+          final double pageH = (pageW * aspect).clamp(600.0, 2200.0);
+
+          pages.add(
+            StudyPage(
+              id: '${DateTime.now().microsecondsSinceEpoch}_$pageNum',
+              width: pageW,
+              height: pageH,
+              paperPattern: PaperPattern.none,
+              paperColorValue: 0xFFFFFFFF,
+              pdfPageNumber: pageNum,
+              outlineTitle: 'Page $pageNum',
+              images: [
+                StudyImageBox(
+                  id: 'pdf_${pageNum}_${DateTime.now().microsecondsSinceEpoch}',
+                  urlOrBase64: dataUri,
+                  x: 0,
+                  y: 0,
+                  width: pageW,
+                  height: pageH,
+                ),
+              ],
+            ),
+          );
+        }
+
+        if (pages.isEmpty) {
+          dismissProgress();
+          progressText.dispose();
+          if (mounted) {
+            messenger?.showSnackBar(
+              const SnackBar(content: Text('No pages found in PDF.')),
+            );
+          }
+          return;
+        }
+
+        progressText.value = 'Creating PDF Study Notebook...';
+        final uploadedUrl = await uploadFuture.timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => null,
+        );
+
+        final cleanTitle = file.name
+            .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+            .trim();
+        final resolvedFolderId =
+            targetFolder?.id ?? ref.read(mindSelectedFolderIdProvider);
+        final resolvedSubject =
+            targetFolder?.name ?? ref.read(mindSelectedSubjectProvider);
+
+        final doc = StudyDocument(
+          version: 1,
+          activePageIndex: 0,
+          pages: pages,
+          darkPaper: false,
+          sourcePdfName: file.name,
+          sourcePdfUrl: uploadedUrl,
+        );
+
+        final created = await ref.read(mindNotesProvider.notifier).createNote(
+              title: cleanTitle.isEmpty ? 'PDF Study Notebook' : cleanTitle,
+              noteType: NoteType.studyCanvas,
+              folderId: resolvedFolderId,
+              paperPattern: PaperPattern.none,
+              studySubject: resolvedSubject,
+              canvasData: doc.toJson(),
+              color: MindNoteColor.rose,
+            );
+
+        // If background upload finished after timeout, patch sourcePdfUrl quietly
+        if (uploadedUrl == null) {
+          unawaited(
+            uploadFuture.then((lateUrl) async {
+              if (lateUrl != null && lateUrl.isNotEmpty) {
+                doc.sourcePdfUrl = lateUrl;
+                try {
+                  await ref.read(mindApiServiceProvider).updateNote(
+                        created.id,
+                        canvasData: doc.toJson(),
+                      );
+                } catch (_) {}
+              }
+            }),
+          );
+        }
+
+        dismissProgress();
+        progressText.dispose();
+        if (!mounted) return;
+        FocusManager.instance.primaryFocus?.unfocus();
+        ref.read(mindActiveNoteIdProvider.notifier).state = created.id;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => StudyCanvasScreen(initialNote: created),
+          ),
+        );
+      } catch (err) {
+        dismissProgress();
+        progressText.dispose();
+        if (mounted) {
+          messenger?.showSnackBar(
+            SnackBar(content: Text('Could not import PDF: $err')),
+          );
+        }
+      }
+    } catch (err) {
+      if (mounted) {
+        messenger?.showSnackBar(
+          SnackBar(content: Text('Could not pick PDF: $err')),
+        );
+      }
+    }
   }
 
   Future<void> _runBatch(String action) async {
@@ -307,25 +711,32 @@ class _MindScreenState extends ConsumerState<MindScreen>
       ThemeMode.light => Brightness.light,
       ThemeMode.system => platformBrightness,
     };
-    final financeTheme = FinanceTheme.build(effectiveBrightness);
+    final financeTheme = _resolveTheme(effectiveBrightness);
     final c = financeTheme.extension<FinanceColors>()!;
 
     final activeView = ref.watch(mindActiveViewProvider);
     final selectedFolderId = ref.watch(mindSelectedFolderIdProvider);
+    final selectedSubject = ref.watch(mindSelectedSubjectProvider);
     final layoutMode = ref.watch(mindLayoutModeProvider);
     final selectedIds = ref.watch(mindSelectedNoteIdsProvider);
     final smartInvert = ref.watch(mindSmartInvertProvider);
     final notesAsync = ref.watch(mindNotesProvider);
-    final folders = ref.watch(mindFoldersProvider).valueOrNull ?? const <NoteFolder>[];
+    final folders =
+        ref.watch(mindFoldersProvider).valueOrNull ?? const <NoteFolder>[];
 
     final bundle = notesAsync.valueOrNull;
     final notes = bundle?.notes ?? const <NoteItem>[];
     final counts = bundle?.counts ?? const MindCounts();
+    final dynamicSubjects = bundle?.subjects ?? const <String>[];
     final activeFolder = _findFolder(folders, selectedFolderId);
     final isTrashView = selectedFolderId == null && activeView == MindView.trash;
 
     final mq = MediaQuery.of(context);
-    final drawerWidth = math.min(mq.size.width * 0.82, 330.0);
+    final screenWidth = mq.size.width;
+    final isWideLandscape = screenWidth >= 900;
+    final sidebarWidth = (isWideLandscape && _isTabletSidebarVisible) ? 276.0 : 0.0;
+    final workspaceWidth = math.max(320.0, screenWidth - sidebarWidth);
+    final drawerWidth = math.min(screenWidth * 0.82, 330.0);
     final bottomSafe = mq.padding.bottom;
     final viewInsetBottom = mq.viewInsets.bottom;
     const bottomNavHeight = 58.0;
@@ -343,6 +754,294 @@ class _MindScreenState extends ConsumerState<MindScreen>
     final pinnedNotes = notes.where((n) => n.isPinned).toList();
     final otherNotes = notes.where((n) => !n.isPinned).toList();
 
+    final bool isCustomHubView = selectedFolderId == null &&
+        (activeView == MindView.flashcards ||
+            activeView == MindView.mcq ||
+            activeView == MindView.important);
+
+    final Widget mainContent;
+    if (selectedFolderId == null && activeView == MindView.flashcards) {
+      mainContent = FlashcardsView(bottomClearance: bottomClearance);
+    } else if (selectedFolderId == null && activeView == MindView.mcq) {
+      mainContent = McqVaultView(bottomClearance: bottomClearance);
+    } else if (selectedFolderId == null && activeView == MindView.important) {
+      mainContent = ImportantHubView(
+        bottomClearance: bottomClearance,
+        onOpenNote: _openNote,
+      );
+    } else {
+      mainContent = RefreshIndicator(
+        color: c.accent,
+        backgroundColor: c.bgSecondary,
+        onRefresh: _refreshAll,
+        child: notesAsync.when(
+          loading: () => Center(
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: c.accent,
+            ),
+          ),
+          error: (err, _) => ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              FinanceGlassCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Icon(
+                      LucideIcons.wifiOff,
+                      size: 28,
+                      color: c.rose,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Could not sync Mind notes',
+                      style: FinanceTypography.display(
+                        fontSize: 16,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$err',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton(
+                      onPressed: _refreshAll,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          data: (_) {
+            if (notes.isEmpty) {
+              return ListView(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  32,
+                  20,
+                  bottomClearance,
+                ),
+                children: [
+                  FinanceGlassCard(
+                    borderRadius: 22,
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        Icon(
+                          LucideIcons.brain,
+                          size: 34,
+                          color: c.accent,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          isTrashView
+                              ? 'Trash is empty'
+                              : (activeView == MindView.study &&
+                                      selectedSubject != null
+                                  ? 'No $selectedSubject notebooks yet'
+                                  : 'Your Mind Studio is ready'),
+                          style: FinanceTypography.display(
+                            fontSize: 17,
+                            color: c.textPrimary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          isTrashView
+                              ? 'Deleted notes will appear here.'
+                              : 'Capture quick Google Keep-style notes or open a multi-page Cornell Study Canvas.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                        if (!isTrashView) ...[
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => _createQuickNote(),
+                                icon: const Icon(
+                                  LucideIcons.stickyNote,
+                                  size: 15,
+                                ),
+                                label: const Text('Quick Note'),
+                              ),
+                              FilledButton.icon(
+                                onPressed: _promptNewStudyCanvas,
+                                icon: const Icon(
+                                  LucideIcons.penTool,
+                                  size: 15,
+                                ),
+                                label: const Text('Study Canvas'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _uploadPdfAndStudy(),
+                                icon: const Icon(
+                                  LucideIcons.fileUp,
+                                  size: 15,
+                                ),
+                                label: const Text('Upload PDF'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
+                // Recent Study Notebooks Strip (Saber signature)
+                if (recentStudy.isNotEmpty &&
+                    activeView == MindView.all &&
+                    selectedFolderId == null) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'RECENT STUDY NOTEBOOKS',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.85,
+                              color: c.textTertiary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 74,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: recentStudy.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (_, idx) {
+                                final n = recentStudy[idx];
+                                return Center(
+                                  child: TdPressable(
+                                    onTap: () => _openNote(n),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 230,
+                                      ),
+                                      child: FinanceGlassPill(
+                                        borderRadius: 14,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 9,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              LucideIcons.penTool,
+                                              size: 14,
+                                              color: c.accent,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    n.title.isEmpty
+                                                        ? 'Notebook'
+                                                        : n.title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: c.textPrimary,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    '${n.paperPattern.label} · ${n.pageCount}p',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      color: c.textTertiary,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+
+                if (pinnedNotes.isNotEmpty) ...[
+                  _sectionHeader('PINNED', c),
+                  _buildNotesSliver(
+                    pinnedNotes,
+                    layoutMode,
+                    selectedIds,
+                    smartInvert,
+                    workspaceWidth,
+                  ),
+                  if (otherNotes.isNotEmpty) _sectionHeader('OTHERS', c),
+                ],
+
+                if (otherNotes.isNotEmpty)
+                  _buildNotesSliver(
+                    otherNotes,
+                    layoutMode,
+                    selectedIds,
+                    smartInvert,
+                    workspaceWidth,
+                  ),
+
+                SliverToBoxAdapter(
+                  child: SizedBox(height: bottomClearance),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    }
+
     final canvasBody = Stack(
       children: [
         SafeArea(
@@ -359,280 +1058,27 @@ class _MindScreenState extends ConsumerState<MindScreen>
                   onSelectView: (v) {
                     ref.read(mindSelectedFolderIdProvider.notifier).state = null;
                     ref.read(mindActiveViewProvider.notifier).state = v;
-                    ref.read(mindSelectedNoteIdsProvider.notifier).state = <String>{};
+                    ref.read(mindSelectedNoteIdsProvider.notifier).state =
+                        <String>{};
                   },
                   onClearFolder: () {
                     ref.read(mindSelectedFolderIdProvider.notifier).state = null;
                   },
                 ),
               ),
-              Expanded(
-                child: activeView == MindView.flashcards &&
-                        selectedFolderId == null
-                    ? FlashcardsView(bottomClearance: bottomClearance)
-                    : RefreshIndicator(
-                        color: c.accent,
-                        backgroundColor: c.bgSecondary,
-                        onRefresh: _refreshAll,
-                        child: notesAsync.when(
-                          loading: () => Center(
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: c.accent,
-                            ),
-                          ),
-                          error: (err, _) => ListView(
-                            padding: const EdgeInsets.all(24),
-                            children: [
-                              FinanceGlassCard(
-                                padding: const EdgeInsets.all(20),
-                                child: Column(
-                                  children: [
-                                    Icon(
-                                      LucideIcons.wifiOff,
-                                      size: 28,
-                                      color: c.rose,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Could not sync Mind notes',
-                                      style: FinanceTypography.display(
-                                        fontSize: 16,
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '$err',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    FilledButton(
-                                      onPressed: _refreshAll,
-                                      child: const Text('Retry'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          data: (_) {
-                            if (notes.isEmpty) {
-                              return ListView(
-                                padding: EdgeInsets.fromLTRB(
-                                  20,
-                                  40,
-                                  20,
-                                  bottomClearance,
-                                ),
-                                children: [
-                                  FinanceGlassCard(
-                                    borderRadius: 22,
-                                    padding: const EdgeInsets.all(24),
-                                    child: Column(
-                                      children: [
-                                        Icon(
-                                          LucideIcons.brain,
-                                          size: 34,
-                                          color: c.accent,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          isTrashView
-                                              ? 'Trash is empty'
-                                              : 'Your Mind Studio is ready',
-                                          style: FinanceTypography.display(
-                                            fontSize: 17,
-                                            color: c.textPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          isTrashView
-                                              ? 'Deleted notes will appear here.'
-                                              : 'Capture quick Google Keep-style notes or open a multi-page Cornell Study Canvas.',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: c.textSecondary,
-                                          ),
-                                        ),
-                                        if (!isTrashView) ...[
-                                          const SizedBox(height: 16),
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              OutlinedButton.icon(
-                                                onPressed: () =>
-                                                    _createQuickNote(),
-                                                icon: const Icon(
-                                                  LucideIcons.stickyNote,
-                                                  size: 15,
-                                                ),
-                                                label: const Text('Quick Note'),
-                                              ),
-                                              const SizedBox(width: 10),
-                                              FilledButton.icon(
-                                                onPressed: _promptNewStudyCanvas,
-                                                icon: const Icon(
-                                                  LucideIcons.penTool,
-                                                  size: 15,
-                                                ),
-                                                label: const Text('Study Canvas'),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }
-
-                            return CustomScrollView(
-                              physics: const AlwaysScrollableScrollPhysics(
-                                parent: BouncingScrollPhysics(),
-                              ),
-                              slivers: [
-                                // Recent Study Notebooks Strip (Saber signature)
-                                if (recentStudy.isNotEmpty &&
-                                    activeView == MindView.all &&
-                                    selectedFolderId == null) ...[
-                                  SliverToBoxAdapter(
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        14,
-                                        6,
-                                        14,
-                                        6,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'RECENT STUDY NOTEBOOKS',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: 0.85,
-                                              color: c.textTertiary,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          SizedBox(
-                                            height: 54,
-                                            child: ListView.separated(
-                                              scrollDirection: Axis.horizontal,
-                                              itemCount: recentStudy.length,
-                                              separatorBuilder: (_, __) =>
-                                                  const SizedBox(width: 8),
-                                              itemBuilder: (_, idx) {
-                                                final n = recentStudy[idx];
-                                                return TdPressable(
-                                                  onTap: () => _openNote(n),
-                                                  child: FinanceGlassPill(
-                                                    borderRadius: 14,
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 12,
-                                                      vertical: 8,
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Icon(
-                                                          LucideIcons.penTool,
-                                                          size: 14,
-                                                          color: c.accent,
-                                                        ),
-                                                        const SizedBox(width: 8),
-                                                        Column(
-                                                          mainAxisAlignment:
-                                                              MainAxisAlignment
-                                                                  .center,
-                                                          crossAxisAlignment:
-                                                              CrossAxisAlignment
-                                                                  .start,
-                                                          children: [
-                                                            Text(
-                                                              n.title.isEmpty
-                                                                  ? 'Notebook'
-                                                                  : n.title,
-                                                              style: TextStyle(
-                                                                fontSize: 12.5,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                                color: c
-                                                                    .textPrimary,
-                                                              ),
-                                                            ),
-                                                            Text(
-                                                              '${n.paperPattern.label} · ${n.pageCount}p',
-                                                              style: TextStyle(
-                                                                fontSize: 10,
-                                                                color: c
-                                                                    .textTertiary,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-
-                                if (pinnedNotes.isNotEmpty) ...[
-                                  _sectionHeader('PINNED', c),
-                                  _buildNotesSliver(
-                                    pinnedNotes,
-                                    layoutMode,
-                                    selectedIds,
-                                    smartInvert,
-                                  ),
-                                  if (otherNotes.isNotEmpty)
-                                    _sectionHeader('OTHERS', c),
-                                ],
-
-                                if (otherNotes.isNotEmpty)
-                                  _buildNotesSliver(
-                                    otherNotes,
-                                    layoutMode,
-                                    selectedIds,
-                                    smartInvert,
-                                  ),
-
-                                SliverToBoxAdapter(
-                                  child: SizedBox(height: bottomClearance),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-              ),
+              if (activeView == MindView.study && selectedFolderId == null)
+                _buildStudySubjectBar(
+                  c: c,
+                  selectedSubject: selectedSubject,
+                  dynamicSubjects: dynamicSubjects,
+                ),
+              Expanded(child: mainContent),
             ],
           ),
         ),
 
         // Multi-Select Batch Dock
-        if (selectedIds.isNotEmpty)
+        if (selectedIds.isNotEmpty && !isCustomHubView)
           Positioned(
             left: 14,
             right: 14,
@@ -656,39 +1102,73 @@ class _MindScreenState extends ConsumerState<MindScreen>
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: 'Restore',
-                        icon: Icon(LucideIcons.rotateCcw, size: 17, color: c.emerald),
+                        icon: Icon(
+                          LucideIcons.rotateCcw,
+                          size: 17,
+                          color: c.emerald,
+                        ),
                         onPressed: () => _runBatch('restore'),
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: 'Delete Forever',
-                        icon: Icon(LucideIcons.trash2, size: 17, color: c.rose),
+                        icon: Icon(
+                          LucideIcons.trash2,
+                          size: 17,
+                          color: c.rose,
+                        ),
                         onPressed: () => _runBatch('delete'),
                       ),
                     ] else ...[
                       IconButton(
                         visualDensity: VisualDensity.compact,
+                        tooltip: 'Mark Important',
+                        icon: Icon(
+                          LucideIcons.star,
+                          size: 17,
+                          color: c.amber,
+                        ),
+                        onPressed: () => _runBatch('important'),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'Pin',
-                        icon: Icon(LucideIcons.pin, size: 17, color: c.accent),
+                        icon: Icon(
+                          LucideIcons.pin,
+                          size: 17,
+                          color: c.accent,
+                        ),
                         onPressed: () => _runBatch('pin'),
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: 'Archive',
-                        icon: Icon(LucideIcons.archive, size: 17, color: c.cyan),
+                        icon: Icon(
+                          LucideIcons.archive,
+                          size: 17,
+                          color: c.cyan,
+                        ),
                         onPressed: () => _runBatch('archive'),
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: 'Move to Trash',
-                        icon: Icon(LucideIcons.trash2, size: 17, color: c.rose),
+                        icon: Icon(
+                          LucideIcons.trash2,
+                          size: 17,
+                          color: c.rose,
+                        ),
                         onPressed: () => _runBatch('trash'),
                       ),
                     ],
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'Clear selection',
-                      icon: Icon(LucideIcons.x, size: 16, color: c.textSecondary),
+                      icon: Icon(
+                        LucideIcons.x,
+                        size: 16,
+                        color: c.textSecondary,
+                      ),
                       onPressed: () {
                         ref.read(mindSelectedNoteIdsProvider.notifier).state =
                             <String>{};
@@ -713,11 +1193,16 @@ class _MindScreenState extends ConsumerState<MindScreen>
                       ? MindLayoutMode.list
                       : MindLayoutMode.grid;
             },
-            onOpenFolders: _openMenu,
+            onOpenFolders: isWideLandscape
+                ? () {
+                    HapticFeedback.selectionClick();
+                    setState(
+                      () => _isTabletSidebarVisible = !_isTabletSidebarVisible,
+                    );
+                  }
+                : _openMenu,
             onOpenSearch: _openSearch,
-            onNewQuickNote: () => _createQuickNote(checklist: false),
-            onNewChecklist: () => _createQuickNote(checklist: true),
-            onNewStudyCanvas: _promptNewStudyCanvas,
+            onOpenCreateMenu: _showCreateMenuSheet,
             isSearchOpen: _isSearchOpen,
             searchController: _searchCtrl,
             searchFocusNode: _searchFocusNode,
@@ -725,7 +1210,8 @@ class _MindScreenState extends ConsumerState<MindScreen>
             onSearchChanged: _onSearchChanged,
             isTrashView: isTrashView,
             hasTrashNotes: notes.isNotEmpty,
-            onEmptyTrash: () => ref.read(mindNotesProvider.notifier).emptyTrash(),
+            onEmptyTrash: () =>
+                ref.read(mindNotesProvider.notifier).emptyTrash(),
           ),
         ),
 
@@ -740,6 +1226,100 @@ class _MindScreenState extends ConsumerState<MindScreen>
       ],
     );
 
+    final Widget responsiveBody = isWideLandscape
+        ? Row(
+            children: [
+              if (_isTabletSidebarVisible)
+                SizedBox(
+                  width: 276,
+                  child: MindFoldersDrawer(
+                    onClose: null,
+                    isEmbeddedSidebar: true,
+                    presetSubjects: _studyPresetSubjects,
+                    onCustomSubject: _promptCustomSubjectFilter,
+                    onOpenNote: _openNote,
+                    onUploadPdfToFolder: (f) =>
+                        _uploadPdfAndStudy(targetFolder: f),
+                  ),
+                ),
+              Expanded(child: canvasBody),
+            ],
+          )
+        : AnimatedBuilder(
+            animation: _menuAnim,
+            builder: (_, child) {
+              final t = _menuAnim.value;
+              final isMenuVisible = t > 0.001;
+              final canvasScale = 1.0 - 0.10 * t;
+              final canvasTranslateX = drawerWidth * t;
+              final canvasRadius = 28.0 * t;
+
+              return Stack(
+                children: [
+                  if (isMenuVisible)
+                    Positioned(
+                      left: -24.0 * (1.0 - t),
+                      top: 0,
+                      bottom: 0,
+                      width: drawerWidth,
+                      child: Opacity(
+                        opacity: t.clamp(0.0, 1.0),
+                        child: MindFoldersDrawer(
+                          onClose: _closeMenu,
+                          presetSubjects: _studyPresetSubjects,
+                          onCustomSubject: _promptCustomSubjectFilter,
+                          onOpenNote: _openNote,
+                          onUploadPdfToFolder: (f) =>
+                              _uploadPdfAndStudy(targetFolder: f),
+                        ),
+                      ),
+                    ),
+                  Transform.translate(
+                    offset: Offset(canvasTranslateX, 0),
+                    child: Transform.scale(
+                      scale: canvasScale,
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: c.canvasBg,
+                          borderRadius: BorderRadius.circular(canvasRadius),
+                          border: t > 0.02
+                              ? Border.all(
+                                  color: c.glassCardBorder.withValues(
+                                    alpha: t.clamp(0.0, 1.0),
+                                  ),
+                                )
+                              : null,
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(canvasRadius),
+                          child: Stack(
+                            children: [
+                              child!,
+                              if (t > 0.05)
+                                Positioned.fill(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: _closeMenu,
+                                    child: Container(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.14 * t,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+            child: canvasBody,
+          );
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: effectiveBrightness == Brightness.dark
           ? SystemUiOverlayStyle.light
@@ -753,7 +1333,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
             canPop: !_isSearchOpen && selectedIds.isEmpty,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
-              if (_menuCtrl.value > 0.1) {
+              if (!isWideLandscape && _menuCtrl.value > 0.1) {
                 _closeMenu();
               } else if (_isSearchOpen) {
                 _closeSearch();
@@ -761,75 +1341,66 @@ class _MindScreenState extends ConsumerState<MindScreen>
                 ref.read(mindSelectedNoteIdsProvider.notifier).state = <String>{};
               }
             },
-            child: AnimatedBuilder(
-              animation: _menuAnim,
-              builder: (_, child) {
-                final t = _menuAnim.value;
-                final isMenuVisible = t > 0.001;
-                final canvasScale = 1.0 - 0.10 * t;
-                final canvasTranslateX = drawerWidth * t;
-                final canvasRadius = 28.0 * t;
-
-                return Stack(
-                  children: [
-                    if (isMenuVisible)
-                      Positioned(
-                        left: -24.0 * (1.0 - t),
-                        top: 0,
-                        bottom: 0,
-                        width: drawerWidth,
-                        child: Opacity(
-                          opacity: t.clamp(0.0, 1.0),
-                          child: MindFoldersDrawer(onClose: _closeMenu),
-                        ),
-                      ),
-                    Transform.translate(
-                      offset: Offset(canvasTranslateX, 0),
-                      child: Transform.scale(
-                        scale: canvasScale,
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: c.canvasBg,
-                            borderRadius: BorderRadius.circular(canvasRadius),
-                            border: t > 0.02
-                                ? Border.all(
-                                    color: c.glassCardBorder.withValues(
-                                      alpha: t.clamp(0.0, 1.0),
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(canvasRadius),
-                            child: Stack(
-                              children: [
-                                child!,
-                                if (t > 0.05)
-                                  Positioned.fill(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: _closeMenu,
-                                      child: Container(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.14 * t,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-              child: canvasBody,
-            ),
+            child: responsiveBody,
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildStudySubjectBar({
+    required FinanceColors c,
+    required String? selectedSubject,
+    required List<String> dynamicSubjects,
+  }) {
+    final merged = <String>[
+      ..._studyPresetSubjects,
+      for (final s in dynamicSubjects)
+        if (!_studyPresetSubjects.any((p) => p.toLowerCase() == s.toLowerCase()))
+          s,
+    ];
+    if (selectedSubject != null &&
+        selectedSubject.trim().isNotEmpty &&
+        !merged.any((p) => p.toLowerCase() == selectedSubject.toLowerCase())) {
+      merged.add(selectedSubject.trim());
+    }
+
+    final items = <BoardPillTabItem>[
+      BoardPillTabItem(
+        id: '__all__',
+        label: 'All Subjects',
+        icon: LucideIcons.layers,
+        activeColor: c.accent,
+      ),
+      for (final s in merged)
+        BoardPillTabItem(
+          id: s,
+          label: s,
+          activeColor: c.sky,
+        ),
+      BoardPillTabItem(
+        id: '__custom__',
+        label: '+ Custom',
+        activeColor: c.emerald,
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+      child: BoardPillTabs(
+        items: items,
+        activeId: (selectedSubject == null || selectedSubject.trim().isEmpty)
+            ? '__all__'
+            : selectedSubject,
+        onSelected: (id) {
+          if (id == '__custom__') {
+            _promptCustomSubjectFilter();
+          } else if (id == '__all__') {
+            ref.read(mindSelectedSubjectProvider.notifier).state = null;
+          } else {
+            ref.read(mindSelectedSubjectProvider.notifier).state = id;
+          }
+        },
       ),
     );
   }
@@ -856,6 +1427,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
     MindLayoutMode layoutMode,
     Set<String> selectedIds,
     bool smartInvert,
+    double workspaceWidth,
   ) {
     if (layoutMode == MindLayoutMode.list) {
       return SliverPadding(
@@ -866,6 +1438,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
           itemBuilder: (_, idx) {
             final note = items[idx];
             return NoteMasonryCard(
+              key: ValueKey(note.id),
               note: note,
               isSelected: selectedIds.contains(note.id),
               smartInvert: smartInvert,
@@ -877,16 +1450,19 @@ class _MindScreenState extends ConsumerState<MindScreen>
       );
     }
 
+    final columns =
+        workspaceWidth >= 1020 ? 4 : (workspaceWidth >= 680 ? 3 : 2);
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       sliver: SliverMasonryGrid.count(
-        crossAxisCount: 2,
+        crossAxisCount: columns,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
         childCount: items.length,
         itemBuilder: (_, idx) {
           final note = items[idx];
           return NoteMasonryCard(
+            key: ValueKey(note.id),
             note: note,
             isSelected: selectedIds.contains(note.id),
             smartInvert: smartInvert,
@@ -894,6 +1470,301 @@ class _MindScreenState extends ConsumerState<MindScreen>
             onLongPress: () => _toggleSelectNote(note.id),
           );
         },
+      ),
+    );
+  }
+}
+
+class _CreateOptionTile extends StatelessWidget {
+  const _CreateOptionTile({
+    required this.c,
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final FinanceColors c;
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TdPressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: c.bgSecondary,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: c.borderButton),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: accent.withValues(alpha: 0.3)),
+              ),
+              child: Icon(icon, size: 20, color: accent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: FinanceTypography.display(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 12, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Icon(LucideIcons.chevronRight, size: 16, color: c.textTertiary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NewStudyNotebookSheet extends StatefulWidget {
+  const _NewStudyNotebookSheet({this.initialSubject});
+
+  final String? initialSubject;
+
+  @override
+  State<_NewStudyNotebookSheet> createState() => _NewStudyNotebookSheetState();
+}
+
+class _NewStudyNotebookSheetState extends State<_NewStudyNotebookSheet> {
+  static const List<String> _presetSubjects = [
+    'Mathematics',
+    'Physics',
+    'CS & AI',
+    'Chemistry',
+    'Biology',
+    'Exam Prep',
+    'General',
+  ];
+
+  final _titleCtrl = TextEditingController();
+  final _customSubjectCtrl = TextEditingController();
+  String? _selectedPreset = 'Mathematics';
+  bool _useCustomSubject = false;
+  PaperPattern _selectedPattern = PaperPattern.cornell;
+
+  @override
+  void initState() {
+    super.initState();
+    final initSub = widget.initialSubject?.trim();
+    if (initSub != null && initSub.isNotEmpty) {
+      if (_presetSubjects.contains(initSub)) {
+        _selectedPreset = initSub;
+      } else {
+        _useCustomSubject = true;
+        _customSubjectCtrl.text = initSub;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _customSubjectCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = FinanceColors.of(context);
+    return FinanceModalSheet(
+      title: 'New Study Notebook',
+      titleLeading: Icon(LucideIcons.penTool, size: 18, color: c.accent),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _titleCtrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'Notebook title (e.g. Calculus Ch. 4)',
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'STUDY SUBJECT',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: c.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final s in _presetSubjects)
+                TdPressable(
+                  onTap: () => setState(() {
+                    _useCustomSubject = false;
+                    _selectedPreset = _selectedPreset == s ? null : s;
+                  }),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (!_useCustomSubject && _selectedPreset == s)
+                          ? c.skySoft
+                          : c.bgSecondary,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: (!_useCustomSubject && _selectedPreset == s)
+                            ? c.cyan
+                            : c.borderButton,
+                      ),
+                    ),
+                    child: Text(
+                      s,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: (!_useCustomSubject && _selectedPreset == s)
+                            ? c.cyan
+                            : c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              TdPressable(
+                onTap: () => setState(() => _useCustomSubject = !_useCustomSubject),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _useCustomSubject ? c.accentSoft : c.bgSecondary,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: _useCustomSubject ? c.accent : c.borderButton,
+                    ),
+                  ),
+                  child: Text(
+                    '+ Custom',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _useCustomSubject ? c.accent : c.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_useCustomSubject) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _customSubjectCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                hintText: 'Enter custom subject (e.g. MPH 101)',
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Text(
+            'PAPER TEMPLATE',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: c.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: PaperPattern.values.map((pattern) {
+              final active = _selectedPattern == pattern;
+              return TdPressable(
+                onTap: () => setState(() => _selectedPattern = pattern),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active ? c.accentSoft : c.bgSecondary,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: active ? c.accent : c.borderButton,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        pattern.icon,
+                        size: 13,
+                        color: active ? c.accent : c.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        pattern.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: active ? c.accent : c.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () {
+                final subject = _useCustomSubject
+                    ? _customSubjectCtrl.text.trim()
+                    : (_selectedPreset ?? '');
+                Navigator.of(context).pop((
+                  title: _titleCtrl.text.trim(),
+                  subject: subject.isEmpty ? null : subject,
+                  pattern: _selectedPattern,
+                ));
+              },
+              icon: const Icon(LucideIcons.sparkles, size: 16),
+              label: const Text('Open Study Canvas'),
+            ),
+          ),
+        ],
       ),
     );
   }

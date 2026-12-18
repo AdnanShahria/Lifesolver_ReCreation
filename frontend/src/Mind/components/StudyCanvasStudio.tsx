@@ -1,0 +1,3819 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {
+  BookmarkCheck,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Eraser,
+  FilePlus2,
+  FileUp,
+  Hand,
+  Highlighter,
+  ImagePlus,
+  Info,
+  Lasso,
+  Layers,
+  ListTree,
+  Maximize2,
+  MessageSquare,
+  MessageSquarePlus,
+  Minimize2,
+  Minus,
+  Moon,
+  Pen,
+  PenTool,
+  Pin,
+  Plus,
+  Quote,
+  Redo2,
+  Shapes,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Sun,
+  Trash2,
+  Type,
+  Undo2,
+  Wand2,
+  X,
+  Zap,
+} from 'lucide-react';
+import { cx } from '@/utils/cx';
+import { toast } from '@/components/base/toast/toast';
+import { uploadStudyFile } from '../hooks/useMind';
+import type {
+  CanvasComment,
+  CanvasImage,
+  CanvasPoint,
+  CanvasStroke,
+  CanvasTextBox,
+  CreateNoteInput,
+  NoteItem,
+  PaperPattern,
+  StudyCanvasData,
+  StudyPageData,
+  UpdateNoteInput,
+} from '../types';
+import { PAPER_PATTERN_LABELS, STUDY_SUBJECT_PRESETS } from '../types';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+type StudioTool =
+  | 'pen'
+  | 'highlighter'
+  | 'eraser'
+  | 'text'
+  | 'lasso'
+  | 'comment'
+  | 'laser';
+
+type CanvasInputMode = 'stylus' | 'universal' | 'touch';
+
+const INPUT_MODE_STORAGE_KEY = 'lifesolver_mind_input_mode';
+
+function getTouchPointerMetrics(e: React.PointerEvent<HTMLCanvasElement>) {
+  const w = e.width || 0;
+  const h = e.height || 0;
+  const maxDim = Math.max(w, h);
+  const area = Math.PI * (w / 2) * (h / 2);
+  const hasDynamicSize =
+    w > 1 &&
+    h > 1 &&
+    !(Math.abs(w - 23) < 0.5 && Math.abs(h - 23) < 0.5);
+  return { maxDim, area, hasDynamicSize };
+}
+
+interface LaserSegment {
+  pageIndex: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  createdAt: number;
+}
+
+const PAGE_WIDTH = 1000;
+const PAGE_HEIGHT = 1414;
+const BASE_DISPLAY_WIDTH = 820;
+
+const INK_PALETTE = [
+  '#0f172a',
+  '#4f46e5',
+  '#0284c7',
+  '#059669',
+  '#dc2626',
+  '#d97706',
+  '#9333ea',
+];
+
+const HIGHLIGHTER_PALETTE = [
+  '#fde047',
+  '#67e8f9',
+  '#86efac',
+  '#f9a8d4',
+  '#c4b5fd',
+];
+
+const COMMENT_COLORS = ['#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#f43f5e'];
+
+export async function rasterizePdfToStudyPages(
+  file: File,
+  maxPages = 40,
+): Promise<{ pages: StudyPageData[]; totalPages: number }> {
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const totalPages = pdf.numPages;
+  const pageCount = Math.min(totalPages, maxPages);
+  const pages: StudyPageData[] = [];
+
+  for (let i = 1; i <= pageCount; i++) {
+    const pdfPage = await pdf.getPage(i);
+    const baseViewport = pdfPage.getViewport({ scale: 1.6 });
+    const renderScale =
+      baseViewport.width > 2400 ? (1.6 * 2400) / baseViewport.width : 1.6;
+    const viewport =
+      renderScale === 1.6 ? baseViewport : pdfPage.getViewport({ scale: renderScale });
+
+    const offscreen = document.createElement('canvas');
+    offscreen.width = Math.max(1, Math.round(viewport.width));
+    offscreen.height = Math.max(1, Math.round(viewport.height));
+    const ctx = offscreen.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+      await pdfPage.render({
+        canvas: offscreen,
+        canvasContext: ctx,
+        viewport,
+      }).promise;
+    }
+
+    const dataUrl = offscreen.toDataURL('image/jpeg', 0.86);
+    const pageW = PAGE_WIDTH;
+    const pageH = Math.max(
+      400,
+      Math.round((PAGE_WIDTH * viewport.height) / Math.max(1, viewport.width)),
+    );
+
+    pages.push({
+      id: crypto.randomUUID(),
+      width: pageW,
+      height: pageH,
+      paperPattern: 'none',
+      paperColor: '#FFFFFF',
+      strokes: [],
+      images: [
+        {
+          id: crypto.randomUUID(),
+          x: 0,
+          y: 0,
+          width: pageW,
+          height: pageH,
+          dataUrl,
+          name: file.name,
+        },
+      ],
+      textBoxes: [],
+      isBookmarked: false,
+      pdfPageNumber: i,
+      outlineTitle: `Page ${i}`,
+      comments: [],
+    });
+  }
+
+  return { pages, totalPages };
+}
+
+function createBlankPage(
+  paperPattern: PaperPattern = 'cornell',
+  paperColor = '#FFFFFF',
+  outlineTitle?: string,
+): StudyPageData {
+  return {
+    id: crypto.randomUUID(),
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    paperPattern,
+    paperColor,
+    strokes: [],
+    images: [],
+    textBoxes: [],
+    isBookmarked: false,
+    outlineTitle,
+    comments: [],
+  };
+}
+
+function normalizeColorValue(color: number | string, darkPaper: boolean): string {
+  let hex = '#0f172a';
+  if (typeof color === 'number') {
+    const rgb = color & 0x00ffffff;
+    hex = `#${rgb.toString(16).padStart(6, '0')}`;
+  } else if (typeof color === 'string' && color.trim()) {
+    hex = color.trim();
+  }
+  if (!darkPaper) return hex;
+  const lower = hex.toLowerCase();
+  if (
+    lower === '#0f172a' ||
+    lower === '#1e293b' ||
+    lower === '#000000' ||
+    lower === '#111827' ||
+    lower === '#18181b'
+  ) {
+    return '#f1f5f9';
+  }
+  if (lower === '#4f46e5') return '#818cf8';
+  return hex;
+}
+
+function drawPaperBackground(
+  ctx: CanvasRenderingContext2D,
+  page: StudyPageData,
+  darkPaper: boolean,
+) {
+  const w = page.width || PAGE_WIDTH;
+  const h = page.height || PAGE_HEIGHT;
+  ctx.fillStyle = darkPaper ? '#111318' : page.paperColor || '#FFFFFF';
+  ctx.fillRect(0, 0, w, h);
+
+  const pattern = page.paperPattern || 'none';
+  if (pattern === 'none') return;
+
+  const lineColor = darkPaper ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.22)';
+  const accentColor = darkPaper ? 'rgba(244, 63, 94, 0.32)' : 'rgba(239, 68, 68, 0.35)';
+  const dotColor = darkPaper ? 'rgba(148, 163, 184, 0.32)' : 'rgba(100, 116, 139, 0.35)';
+
+  ctx.save();
+  ctx.lineWidth = 1;
+
+  if (pattern === 'lined' || pattern === 'college') {
+    const spacing = pattern === 'college' ? 32 : 42;
+    ctx.strokeStyle = lineColor;
+    ctx.beginPath();
+    for (let y = 110; y < h - 40; y += spacing) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = accentColor;
+    ctx.beginPath();
+    ctx.moveTo(118, 0);
+    ctx.lineTo(118, h);
+    ctx.stroke();
+  } else if (pattern === 'grid') {
+    const step = 34;
+    ctx.strokeStyle = lineColor;
+    ctx.beginPath();
+    for (let x = step; x < w; x += step) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+    }
+    for (let y = step; y < h; y += step) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+    }
+    ctx.stroke();
+  } else if (pattern === 'dots') {
+    const step = 34;
+    ctx.fillStyle = dotColor;
+    for (let x = step; x < w; x += step) {
+      for (let y = step; y < h; y += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === 'cornell') {
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(32, 128);
+    ctx.lineTo(w - 32, 128);
+    ctx.moveTo(335, 128);
+    ctx.lineTo(335, h - 220);
+    ctx.moveTo(32, h - 220);
+    ctx.lineTo(w - 32, h - 220);
+    ctx.stroke();
+
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let y = 166; y < h - 220; y += 38) {
+      ctx.moveTo(345, y);
+      ctx.lineTo(w - 32, y);
+    }
+    for (let y = h - 180; y < h - 36; y += 38) {
+      ctx.moveTo(40, y);
+      ctx.lineTo(w - 32, y);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = darkPaper ? 'rgba(148,163,184,0.45)' : 'rgba(100,116,139,0.5)';
+    ctx.font = '600 12px Inter, system-ui, sans-serif';
+    ctx.fillText('CUES & QUESTIONS', 48, 152);
+    ctx.fillText('NOTES & DIAGRAMS', 356, 152);
+    ctx.fillText('SUMMARY', 48, h - 196);
+  } else if (pattern === 'staffs') {
+    ctx.strokeStyle = darkPaper ? 'rgba(148, 163, 184, 0.28)' : 'rgba(51, 65, 85, 0.32)';
+    const staffHeight = 48;
+    const gap = 82;
+    for (let top = 96; top + staffHeight < h - 60; top += staffHeight + gap) {
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const y = top + i * 12;
+        ctx.moveTo(48, y);
+        ctx.lineTo(w - 48, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawStroke(
+  ctx: CanvasRenderingContext2D,
+  stroke: CanvasStroke,
+  darkPaper: boolean,
+  isSelected = false,
+) {
+  const pts = stroke.points;
+  if (!pts || pts.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = normalizeColorValue(stroke.color, darkPaper);
+  ctx.lineWidth = stroke.size || 3;
+  ctx.globalAlpha =
+    stroke.tool === 'highlighter'
+      ? Math.min(stroke.opacity ?? 0.35, 0.42)
+      : (stroke.opacity ?? 1);
+  if (stroke.tool === 'highlighter') {
+    ctx.globalCompositeOperation = darkPaper ? 'screen' : 'multiply';
+  }
+  if (isSelected) {
+    ctx.shadowColor = 'rgba(59, 130, 246, 0.7)';
+    ctx.shadowBlur = 10;
+  }
+
+  ctx.beginPath();
+  if (pts.length === 1) {
+    ctx.arc(pts[0].x, pts[0].y, (stroke.size || 3) / 2, 0, Math.PI * 2);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const midX = (pts[i].x + pts[i + 1].x) / 2;
+    const midY = (pts[i].y + pts[i + 1].y) / 2;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTextBox(
+  ctx: CanvasRenderingContext2D,
+  box: CanvasTextBox,
+  darkPaper: boolean,
+) {
+  ctx.save();
+  const fontSize = box.fontSize || 16;
+  const weight = box.isBold ? '700' : '500';
+  ctx.font = `${weight} ${fontSize}px Inter, system-ui, sans-serif`;
+  ctx.fillStyle = normalizeColorValue(box.color, darkPaper);
+  ctx.textBaseline = 'top';
+
+  const maxWidth = box.width || 420;
+  const lineHeight = fontSize * 1.42;
+  const paragraphs = (box.text || '').split(/\r?\n/);
+  let cursorY = box.y;
+
+  for (const para of paragraphs) {
+    if (!para) {
+      cursorY += lineHeight;
+      continue;
+    }
+    const words = para.split(' ');
+    let line = '';
+    for (let i = 0; i < words.length; i++) {
+      const testLine = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(testLine).width > maxWidth && line) {
+        ctx.fillText(line, box.x, cursorY);
+        line = words[i];
+        cursorY += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, box.x, cursorY);
+      cursorY += lineHeight;
+    }
+  }
+  ctx.restore();
+}
+
+function distToSegmentSq(p: CanvasPoint, a: CanvasPoint, b: CanvasPoint): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (dx === 0 && dy === 0) {
+    return (p.x - a.x) ** 2 + (p.y - a.y) ** 2;
+  }
+  const t = Math.max(
+    0,
+    Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)),
+  );
+  const projX = a.x + t * dx;
+  const projY = a.y + t * dy;
+  return (p.x - projX) ** 2 + (p.y - projY) ** 2;
+}
+
+function pointInPolygon(pt: CanvasPoint, poly: CanvasPoint[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect =
+      yi > pt.y !== yj > pt.y &&
+      pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function getStrokesBounds(strokes: CanvasStroke[]) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const s of strokes) {
+    for (const p of s.points) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  return {
+    minX: minX - 10,
+    minY: minY - 10,
+    maxX: maxX + 10,
+    maxY: maxY + 10,
+  };
+}
+
+function trySnapShape(stroke: CanvasStroke): CanvasStroke {
+  const pts = stroke.points;
+  if (stroke.tool !== 'pen' || pts.length < 4) return stroke;
+
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const lineLen = Math.hypot(last.x - first.x, last.y - first.y);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const bw = maxX - minX;
+  const bh = maxY - minY;
+  const diag = Math.hypot(bw, bh);
+
+  // 1. Straight line snap
+  if (lineLen > 28) {
+    let maxDevSq = 0;
+    for (const p of pts) {
+      const dSq = distToSegmentSq(p, first, last);
+      if (dSq > maxDevSq) maxDevSq = dSq;
+    }
+    if (Math.sqrt(maxDevSq) / lineLen < 0.085) {
+      return {
+        ...stroke,
+        points: [
+          { x: first.x, y: first.y },
+          { x: last.x, y: last.y },
+        ],
+      };
+    }
+  }
+
+  // 2. Closed shape (circle/ellipse or rectangle)
+  const closeGap = Math.hypot(last.x - first.x, last.y - first.y);
+  if (diag > 26 && closeGap < Math.max(36, diag * 0.3)) {
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const rx = Math.max(10, bw / 2);
+    const ry = Math.max(10, bh / 2);
+
+    // Check ellipse/circle fit
+    let radialErrSum = 0;
+    for (const p of pts) {
+      const nx = (p.x - cx) / rx;
+      const ny = (p.y - cy) / ry;
+      radialErrSum += Math.abs(nx * nx + ny * ny - 1);
+    }
+    const avgRadialErr = radialErrSum / pts.length;
+    if (avgRadialErr < 0.25) {
+      const isCircle = Math.abs(bw - bh) / Math.max(bw, bh) < 0.18;
+      const finalRx = isCircle ? (rx + ry) / 2 : rx;
+      const finalRy = isCircle ? (rx + ry) / 2 : ry;
+      const snapped: CanvasPoint[] = [];
+      const steps = 48;
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * Math.PI * 2;
+        snapped.push({
+          x: cx + finalRx * Math.cos(theta),
+          y: cy + finalRy * Math.sin(theta),
+        });
+      }
+      return { ...stroke, points: snapped };
+    }
+
+    // Check rectangle fit
+    let edgeDistSum = 0;
+    for (const p of pts) {
+      const d = Math.min(
+        Math.abs(p.x - minX),
+        Math.abs(p.x - maxX),
+        Math.abs(p.y - minY),
+        Math.abs(p.y - maxY),
+      );
+      edgeDistSum += d;
+    }
+    if (edgeDistSum / pts.length < Math.max(14, Math.min(bw, bh) * 0.18)) {
+      return {
+        ...stroke,
+        points: [
+          { x: minX, y: minY },
+          { x: maxX, y: minY },
+          { x: maxX, y: maxY },
+          { x: minX, y: maxY },
+          { x: minX, y: minY },
+        ],
+      };
+    }
+  }
+
+  return stroke;
+}
+
+interface StudyPageSheetProps {
+  page: StudyPageData;
+  pageIndex: number;
+  zoomScale: number;
+  darkPaper: boolean;
+  darkBackdrop: boolean;
+  tool: StudioTool;
+  isActivePage: boolean;
+  imageVersion: number;
+  imageCache: Map<string, HTMLImageElement>;
+  activeStrokeRef: React.MutableRefObject<{
+    pageIndex: number;
+    stroke: CanvasStroke;
+  } | null>;
+  lassoPolygonRef: React.MutableRefObject<{
+    pageIndex: number;
+    points: CanvasPoint[];
+  } | null>;
+  laserRef: React.MutableRefObject<LaserSegment[]>;
+  selectedStrokeIds: string[];
+  isSelectedPage: boolean;
+  editingTextBox: {
+    pageIndex: number;
+    id: string;
+    x: number;
+    y: number;
+    text: string;
+    isNew: boolean;
+  } | null;
+  activeCommentId: string | null;
+  renderTick: number;
+  hidePageStrip?: boolean;
+  inputMode: CanvasInputMode;
+  onRegisterCanvasRef: (pageIndex: number, el: HTMLCanvasElement | null) => void;
+  onRegisterContainerRef: (pageIndex: number, el: HTMLDivElement | null) => void;
+  onPointerDown: (pageIndex: number, e: React.PointerEvent<HTMLCanvasElement>) => void;
+  onPointerMove: (pageIndex: number, e: React.PointerEvent<HTMLCanvasElement>) => void;
+  onPointerUp: (pageIndex: number, pointerId: number) => void;
+  onToggleBookmark: (pageIndex: number) => void;
+  onChangeEditingText: (text: string) => void;
+  onCancelEditingText: () => void;
+  onCommitEditingText: () => void;
+  onSelectComment: (pageIndex: number, commentId: string | null) => void;
+  onUpdateComment: (
+    pageIndex: number,
+    commentId: string,
+    patch: Partial<CanvasComment>,
+  ) => void;
+  onDeleteComment: (pageIndex: number, commentId: string) => void;
+  onDeleteSelectedStrokes: () => void;
+  onClearSelection: () => void;
+}
+
+const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
+  page,
+  pageIndex,
+  zoomScale,
+  darkPaper,
+  darkBackdrop,
+  tool,
+  isActivePage,
+  imageVersion,
+  imageCache,
+  activeStrokeRef,
+  lassoPolygonRef,
+  laserRef,
+  selectedStrokeIds,
+  isSelectedPage,
+  editingTextBox,
+  activeCommentId,
+  renderTick,
+  hidePageStrip = false,
+  inputMode,
+  onRegisterCanvasRef,
+  onRegisterContainerRef,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onToggleBookmark,
+  onChangeEditingText,
+  onCancelEditingText,
+  onCommitEditingText,
+  onSelectComment,
+  onUpdateComment,
+  onDeleteComment,
+  onDeleteSelectedStrokes,
+  onClearSelection,
+}) => {
+  const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pageW = page.width || PAGE_WIDTH;
+  const pageH = page.height || PAGE_HEIGHT;
+  const displayW = Math.round(BASE_DISPLAY_WIDTH * zoomScale);
+  const displayH = Math.round((pageH / pageW) * displayW);
+
+  const selectedSet = useMemo(
+    () => (isSelectedPage ? new Set(selectedStrokeIds) : new Set<string>()),
+    [isSelectedPage, selectedStrokeIds],
+  );
+
+  const selectionBounds = useMemo(() => {
+    if (!isSelectedPage || selectedStrokeIds.length === 0) return null;
+    const selectedStrokes = page.strokes.filter((s) => selectedSet.has(s.id));
+    return getStrokesBounds(selectedStrokes);
+  }, [isSelectedPage, selectedStrokeIds.length, page.strokes, selectedSet]);
+
+  useEffect(() => {
+    const canvas = localCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    const targetW = Math.round(pageW * dpr);
+    const targetH = Math.round(pageH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawPaperBackground(ctx, page, darkPaper);
+
+    for (const img of page.images) {
+      const cached = imageCache.get(img.id);
+      if (cached) {
+        ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+      }
+    }
+
+    for (const stroke of page.strokes) {
+      drawStroke(ctx, stroke, darkPaper, selectedSet.has(stroke.id));
+    }
+
+    if (activeStrokeRef.current?.pageIndex === pageIndex) {
+      drawStroke(ctx, activeStrokeRef.current.stroke, darkPaper);
+    }
+
+    for (const box of page.textBoxes) {
+      drawTextBox(ctx, box, darkPaper);
+    }
+
+    // Lasso polygon preview
+    if (
+      lassoPolygonRef.current?.pageIndex === pageIndex &&
+      lassoPolygonRef.current.points.length > 1
+    ) {
+      const pts = lassoPolygonRef.current.points;
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Laser pointer segments for this page
+    const now = performance.now();
+    const pageLasers = laserRef.current.filter(
+      (seg) => seg.pageIndex === pageIndex && now - seg.createdAt < 900,
+    );
+    if (pageLasers.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const seg of pageLasers) {
+        const age = (now - seg.createdAt) / 900;
+        const alpha = Math.max(0, 1 - age);
+        ctx.strokeStyle = `rgba(244, 63, 94, ${alpha})`;
+        ctx.lineWidth = 6 * alpha + 2;
+        ctx.shadowColor = 'rgba(244, 63, 94, 0.75)';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }, [
+    page,
+    pageIndex,
+    pageW,
+    pageH,
+    darkPaper,
+    imageVersion,
+    imageCache,
+    selectedSet,
+    renderTick,
+    activeStrokeRef,
+    lassoPolygonRef,
+    laserRef,
+  ]);
+
+  const comments = page.comments ?? [];
+
+  return (
+    <div
+      ref={(el) => onRegisterContainerRef(pageIndex, el)}
+      className="flex flex-col items-center gap-1.5"
+    >
+      {/* Subtle Page Strip */}
+      {!hidePageStrip && (
+        <div
+          style={{ width: displayW }}
+          className="flex items-center justify-between px-1 text-[11px] font-medium"
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className={cx(
+                'rounded-md px-2 py-0.5 font-semibold tabular-nums',
+                isActivePage
+                  ? 'bg-[#1d63ff] text-white'
+                  : darkBackdrop
+                    ? 'bg-white/10 text-slate-300'
+                    : 'bg-slate-300/80 text-slate-700',
+              )}
+            >
+              Page {pageIndex + 1}
+            </span>
+            {page.pdfPageNumber && (
+              <span
+                className={cx(
+                  'rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
+                  darkBackdrop
+                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                    : 'bg-rose-100 text-rose-700 border border-rose-300',
+                )}
+              >
+                PDF #{page.pdfPageNumber}
+              </span>
+            )}
+            {page.outlineTitle && page.outlineTitle !== `Page ${pageIndex + 1}` && (
+              <span
+                className={cx(
+                  'truncate max-w-xs',
+                  darkBackdrop ? 'text-slate-300' : 'text-slate-700',
+                )}
+              >
+                {page.outlineTitle}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onToggleBookmark(pageIndex)}
+            title={page.isBookmarked ? 'Remove bookmark' : 'Bookmark page'}
+            className={cx(
+              'inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors',
+              page.isBookmarked
+                ? 'bg-amber-500/20 text-amber-400'
+                : darkBackdrop
+                  ? 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                  : 'text-slate-600 hover:bg-slate-300/60 hover:text-slate-900',
+            )}
+          >
+            <Star className={cx('size-3.5', page.isBookmarked && 'fill-current')} />
+            <span>{page.isBookmarked ? 'Bookmarked' : 'Bookmark'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Scaled Paper Sheet Surface */}
+      <div
+        style={{ width: displayW, height: displayH }}
+        className={cx(
+          'relative rounded-xl overflow-hidden shadow-2xl border transition-shadow',
+          isActivePage
+            ? 'ring-2 ring-blue-500/50 border-blue-500/50'
+            : darkBackdrop
+              ? 'border-white/12'
+              : 'border-slate-300',
+        )}
+      >
+        <canvas
+          ref={(el) => {
+            localCanvasRef.current = el;
+            onRegisterCanvasRef(pageIndex, el);
+          }}
+          onPointerDown={(e) => onPointerDown(pageIndex, e)}
+          onPointerMove={(e) => onPointerMove(pageIndex, e)}
+          onPointerUp={(e) => onPointerUp(pageIndex, e.pointerId)}
+          onPointerCancel={(e) => onPointerUp(pageIndex, e.pointerId)}
+          style={{ width: '100%', height: '100%' }}
+          className={cx(
+            'block select-none',
+            inputMode === 'stylus' ? 'touch-pan-x touch-pan-y' : 'touch-none',
+            tool === 'text'
+              ? 'cursor-text'
+              : tool === 'comment'
+                ? 'cursor-copy'
+                : tool === 'lasso'
+                  ? 'cursor-default'
+                  : 'cursor-crosshair',
+          )}
+        />
+
+        {/* Lasso Selection Bounding Box + Action Pill */}
+        {selectionBounds && (
+          <div
+            style={{
+              left: `${(selectionBounds.minX / pageW) * 100}%`,
+              top: `${(selectionBounds.minY / pageH) * 100}%`,
+              width: `${((selectionBounds.maxX - selectionBounds.minX) / pageW) * 100}%`,
+              height: `${((selectionBounds.maxY - selectionBounds.minY) / pageH) * 100}%`,
+            }}
+            className="pointer-events-none absolute z-10 rounded-lg border-2 border-dashed border-sky-400 bg-sky-400/10"
+          >
+            <div className="pointer-events-auto absolute -top-9 left-0 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#111625]/95 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xl backdrop-blur-md whitespace-nowrap">
+              <span className="text-sky-300">{selectedStrokeIds.length} selected</span>
+              <span className="text-slate-400">· Drag to move</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteSelectedStrokes();
+                }}
+                className="ml-1 inline-flex items-center gap-1 rounded-md bg-rose-500/20 px-1.5 py-0.5 text-rose-300 hover:bg-rose-500/35"
+              >
+                <Trash2 className="size-3" />
+                <span>Delete</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearSelection();
+                }}
+                className="rounded-md p-0.5 text-slate-400 hover:text-white"
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Sticky Comment Pins Overlay */}
+        {comments.map((comment) => {
+          const isOpenComment = activeCommentId === comment.id;
+          return (
+            <div
+              key={comment.id}
+              style={{
+                left: `${(comment.x / pageW) * 100}%`,
+                top: `${(comment.y / pageH) * 100}%`,
+              }}
+              className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectComment(pageIndex, isOpenComment ? null : comment.id);
+                }}
+                title={comment.text || 'Sticky Comment'}
+                style={{ backgroundColor: comment.color || '#f59e0b' }}
+                className={cx(
+                  'flex size-7 items-center justify-center rounded-full border-2 border-white text-white shadow-lg transition-transform hover:scale-110',
+                  comment.resolved && 'opacity-60',
+                  isOpenComment && 'ring-2 ring-blue-400 scale-110',
+                )}
+              >
+                {comment.resolved ? (
+                  <Check className="size-3.5 stroke-[2.5]" />
+                ) : (
+                  <MessageSquare className="size-3.5" />
+                )}
+              </button>
+
+              {isOpenComment && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute left-8 top-0 z-30 w-64 rounded-2xl border border-white/15 bg-[#111522]/98 p-3 text-slate-100 shadow-2xl backdrop-blur-xl td-popover-enter"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      {COMMENT_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() =>
+                            onUpdateComment(pageIndex, comment.id, { color: c })
+                          }
+                          style={{ backgroundColor: c }}
+                          className={cx(
+                            'size-3.5 rounded-full transition-transform',
+                            comment.color === c && 'scale-125 ring-2 ring-white',
+                          )}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateComment(pageIndex, comment.id, {
+                            resolved: !comment.resolved,
+                          })
+                        }
+                        title={comment.resolved ? 'Reopen' : 'Mark Resolved'}
+                        className={cx(
+                          'rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
+                          comment.resolved
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-white/10 text-slate-300 hover:bg-emerald-500/20 hover:text-emerald-300',
+                        )}
+                      >
+                        {comment.resolved ? 'Resolved' : 'Resolve'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteComment(pageIndex, comment.id)}
+                        title="Delete comment"
+                        className="rounded-md p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-400"
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <textarea
+                    autoFocus
+                    rows={3}
+                    value={comment.text}
+                    onChange={(e) =>
+                      onUpdateComment(pageIndex, comment.id, { text: e.target.value })
+                    }
+                    placeholder="Add sticky study note or question..."
+                    className="w-full resize-none rounded-xl border border-white/12 bg-white/5 p-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-blue-400"
+                  />
+
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onSelectComment(pageIndex, null)}
+                      className="rounded-lg bg-[#1d63ff] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Inline TextBox Editor Overlay */}
+        {editingTextBox && editingTextBox.pageIndex === pageIndex && (
+          <div
+            style={{
+              left: `${(editingTextBox.x / pageW) * 100}%`,
+              top: `${(editingTextBox.y / pageH) * 100}%`,
+            }}
+            className="absolute z-30 w-64 sm:w-80 rounded-xl border border-blue-500 bg-[#111521]/95 p-2.5 text-white shadow-2xl backdrop-blur-md"
+          >
+            <textarea
+              autoFocus
+              rows={3}
+              value={editingTextBox.text}
+              onChange={(e) => onChangeEditingText(e.target.value)}
+              placeholder="Type annotation or equation..."
+              className="w-full resize-none bg-transparent text-xs text-white outline-none placeholder:text-slate-400"
+            />
+            <div className="mt-1.5 flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={onCancelEditingText}
+                className="rounded-lg px-2 py-1 text-[11px] text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={onCommitEditingText}
+                className="rounded-lg bg-[#1d63ff] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface StudyCanvasStudioProps {
+  isOpen: boolean;
+  note: NoteItem | null;
+  defaultFolderId?: string | null;
+  defaultSubject?: string | null;
+  defaultPaperPattern?: PaperPattern;
+  defaultTitle?: string;
+  defaultDarkPaper?: boolean;
+  onClose: () => void;
+  onCreateNote: (input: CreateNoteInput) => Promise<NoteItem>;
+  onUpdateNote: (id: string, data: UpdateNoteInput) => Promise<NoteItem>;
+  onSummarizeNote: (
+    id: string,
+    extraText?: string,
+  ) => Promise<{ summary: string; generatedBy: 'ai' | 'extractive'; note: NoteItem }>;
+  onCreateFlashcard: (input: {
+    front: string;
+    back: string;
+    deckName?: string;
+    noteId?: string | null;
+  }) => Promise<unknown>;
+}
+
+export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
+  isOpen,
+  note,
+  defaultFolderId = null,
+  defaultSubject = null,
+  defaultPaperPattern = 'cornell',
+  defaultTitle = 'Untitled Study Notebook',
+  defaultDarkPaper = false,
+  onClose,
+  onCreateNote,
+  onUpdateNote,
+  onSummarizeNote,
+  onCreateFlashcard,
+}) => {
+  const [noteId, setNoteId] = useState<string | null>(null);
+  const [title, setTitle] = useState('Untitled Study Notebook');
+  const [studySubject, setStudySubject] = useState('');
+  const [isImportant, setIsImportant] = useState(false);
+  const [markedSnippet, setMarkedSnippet] = useState('');
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [pages, setPages] = useState<StudyPageData[]>([createBlankPage('cornell')]);
+  const [activePageIndex, setActivePageIndex] = useState(0);
+
+  // Independent 2-way Paper Sheet vs Outer Surround Dark/Light Toggles
+  const [darkPaper, setDarkPaper] = useState(false);
+  const [darkBackdrop, setDarkBackdrop] = useState(true);
+
+  // Source PDF metadata
+  const [sourcePdfName, setSourcePdfName] = useState<string | undefined>(undefined);
+  const [sourcePdfUrl, setSourcePdfUrl] = useState<string | undefined>(undefined);
+  const [sourcePdfPageCount, setSourcePdfPageCount] = useState<number | undefined>(
+    undefined,
+  );
+
+  // Zoom state (inner pages only!)
+  const [zoomScale, setZoomScale] = useState(1);
+  const zoomScaleRef = useRef(1);
+  useEffect(() => {
+    zoomScaleRef.current = zoomScale;
+  }, [zoomScale]);
+
+  // Drawing tool state
+  const [tool, setTool] = useState<StudioTool>('pen');
+  const [inputMode, setInputMode] = useState<CanvasInputMode>(() => {
+    try {
+      const saved = localStorage.getItem(INPUT_MODE_STORAGE_KEY);
+      if (saved === 'stylus' || saved === 'universal' || saved === 'touch') {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'touch';
+  });
+  const [isInputInfoOpen, setIsInputInfoOpen] = useState(false);
+  const [shapeSnap, setShapeSnap] = useState(false);
+  const [inkColor, setInkColor] = useState('#0f172a');
+  const [highlightColor, setHighlightColor] = useState('#fde047');
+  const [penSize, setPenSize] = useState(3.5);
+  const [highlighterSize, setHighlighterSize] = useState(18);
+
+  // Lasso selection state
+  const [selectedPageIndex, setSelectedPageIndex] = useState<number | null>(null);
+  const [selectedStrokeIds, setSelectedStrokeIds] = useState<string[]>([]);
+
+  // Comment popover state
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+
+  // Undo/Redo history per page
+  const [undoMap, setUndoMap] = useState<Record<string, StudyPageData[]>>({});
+  const [redoMap, setRedoMap] = useState<Record<string, StudyPageData[]>>({});
+
+  // Drawers / Popovers
+  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
+  const [bookmarkedOnlyFilter, setBookmarkedOnlyFilter] = useState(false);
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const [isSnippetOpen, setIsSnippetOpen] = useState(false);
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const [isGeneratingCards, setIsGeneratingCards] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isImportingPdf, setIsImportingPdf] = useState(false);
+
+  // Focus auto-hide & Fullscreen state
+  const [isChromeVisible, setIsChromeVisible] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isOutlinePinned, setIsOutlinePinned] = useState(false);
+
+  // Active inline text editor
+  const [editingTextBox, setEditingTextBox] = useState<{
+    pageIndex: number;
+    id: string;
+    x: number;
+    y: number;
+    text: string;
+    isNew: boolean;
+  } | null>(null);
+
+  const [renderTick, setRenderTick] = useState(0);
+  const [imageVersion, setImageVersion] = useState(0);
+
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+  const studioRootRef = useRef<HTMLDivElement | null>(null);
+  const headerWrapperRef = useRef<HTMLDivElement | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const isHoveringChromeRef = useRef(false);
+  const mouseMoveTrackRef = useRef<{
+    x: number;
+    y: number;
+    dist: number;
+    ts: number;
+  } | null>(null);
+  const pageContainerRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const canvasRefs = useRef<Record<number, HTMLCanvasElement | null>>({});
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+
+  const activeStrokeRef = useRef<{
+    pageIndex: number;
+    stroke: CanvasStroke;
+  } | null>(null);
+  const lassoPolygonRef = useRef<{
+    pageIndex: number;
+    points: CanvasPoint[];
+  } | null>(null);
+  const lassoDragRef = useRef<{
+    pageIndex: number;
+    lastPt: CanvasPoint;
+    originalPage: StudyPageData;
+    moved: boolean;
+  } | null>(null);
+  const isDrawingRef = useRef(false);
+  const drawingPageIndexRef = useRef<number>(0);
+  const inputModeRef = useRef<CanvasInputMode>(inputMode);
+  useEffect(() => {
+    inputModeRef.current = inputMode;
+  }, [inputMode]);
+  const activeDrawingPointerIdRef = useRef<number | null>(null);
+  const userPickedModeRef = useRef<boolean>(false);
+  const activeTouchesRef = useRef<
+    Map<number, { startTs: number; maxDim: number; area: number }>
+  >(new Map());
+  const activeStrokeStartRef = useRef<{ ts: number; maxDim: number } | null>(
+    null,
+  );
+  const laserRef = useRef<LaserSegment[]>([]);
+  const lastLaserPtRef = useRef<CanvasPoint | null>(null);
+  const pinchStateRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startScale: number;
+    lastMidX: number;
+    lastMidY: number;
+  } | null>(null);
+
+  // Hydrate when opened
+  useEffect(() => {
+    if (!isOpen) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+      return;
+    }
+    if (note) {
+      setNoteId(note.id);
+      setTitle(note.title || 'Untitled Study Notebook');
+      setStudySubject(note.studySubject || '');
+      setIsImportant(Boolean(note.isImportant));
+      setMarkedSnippet(note.markedSnippet || '');
+      setAiSummary(note.aiSummary || null);
+      setSourcePdfName(note.canvasData?.sourcePdfName);
+      setSourcePdfUrl(note.canvasData?.sourcePdfUrl);
+      setSourcePdfPageCount(note.canvasData?.sourcePdfPageCount);
+
+      const rawPages = note.canvasData?.pages;
+      if (Array.isArray(rawPages) && rawPages.length > 0) {
+        setPages(
+          rawPages.map((p, idx) => ({
+            id: p.id || crypto.randomUUID(),
+            width: p.width || PAGE_WIDTH,
+            height: p.height || PAGE_HEIGHT,
+            paperPattern: p.paperPattern || note.paperPattern || 'lined',
+            paperColor: p.paperColor || note.paperColor || '#FFFFFF',
+            strokes: Array.isArray(p.strokes) ? p.strokes : [],
+            images: Array.isArray(p.images) ? p.images : [],
+            textBoxes: Array.isArray(p.textBoxes) ? p.textBoxes : [],
+            isBookmarked: Boolean(p.isBookmarked),
+            pdfPageNumber: p.pdfPageNumber,
+            outlineTitle: p.outlineTitle || `Page ${idx + 1}`,
+            comments: Array.isArray(p.comments) ? p.comments : [],
+          })),
+        );
+        const startIdx = Math.min(
+          Math.max(0, note.canvasData?.activePageIndex ?? 0),
+          rawPages.length - 1,
+        );
+        setActivePageIndex(startIdx);
+        setDarkPaper(Boolean(note.canvasData?.darkPaper));
+        setDarkBackdrop(note.canvasData?.darkBackdrop ?? true);
+        setIsOutlineOpen(Boolean(note.canvasData?.sourcePdfName));
+      } else {
+        setPages([
+          createBlankPage(
+            note.paperPattern && note.paperPattern !== 'none'
+              ? note.paperPattern
+              : 'cornell',
+            note.paperColor || '#FFFFFF',
+            'Page 1',
+          ),
+        ]);
+        setActivePageIndex(0);
+        setDarkPaper(false);
+        setDarkBackdrop(true);
+        setIsOutlineOpen(false);
+      }
+    } else {
+      setNoteId(null);
+      setTitle(defaultTitle);
+      setStudySubject(defaultSubject || '');
+      setIsImportant(false);
+      setMarkedSnippet('');
+      setAiSummary(null);
+      setSourcePdfName(undefined);
+      setSourcePdfUrl(undefined);
+      setSourcePdfPageCount(undefined);
+      setPages([createBlankPage(defaultPaperPattern, '#FFFFFF', 'Page 1')]);
+      setActivePageIndex(0);
+      setDarkPaper(Boolean(defaultDarkPaper));
+      setDarkBackdrop(true);
+      setIsOutlineOpen(false);
+    }
+    setUndoMap({});
+    setRedoMap({});
+    setEditingTextBox(null);
+    setSelectedStrokeIds([]);
+    setSelectedPageIndex(null);
+    setActiveCommentId(null);
+    setZoomScale(1);
+    zoomScaleRef.current = 1;
+    setIsSummaryOpen(Boolean(note?.aiSummary));
+    setIsSnippetOpen(false);
+    setBookmarkedOnlyFilter(false);
+    setIsChromeVisible(true);
+    setIsFullscreen(false);
+    setIsOutlinePinned(false);
+    setIsInputInfoOpen(false);
+    activeTouchesRef.current.clear();
+    activeDrawingPointerIdRef.current = null;
+    activeStrokeStartRef.current = null;
+    isHoveringChromeRef.current = false;
+    mouseMoveTrackRef.current = null;
+  }, [isOpen, note, defaultSubject, defaultPaperPattern, defaultTitle, defaultDarkPaper]);
+
+  const abortActiveStroke = useCallback(() => {
+    isDrawingRef.current = false;
+    activeDrawingPointerIdRef.current = null;
+    activeStrokeRef.current = null;
+    activeStrokeStartRef.current = null;
+    lassoPolygonRef.current = null;
+    lassoDragRef.current = null;
+    lastLaserPtRef.current = null;
+    setRenderTick((t) => t + 1);
+  }, []);
+
+  const handleSelectInputMode = useCallback((mode: CanvasInputMode) => {
+    userPickedModeRef.current = true;
+    setInputMode(mode);
+    inputModeRef.current = mode;
+    activeTouchesRef.current.clear();
+    activeDrawingPointerIdRef.current = null;
+    activeStrokeStartRef.current = null;
+    try {
+      localStorage.setItem(INPUT_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const CHROME_HIDE_DELAY_MS = 3500;
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHideChrome = useCallback(() => {
+    clearHideTimer();
+    if (!isOpen || isFullscreen) return;
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null;
+      if (
+        isHoveringChromeRef.current ||
+        isDrawingRef.current ||
+        editingTextBox !== null ||
+        activeCommentId !== null ||
+        headerWrapperRef.current?.contains(document.activeElement)
+      ) {
+        return;
+      }
+      setIsChromeVisible(false);
+    }, CHROME_HIDE_DELAY_MS);
+  }, [clearHideTimer, isOpen, isFullscreen, editingTextBox, activeCommentId]);
+
+  const revealChrome = useCallback(() => {
+    if (isFullscreen) return;
+    setIsChromeVisible(true);
+    scheduleHideChrome();
+  }, [isFullscreen, scheduleHideChrome]);
+
+  const handleChromeEnter = useCallback(() => {
+    isHoveringChromeRef.current = true;
+    clearHideTimer();
+    if (!isFullscreen) {
+      setIsChromeVisible(true);
+    }
+  }, [clearHideTimer, isFullscreen]);
+
+  const handleChromeLeave = useCallback(() => {
+    isHoveringChromeRef.current = false;
+    scheduleHideChrome();
+  }, [scheduleHideChrome]);
+
+  const handleRootPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isFullscreen || isDrawingRef.current || e.pointerType !== 'mouse') {
+        return;
+      }
+      if (!isChromeVisible) {
+        if (e.clientY <= 28) {
+          mouseMoveTrackRef.current = null;
+          revealChrome();
+          return;
+        }
+        const now = performance.now();
+        const prev = mouseMoveTrackRef.current;
+        if (!prev || now - prev.ts > 450) {
+          mouseMoveTrackRef.current = {
+            x: e.clientX,
+            y: e.clientY,
+            dist: 0,
+            ts: now,
+          };
+          return;
+        }
+        const nextDist =
+          prev.dist + Math.hypot(e.clientX - prev.x, e.clientY - prev.y);
+        mouseMoveTrackRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          dist: nextDist,
+          ts: now,
+        };
+        if (nextDist >= 220) {
+          mouseMoveTrackRef.current = null;
+          revealChrome();
+        }
+      } else if (!isHoveringChromeRef.current) {
+        mouseMoveTrackRef.current = null;
+      }
+    },
+    [isFullscreen, isChromeVisible, revealChrome],
+  );
+
+  useEffect(() => {
+    if (
+      isOpen &&
+      !isFullscreen &&
+      editingTextBox === null &&
+      activeCommentId === null
+    ) {
+      scheduleHideChrome();
+    } else {
+      clearHideTimer();
+    }
+    return () => {
+      clearHideTimer();
+    };
+  }, [
+    isOpen,
+    isFullscreen,
+    editingTextBox,
+    activeCommentId,
+    scheduleHideChrome,
+    clearHideTimer,
+  ]);
+
+  useEffect(() => {
+    if (
+      isOpen &&
+      !isFullscreen &&
+      (isOutlineOpen || isSummaryOpen || isSnippetOpen)
+    ) {
+      revealChrome();
+    }
+  }, [isOpen, isFullscreen, isOutlineOpen, isSummaryOpen, isSnippetOpen, revealChrome]);
+
+  const enterFullscreen = useCallback(async () => {
+    clearHideTimer();
+    setIsFullscreen(true);
+    setIsChromeVisible(false);
+    try {
+      await studioRootRef.current?.requestFullscreen?.();
+    } catch {
+      // Fallback to CSS fixed inset-0 fullscreen when Browser Fullscreen API is unavailable
+    }
+  }, [clearHideTimer]);
+
+  const exitFullscreen = useCallback(async () => {
+    setIsFullscreen(false);
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.();
+      }
+    } catch {
+      // ignore fullscreen exit errors
+    }
+    setIsChromeVisible(true);
+    scheduleHideChrome();
+  }, [scheduleHideChrome]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (isFullscreen) {
+      void exitFullscreen();
+    } else {
+      void enterFullscreen();
+    }
+  }, [isFullscreen, enterFullscreen, exitFullscreen]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen((prev) => {
+          if (prev) {
+            setIsChromeVisible(true);
+          }
+          return false;
+        });
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () =>
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const currentPage = useMemo(
+    () => pages[activePageIndex] ?? pages[0],
+    [pages, activePageIndex],
+  );
+
+  // Preload all page images into cache
+  useEffect(() => {
+    if (!isOpen) return;
+    for (const page of pages) {
+      for (const img of page.images) {
+        if (!imageCacheRef.current.has(img.id) && img.dataUrl) {
+          const el = new Image();
+          el.onload = () => {
+            imageCacheRef.current.set(img.id, el);
+            setImageVersion((v) => v + 1);
+          };
+          el.src = img.dataUrl;
+        }
+      }
+    }
+  }, [isOpen, pages]);
+
+  // Laser animation loop while trail is active
+  useEffect(() => {
+    if (!isOpen) return;
+    let rafId = 0;
+    const tick = () => {
+      const now = performance.now();
+      const before = laserRef.current.length;
+      if (before > 0) {
+        laserRef.current = laserRef.current.filter((seg) => now - seg.createdAt < 900);
+        setRenderTick((t) => (t + 1) % 100000);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isOpen]);
+
+  // Native non-passive wheel listener for Ctrl/Cmd + Wheel or Trackpad Pinch zoom
+  useEffect(() => {
+    const el = scrollViewportRef.current;
+    if (!el || !isOpen) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = el.getBoundingClientRect();
+        const cursorX = e.clientX - rect.left;
+        const cursorY = e.clientY - rect.top;
+        const oldScale = zoomScaleRef.current;
+        const factor = Math.exp(-e.deltaY * 0.0045);
+        const nextScale = Math.min(
+          3.5,
+          Math.max(0.45, Number((oldScale * factor).toFixed(3))),
+        );
+        if (nextScale === oldScale) return;
+
+        const ratio = nextScale / oldScale;
+        const contentX = el.scrollLeft + cursorX;
+        const contentY = el.scrollTop + cursorY;
+
+        zoomScaleRef.current = nextScale;
+        setZoomScale(nextScale);
+
+        requestAnimationFrame(() => {
+          el.scrollLeft = contentX * ratio - cursorX;
+          el.scrollTop = contentY * ratio - cursorY;
+        });
+      }
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [isOpen]);
+
+  // Native non-passive two-finger touch pinch & pan on scrollViewportRef
+  useEffect(() => {
+    const el = scrollViewportRef.current;
+    if (!el || !isOpen) return;
+
+    const getTouchMetrics = (touches: TouchList) => {
+      const t0 = touches[0];
+      const t1 = touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      return { dist, midX, midY };
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        if (inputModeRef.current === 'universal') {
+          const t0 = e.touches[0] as Touch & {
+            radiusX?: number;
+            radiusY?: number;
+          };
+          const t1 = e.touches[1] as Touch & {
+            radiusX?: number;
+            radiusY?: number;
+          };
+          const d0 = Math.max(t0.radiusX || 0, t0.radiusY || 0) * 2;
+          const d1 = Math.max(t1.radiusX || 0, t1.radiusY || 0) * 2;
+          if (
+            d0 > 2 &&
+            d1 > 2 &&
+            Math.max(d0, d1) >= 26 &&
+            Math.max(d0, d1) >= Math.min(d0, d1) * 1.6
+          ) {
+            return;
+          }
+        }
+
+        e.preventDefault();
+        // Cancel any accidental 1-finger ink stroke
+        isDrawingRef.current = false;
+        activeDrawingPointerIdRef.current = null;
+        activeStrokeRef.current = null;
+        activeStrokeStartRef.current = null;
+        lassoPolygonRef.current = null;
+        setRenderTick((t) => t + 1);
+
+        const { dist, midX, midY } = getTouchMetrics(e.touches);
+        pinchStateRef.current = {
+          active: true,
+          startDist: Math.max(1, dist),
+          startScale: zoomScaleRef.current,
+          lastMidX: midX,
+          lastMidY: midY,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2 && pinchStateRef.current?.active) {
+        e.preventDefault();
+        e.stopPropagation();
+        const { dist, midX, midY } = getTouchMetrics(e.touches);
+        const state = pinchStateRef.current;
+        const oldScale = zoomScaleRef.current;
+        const rawScale = state.startScale * (dist / state.startDist);
+        const nextScale = Math.min(
+          3.5,
+          Math.max(0.45, Number(rawScale.toFixed(3))),
+        );
+
+        const rect = el.getBoundingClientRect();
+        const localMidX = midX - rect.left;
+        const localMidY = midY - rect.top;
+        const dx = midX - state.lastMidX;
+        const dy = midY - state.lastMidY;
+        state.lastMidX = midX;
+        state.lastMidY = midY;
+
+        const ratio = nextScale / oldScale;
+        const contentX = el.scrollLeft + localMidX;
+        const contentY = el.scrollTop + localMidY;
+
+        zoomScaleRef.current = nextScale;
+        setZoomScale(nextScale);
+
+        requestAnimationFrame(() => {
+          el.scrollLeft = contentX * ratio - localMidX - dx;
+          el.scrollTop = contentY * ratio - localMidY - dy;
+        });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2 && pinchStateRef.current?.active) {
+        pinchStateRef.current = null;
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [isOpen]);
+
+  const pushHistoryAndMutatePage = useCallback(
+    (pageIndex: number, mutator: (page: StudyPageData) => StudyPageData) => {
+      setPages((prev) => {
+        const target = prev[pageIndex];
+        if (!target) return prev;
+        setUndoMap((u) => ({
+          ...u,
+          [target.id]: [...(u[target.id] ?? []).slice(-24), target],
+        }));
+        setRedoMap((r) => ({ ...r, [target.id]: [] }));
+        const next = [...prev];
+        next[pageIndex] = mutator(target);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleUndo = useCallback(() => {
+    if (!currentPage) return;
+    const stack = undoMap[currentPage.id] ?? [];
+    if (stack.length === 0) return;
+    const prevSnapshot = stack[stack.length - 1];
+    setUndoMap((u) => ({ ...u, [currentPage.id]: stack.slice(0, -1) }));
+    setRedoMap((r) => ({
+      ...r,
+      [currentPage.id]: [...(r[currentPage.id] ?? []), currentPage],
+    }));
+    setPages((prev) => {
+      const next = [...prev];
+      next[activePageIndex] = prevSnapshot;
+      return next;
+    });
+  }, [currentPage, undoMap, activePageIndex]);
+
+  const handleRedo = useCallback(() => {
+    if (!currentPage) return;
+    const stack = redoMap[currentPage.id] ?? [];
+    if (stack.length === 0) return;
+    const nextSnapshot = stack[stack.length - 1];
+    setRedoMap((r) => ({ ...r, [currentPage.id]: stack.slice(0, -1) }));
+    setUndoMap((u) => ({
+      ...u,
+      [currentPage.id]: [...(u[currentPage.id] ?? []), currentPage],
+    }));
+    setPages((prev) => {
+      const next = [...prev];
+      next[activePageIndex] = nextSnapshot;
+      return next;
+    });
+  }, [currentPage, redoMap, activePageIndex]);
+
+  const handleDeleteSelectedStrokes = useCallback(() => {
+    if (selectedPageIndex === null || selectedStrokeIds.length === 0) return;
+    const delSet = new Set(selectedStrokeIds);
+    pushHistoryAndMutatePage(selectedPageIndex, (page) => ({
+      ...page,
+      strokes: page.strokes.filter((s) => !delSet.has(s.id)),
+    }));
+    setSelectedStrokeIds([]);
+    setSelectedPageIndex(null);
+  }, [selectedPageIndex, selectedStrokeIds, pushHistoryAndMutatePage]);
+
+  // Keyboard shortcuts for Delete selection, Undo/Redo & Fullscreen
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape' && isFullscreen) {
+        e.preventDefault();
+        void exitFullscreen();
+        return;
+      }
+      if (
+        (e.key === 'f' || e.key === 'F') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedStrokeIds.length > 0) {
+        e.preventDefault();
+        handleDeleteSelectedStrokes();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isOpen,
+    isFullscreen,
+    exitFullscreen,
+    toggleFullscreen,
+    selectedStrokeIds.length,
+    handleDeleteSelectedStrokes,
+    handleUndo,
+    handleRedo,
+  ]);
+
+  const scrollToPage = useCallback((idx: number) => {
+    setActivePageIndex(idx);
+    const el = pageContainerRefs.current[idx];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+
+  const handleViewportScroll = useCallback(() => {
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
+    const vRect = viewport.getBoundingClientRect();
+    const centerY = vRect.top + vRect.height * 0.42;
+
+    let bestIdx = activePageIndex;
+    let bestDist = Infinity;
+    for (let i = 0; i < pages.length; i++) {
+      const el = pageContainerRefs.current[i];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const pageCenter = (r.top + r.bottom) / 2;
+      const dist = Math.abs(pageCenter - centerY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== activePageIndex) {
+      setActivePageIndex(bestIdx);
+    }
+  }, [pages.length, activePageIndex]);
+
+  const getLogicalPoint = (
+    pageIndex: number,
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ): CanvasPoint => {
+    const canvas = canvasRefs.current[pageIndex] ?? e.currentTarget;
+    const rect = canvas.getBoundingClientRect();
+    const page = pages[pageIndex] ?? currentPage;
+    const scaleX = (page?.width || PAGE_WIDTH) / Math.max(1, rect.width);
+    const scaleY = (page?.height || PAGE_HEIGHT) / Math.max(1, rect.height);
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+      pressure: e.pressure || 0.5,
+    };
+  };
+
+  const eraseAtPoint = (pageIndex: number, pt: CanvasPoint) => {
+    const page = pages[pageIndex];
+    if (!page) return;
+    const thresholdSq = 22 * 22;
+    const hitStrokeIds = new Set<string>();
+    for (const s of page.strokes) {
+      for (let i = 0; i < s.points.length; i++) {
+        const a = s.points[i];
+        const b = s.points[Math.min(i + 1, s.points.length - 1)];
+        if (distToSegmentSq(pt, a, b) <= thresholdSq) {
+          hitStrokeIds.add(s.id);
+          break;
+        }
+      }
+    }
+    if (hitStrokeIds.size > 0) {
+      pushHistoryAndMutatePage(pageIndex, (p) => ({
+        ...p,
+        strokes: p.strokes.filter((s) => !hitStrokeIds.has(s.id)),
+      }));
+    }
+  };
+
+  const handlePointerDown = (
+    pageIndex: number,
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
+    if (
+      e.pointerType === 'pen' &&
+      inputModeRef.current === 'touch' &&
+      !userPickedModeRef.current
+    ) {
+      setInputMode('stylus');
+      inputModeRef.current = 'stylus';
+      try {
+        localStorage.setItem(INPUT_MODE_STORAGE_KEY, 'stylus');
+      } catch {
+        // ignore storage errors
+      }
+      toast.success('Native stylus detected — Stylus mode & 1-finger scroll enabled');
+    }
+
+    if (pinchStateRef.current?.active) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    if (inputModeRef.current === 'stylus' && e.pointerType === 'touch') {
+      return;
+    }
+
+    const { maxDim, area, hasDynamicSize } = getTouchPointerMetrics(e);
+
+    if (inputModeRef.current === 'universal' && e.pointerType === 'touch') {
+      activeTouchesRef.current.set(e.pointerId, {
+        startTs: performance.now(),
+        maxDim,
+        area,
+      });
+
+      if (hasDynamicSize && (maxDim >= 26 || area >= 480)) {
+        return;
+      }
+
+      if (activeTouchesRef.current.size >= 2 && hasDynamicSize) {
+        let smallestId = e.pointerId;
+        let smallestArea = area;
+        let smallestDim = maxDim;
+        for (const [id, info] of activeTouchesRef.current.entries()) {
+          if (
+            info.area < smallestArea ||
+            (info.area === smallestArea && info.maxDim < smallestDim)
+          ) {
+            smallestId = id;
+            smallestArea = info.area;
+            smallestDim = info.maxDim;
+          }
+        }
+        if (smallestId !== e.pointerId) {
+          return;
+        }
+        if (
+          activeDrawingPointerIdRef.current !== null &&
+          activeDrawingPointerIdRef.current !== e.pointerId
+        ) {
+          abortActiveStroke();
+        }
+      }
+    }
+
+    if (
+      isDrawingRef.current &&
+      activeDrawingPointerIdRef.current !== null &&
+      activeDrawingPointerIdRef.current !== e.pointerId
+    ) {
+      if (e.pointerType === 'pen') {
+        abortActiveStroke();
+      } else {
+        return;
+      }
+    }
+
+    setActivePageIndex(pageIndex);
+    setActiveCommentId(null);
+    const page = pages[pageIndex];
+    if (!page) return;
+
+    const pt = getLogicalPoint(pageIndex, e);
+    const pageW = page.width || PAGE_WIDTH;
+    const pageH = page.height || PAGE_HEIGHT;
+
+    if (tool === 'comment') {
+      const newComment: CanvasComment = {
+        id: crypto.randomUUID(),
+        x: Math.min(Math.max(24, pt.x), pageW - 24),
+        y: Math.min(Math.max(24, pt.y), pageH - 24),
+        text: '',
+        color: '#f59e0b',
+        resolved: false,
+        createdAt: new Date().toISOString(),
+      };
+      pushHistoryAndMutatePage(pageIndex, (p) => ({
+        ...p,
+        comments: [...(p.comments ?? []), newComment],
+      }));
+      setActiveCommentId(newComment.id);
+      return;
+    }
+
+    if (tool === 'text') {
+      const existing = page.textBoxes.find(
+        (tb) =>
+          pt.x >= tb.x - 10 &&
+          pt.x <= tb.x + (tb.width || 300) &&
+          pt.y >= tb.y - 10 &&
+          pt.y <= tb.y + 80,
+      );
+      if (existing) {
+        setEditingTextBox({
+          pageIndex,
+          id: existing.id,
+          x: existing.x,
+          y: existing.y,
+          text: existing.text,
+          isNew: false,
+        });
+      } else {
+        setEditingTextBox({
+          pageIndex,
+          id: crypto.randomUUID(),
+          x: Math.min(pt.x, pageW - 280),
+          y: Math.min(pt.y, pageH - 120),
+          text: '',
+          isNew: true,
+        });
+      }
+      return;
+    }
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    isDrawingRef.current = true;
+    drawingPageIndexRef.current = pageIndex;
+    activeDrawingPointerIdRef.current = e.pointerId;
+    activeStrokeStartRef.current = { ts: performance.now(), maxDim };
+
+    if (tool === 'lasso') {
+      // Check if starting inside existing selection bounding box to drag-move
+      if (selectedPageIndex === pageIndex && selectedStrokeIds.length > 0) {
+        const selSet = new Set(selectedStrokeIds);
+        const bounds = getStrokesBounds(page.strokes.filter((s) => selSet.has(s.id)));
+        if (
+          bounds &&
+          pt.x >= bounds.minX &&
+          pt.x <= bounds.maxX &&
+          pt.y >= bounds.minY &&
+          pt.y <= bounds.maxY
+        ) {
+          lassoDragRef.current = {
+            pageIndex,
+            lastPt: pt,
+            originalPage: page,
+            moved: false,
+          };
+          return;
+        }
+      }
+
+      setSelectedStrokeIds([]);
+      setSelectedPageIndex(null);
+      lassoPolygonRef.current = { pageIndex, points: [pt] };
+      setRenderTick((t) => t + 1);
+      return;
+    }
+
+    if (tool === 'laser') {
+      lastLaserPtRef.current = pt;
+      return;
+    }
+
+    if (tool === 'eraser') {
+      eraseAtPoint(pageIndex, pt);
+      return;
+    }
+
+    activeStrokeRef.current = {
+      pageIndex,
+      stroke: {
+        id: crypto.randomUUID(),
+        tool: tool === 'highlighter' ? 'highlighter' : 'pen',
+        color: tool === 'highlighter' ? highlightColor : inkColor,
+        size: tool === 'highlighter' ? highlighterSize : penSize,
+        opacity: tool === 'highlighter' ? 0.35 : 1,
+        points: [pt],
+      },
+    };
+    setRenderTick((t) => t + 1);
+  };
+
+  const handlePointerMove = (
+    pageIndex: number,
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
+    const { maxDim, area, hasDynamicSize } = getTouchPointerMetrics(e);
+
+    if (e.pointerType === 'touch' && activeTouchesRef.current.has(e.pointerId)) {
+      const prevTouch = activeTouchesRef.current.get(e.pointerId)!;
+      activeTouchesRef.current.set(e.pointerId, {
+        ...prevTouch,
+        maxDim,
+        area,
+      });
+    }
+
+    if (!isDrawingRef.current || drawingPageIndexRef.current !== pageIndex) return;
+    if (pinchStateRef.current?.active) return;
+    if (
+      activeDrawingPointerIdRef.current !== null &&
+      e.pointerId !== activeDrawingPointerIdRef.current
+    ) {
+      return;
+    }
+
+    if (
+      inputModeRef.current === 'universal' &&
+      e.pointerType === 'touch' &&
+      hasDynamicSize &&
+      activeStrokeStartRef.current
+    ) {
+      const elapsed = performance.now() - activeStrokeStartRef.current.ts;
+      const startDim = activeStrokeStartRef.current.maxDim;
+      if (
+        elapsed <= 120 &&
+        (maxDim >= 28 ||
+          area >= 520 ||
+          (startDim > 4 && maxDim >= startDim * 1.9))
+      ) {
+        abortActiveStroke();
+        return;
+      }
+    }
+
+    const pt = getLogicalPoint(pageIndex, e);
+
+    if (tool === 'lasso') {
+      if (lassoDragRef.current && lassoDragRef.current.pageIndex === pageIndex) {
+        const dx = pt.x - lassoDragRef.current.lastPt.x;
+        const dy = pt.y - lassoDragRef.current.lastPt.y;
+        lassoDragRef.current.lastPt = pt;
+        lassoDragRef.current.moved = true;
+        const selSet = new Set(selectedStrokeIds);
+        setPages((prev) => {
+          const next = [...prev];
+          const p = next[pageIndex];
+          if (!p) return prev;
+          next[pageIndex] = {
+            ...p,
+            strokes: p.strokes.map((s) =>
+              selSet.has(s.id)
+                ? {
+                    ...s,
+                    points: s.points.map((sp) => ({
+                      ...sp,
+                      x: sp.x + dx,
+                      y: sp.y + dy,
+                    })),
+                  }
+                : s,
+            ),
+          };
+          return next;
+        });
+        return;
+      }
+
+      if (lassoPolygonRef.current?.pageIndex === pageIndex) {
+        lassoPolygonRef.current.points.push(pt);
+        setRenderTick((t) => t + 1);
+      }
+      return;
+    }
+
+    if (tool === 'laser') {
+      const prev = lastLaserPtRef.current ?? pt;
+      laserRef.current.push({
+        pageIndex,
+        x1: prev.x,
+        y1: prev.y,
+        x2: pt.x,
+        y2: pt.y,
+        createdAt: performance.now(),
+      });
+      lastLaserPtRef.current = pt;
+      return;
+    }
+
+    if (tool === 'eraser') {
+      eraseAtPoint(pageIndex, pt);
+      return;
+    }
+
+    if (activeStrokeRef.current?.pageIndex === pageIndex) {
+      activeStrokeRef.current.stroke.points.push(pt);
+      setRenderTick((t) => t + 1);
+    }
+  };
+
+  const handlePointerUp = (pageIndex: number, pointerId: number) => {
+    activeTouchesRef.current.delete(pointerId);
+    if (
+      activeDrawingPointerIdRef.current !== null &&
+      pointerId !== activeDrawingPointerIdRef.current
+    ) {
+      return;
+    }
+    if (!isDrawingRef.current || drawingPageIndexRef.current !== pageIndex) return;
+    isDrawingRef.current = false;
+    activeDrawingPointerIdRef.current = null;
+    activeStrokeStartRef.current = null;
+    lastLaserPtRef.current = null;
+
+    if (tool === 'lasso') {
+      if (lassoDragRef.current) {
+        const drag = lassoDragRef.current;
+        lassoDragRef.current = null;
+        if (drag.moved) {
+          setUndoMap((u) => ({
+            ...u,
+            [drag.originalPage.id]: [
+              ...(u[drag.originalPage.id] ?? []).slice(-24),
+              drag.originalPage,
+            ],
+          }));
+          setRedoMap((r) => ({ ...r, [drag.originalPage.id]: [] }));
+        }
+        return;
+      }
+
+      const poly = lassoPolygonRef.current;
+      lassoPolygonRef.current = null;
+      if (poly && poly.pageIndex === pageIndex && poly.points.length > 2) {
+        const page = pages[pageIndex];
+        if (page) {
+          const hits = page.strokes
+            .filter((s) =>
+              s.points.some((sp) => pointInPolygon(sp, poly.points)),
+            )
+            .map((s) => s.id);
+          if (hits.length > 0) {
+            setSelectedStrokeIds(hits);
+            setSelectedPageIndex(pageIndex);
+          }
+        }
+      }
+      setRenderTick((t) => t + 1);
+      return;
+    }
+
+    if (activeStrokeRef.current?.pageIndex === pageIndex) {
+      const raw = activeStrokeRef.current.stroke;
+      activeStrokeRef.current = null;
+      const finished = shapeSnap ? trySnapShape(raw) : raw;
+      pushHistoryAndMutatePage(pageIndex, (page) => ({
+        ...page,
+        strokes: [...page.strokes, finished],
+      }));
+    }
+  };
+
+  const commitTextBox = () => {
+    if (!editingTextBox) return;
+    const { pageIndex } = editingTextBox;
+    const trimmed = editingTextBox.text.trim();
+    if (!trimmed) {
+      if (!editingTextBox.isNew) {
+        pushHistoryAndMutatePage(pageIndex, (page) => ({
+          ...page,
+          textBoxes: page.textBoxes.filter((tb) => tb.id !== editingTextBox.id),
+        }));
+      }
+      setEditingTextBox(null);
+      return;
+    }
+
+    pushHistoryAndMutatePage(pageIndex, (page) => {
+      const exists = page.textBoxes.some((tb) => tb.id === editingTextBox.id);
+      if (exists) {
+        return {
+          ...page,
+          textBoxes: page.textBoxes.map((tb) =>
+            tb.id === editingTextBox.id ? { ...tb, text: trimmed } : tb,
+          ),
+        };
+      }
+      return {
+        ...page,
+        textBoxes: [
+          ...page.textBoxes,
+          {
+            id: editingTextBox.id,
+            x: editingTextBox.x,
+            y: editingTextBox.y,
+            width: 360,
+            text: trimmed,
+            fontSize: 16,
+            color: inkColor,
+            isBold: false,
+          },
+        ],
+      };
+    });
+    setEditingTextBox(null);
+  };
+
+  const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const targetPageIdx = activePageIndex;
+    const targetPage = pages[targetPageIdx] ?? currentPage;
+    const pW = targetPage?.width || PAGE_WIDTH;
+    const pH = targetPage?.height || PAGE_HEIGHT;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!dataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxW = pW * 0.72;
+        const maxH = pH * 0.55;
+        const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
+        const w = Math.round(img.width * ratio);
+        const h = Math.round(img.height * ratio);
+        const item: CanvasImage = {
+          id: crypto.randomUUID(),
+          x: Math.round((pW - w) / 2),
+          y: 160,
+          width: w,
+          height: h,
+          dataUrl,
+          name: file.name,
+        };
+        imageCacheRef.current.set(item.id, img);
+        pushHistoryAndMutatePage(targetPageIdx, (page) => ({
+          ...page,
+          images: [...page.images, item],
+        }));
+        toast.success('Slide/image added to page');
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleImportPdfInsideStudio = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsImportingPdf(true);
+    try {
+      const [uploaded, rasterized] = await Promise.all([
+        uploadStudyFile(file),
+        rasterizePdfToStudyPages(file),
+      ]);
+
+      if (rasterized.pages.length === 0) {
+        toast.error('No pages found in PDF');
+        return;
+      }
+
+      const isSinglePristineBlank =
+        pages.length === 1 &&
+        pages[0].strokes.length === 0 &&
+        pages[0].images.length === 0 &&
+        pages[0].textBoxes.length === 0 &&
+        (pages[0].comments?.length ?? 0) === 0;
+
+      if (isSinglePristineBlank) {
+        setPages(rasterized.pages);
+        setActivePageIndex(0);
+        if (title === 'Untitled Study Notebook') {
+          setTitle(file.name.replace(/\.pdf$/i, ''));
+        }
+      } else {
+        const startIdx = pages.length;
+        setPages((prev) => [...prev, ...rasterized.pages]);
+        requestAnimationFrame(() => scrollToPage(startIdx));
+      }
+
+      setSourcePdfName(file.name);
+      if (uploaded?.url) setSourcePdfUrl(uploaded.url);
+      setSourcePdfPageCount(rasterized.totalPages);
+      setIsOutlineOpen(true);
+
+      toast.success(
+        rasterized.totalPages > rasterized.pages.length
+          ? `Imported first ${rasterized.pages.length} of ${rasterized.totalPages} PDF pages`
+          : `Imported ${rasterized.pages.length} PDF page(s)`,
+      );
+    } catch {
+      toast.error('Failed to parse PDF file');
+    } finally {
+      setIsImportingPdf(false);
+    }
+  };
+
+  const buildCanvasPayload = (): StudyCanvasData => ({
+    version: 1,
+    activePageIndex,
+    darkPaper,
+    darkBackdrop,
+    sourcePdfName,
+    sourcePdfUrl,
+    sourcePdfPageCount,
+    pages,
+  });
+
+  const persistNotebook = async (): Promise<NoteItem | null> => {
+    setIsSaving(true);
+    try {
+      const canvasData = buildCanvasPayload();
+      const firstPattern = pages[0]?.paperPattern || 'cornell';
+      const cleanTitle = title.trim() || 'Untitled Study Notebook';
+      const cleanSubject = studySubject.trim() || null;
+
+      if (!noteId) {
+        const created = await onCreateNote({
+          title: cleanTitle,
+          content: markedSnippet
+            ? `Highlight: ${markedSnippet}`
+            : sourcePdfName
+              ? `PDF Study Notebook: ${sourcePdfName}`
+              : 'Study Canvas Notebook',
+          noteType: 'study_canvas',
+          folderId: defaultFolderId ?? null,
+          canvasData,
+          paperPattern: firstPattern,
+          paperColor: '#FFFFFF',
+          studySubject: cleanSubject,
+          markedSnippet: markedSnippet.trim() || null,
+          isImportant,
+          color: 'indigo',
+        });
+        setNoteId(created.id);
+        return created;
+      }
+
+      const updated = await onUpdateNote(noteId, {
+        title: cleanTitle,
+        canvasData,
+        paperPattern: firstPattern,
+        studySubject: cleanSubject,
+        markedSnippet: markedSnippet.trim() || null,
+        isImportant,
+        touchLastOpened: true,
+      });
+      return updated;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveAndClose = async () => {
+    try {
+      await persistNotebook();
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.().catch(() => {});
+      }
+      setIsFullscreen(false);
+      onClose();
+    } catch {
+      toast.error('Failed to save study notebook');
+    }
+  };
+
+  const handleRunSummarize = async () => {
+    if (isSummarizing) return;
+    setIsSummarizing(true);
+    try {
+      const saved = await persistNotebook();
+      if (!saved) return;
+      const res = await onSummarizeNote(saved.id, markedSnippet.trim() || undefined);
+      setAiSummary(res.summary);
+      setIsSummaryOpen(true);
+      toast.success(
+        res.generatedBy === 'ai'
+          ? 'AI study summary generated'
+          : 'Extractive study summary generated',
+      );
+    } catch {
+      toast.error('Could not summarize study notebook');
+    } finally {
+      setIsSummarizing(false);
+    }
+  };
+
+  const handleGenerateFlashcards = async () => {
+    if (!aiSummary || isGeneratingCards) return;
+    setIsGeneratingCards(true);
+    try {
+      const lines = aiSummary
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+        .filter((l) => l.length > 8);
+
+      const deckName = studySubject.trim() || title.trim() || 'Study Deck';
+      const candidates = lines.slice(0, 4);
+      if (candidates.length === 0) {
+        await onCreateFlashcard({
+          front: `Key takeaway from ${title.trim() || 'Study Sheet'}`,
+          back: aiSummary,
+          deckName,
+          noteId,
+        });
+      } else {
+        for (let i = 0; i < candidates.length; i++) {
+          const line = candidates[i];
+          const colonIdx = line.indexOf(':');
+          const front =
+            colonIdx > 4 && colonIdx < 60
+              ? `${line.slice(0, colonIdx)} (${title.trim() || deckName})`
+              : `Recall Cue #${i + 1} — ${title.trim() || deckName}`;
+          const back =
+            colonIdx > 4 && colonIdx < 60 ? line.slice(colonIdx + 1).trim() : line;
+          await onCreateFlashcard({
+            front,
+            back: back || line,
+            deckName,
+            noteId,
+          });
+        }
+      }
+      toast.success(`Flashcards added to "${deckName}" deck`);
+    } catch {
+      toast.error('Failed to generate flashcards');
+    } finally {
+      setIsGeneratingCards(false);
+    }
+  };
+
+  const handleDownloadPng = () => {
+    if (!currentPage) return;
+    const offscreen = document.createElement('canvas');
+    offscreen.width = currentPage.width || PAGE_WIDTH;
+    offscreen.height = currentPage.height || PAGE_HEIGHT;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return;
+
+    drawPaperBackground(ctx, currentPage, darkPaper);
+    for (const img of currentPage.images) {
+      const cached = imageCacheRef.current.get(img.id);
+      if (cached) ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+    }
+    for (const stroke of currentPage.strokes) {
+      drawStroke(ctx, stroke, darkPaper);
+    }
+    for (const box of currentPage.textBoxes) {
+      drawTextBox(ctx, box, darkPaper);
+    }
+
+    const link = document.createElement('a');
+    const safeName = (title || 'study-notebook')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    link.download = `${safeName || 'study-notebook'}-page-${activePageIndex + 1}.png`;
+    link.href = offscreen.toDataURL('image/png');
+    link.click();
+    toast.success('Exported page as PNG');
+  };
+
+  const handleAddPage = () => {
+    const nextIdx = pages.length;
+    const nextPage = createBlankPage(
+      currentPage?.paperPattern || 'cornell',
+      currentPage?.paperColor || '#FFFFFF',
+      `Page ${nextIdx + 1}`,
+    );
+    setPages((prev) => [...prev, nextPage]);
+    requestAnimationFrame(() => scrollToPage(nextIdx));
+  };
+
+  const handleDuplicatePage = (idx: number) => {
+    const src = pages[idx];
+    if (!src) return;
+    const copy: StudyPageData = {
+      ...src,
+      id: crypto.randomUUID(),
+      outlineTitle: `${src.outlineTitle || `Page ${idx + 1}`} (Copy)`,
+      strokes: src.strokes.map((s) => ({ ...s, id: crypto.randomUUID() })),
+      images: src.images.map((im) => ({ ...im, id: crypto.randomUUID() })),
+      textBoxes: src.textBoxes.map((tb) => ({ ...tb, id: crypto.randomUUID() })),
+      comments: (src.comments ?? []).map((c) => ({ ...c, id: crypto.randomUUID() })),
+    };
+    setPages((prev) => {
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+    requestAnimationFrame(() => scrollToPage(idx + 1));
+  };
+
+  const handleDeletePage = (idx: number) => {
+    if (pages.length <= 1) return;
+    setPages((prev) => prev.filter((_, i) => i !== idx));
+    setActivePageIndex((i) => Math.max(0, Math.min(i, pages.length - 2)));
+  };
+
+  const handleFitZoom = () => {
+    const viewport = scrollViewportRef.current;
+    if (!viewport) {
+      setZoomScale(1);
+      return;
+    }
+    const availableW = Math.max(320, viewport.clientWidth - 64);
+    const fit = Math.min(
+      2.0,
+      Math.max(0.45, Number((availableW / BASE_DISPLAY_WIDTH).toFixed(2))),
+    );
+    setZoomScale(fit);
+  };
+
+  if (!isOpen || !currentPage) return null;
+
+  const canUndo = (undoMap[currentPage.id]?.length ?? 0) > 0;
+  const canRedo = (redoMap[currentPage.id]?.length ?? 0) > 0;
+  const bookmarkedCount = pages.filter((p) => p.isBookmarked).length;
+  const outlinePages = pages
+    .map((p, idx) => ({ page: p, idx }))
+    .filter(({ page }) => (!bookmarkedOnlyFilter ? true : Boolean(page.isBookmarked)));
+
+  const showChrome = !isFullscreen && isChromeVisible;
+  const showOutlineDrawer =
+    isOutlineOpen && !isFullscreen && (isChromeVisible || isOutlinePinned);
+  const showSummaryDrawer = isSummaryOpen && showChrome;
+
+  // Surface tokens driven cleanly by independent darkBackdrop
+  const barSurface = darkBackdrop
+    ? 'border-white/10 bg-[#0d111b]/95 text-slate-100'
+    : 'border-slate-300/80 bg-white/95 text-slate-900';
+  const controlBtn = darkBackdrop
+    ? 'border-white/12 bg-white/6 text-slate-200 hover:bg-white/12 hover:text-white'
+    : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950';
+
+  return (
+    <div
+      ref={studioRootRef}
+      onPointerMove={handleRootPointerMove}
+      onPointerUp={() => {
+        if (!isFullscreen && isChromeVisible && !isHoveringChromeRef.current) {
+          scheduleHideChrome();
+        }
+      }}
+      className={cx(
+        'fixed inset-0 z-50 flex flex-col overflow-hidden transition-colors duration-200',
+        darkBackdrop ? 'bg-[#090B10] text-slate-100' : 'bg-[#E6EBF3] text-slate-900',
+      )}
+    >
+      {/* Hidden PDF Import Input */}
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={handleImportPdfInsideStudio}
+        className="hidden"
+      />
+
+      {/* Edge Reveal Hot-Zones when auto-hidden */}
+      {!showChrome && !isFullscreen && (
+        <>
+          <div
+            aria-hidden="true"
+            onMouseEnter={revealChrome}
+            onPointerDown={revealChrome}
+            className="absolute top-0 inset-x-0 z-50 h-5"
+          />
+          {isOutlineOpen && !showOutlineDrawer && (
+            <div
+              aria-hidden="true"
+              onMouseEnter={revealChrome}
+              onPointerDown={revealChrome}
+              className="absolute inset-y-0 left-0 z-30 w-4"
+            />
+          )}
+          {isSummaryOpen && (
+            <div
+              aria-hidden="true"
+              onMouseEnter={revealChrome}
+              onPointerDown={revealChrome}
+              className="absolute inset-y-0 right-0 z-30 w-4"
+            />
+          )}
+          <div
+            aria-hidden="true"
+            onMouseEnter={revealChrome}
+            onPointerDown={revealChrome}
+            className="absolute bottom-0 right-0 z-30 h-12 w-24"
+          />
+        </>
+      )}
+
+      {/* Floating Exit Fullscreen Control */}
+      {isFullscreen && (
+        <button
+          type="button"
+          onClick={() => void exitFullscreen()}
+          title="Exit Fullscreen (Esc or F)"
+          className={cx(
+            'fixed top-3 right-3 z-50 inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold shadow-2xl backdrop-blur-xl opacity-70 hover:opacity-100 transition-opacity',
+            barSurface,
+          )}
+        >
+          <Minimize2 className="size-3.5" />
+          <span>Exit Fullscreen</span>
+        </button>
+      )}
+
+      {/* ── Top Studio Bar & Optional Snippet Bar (Auto-Hiding Overlay) ── */}
+      <div
+        ref={headerWrapperRef}
+        onMouseEnter={handleChromeEnter}
+        onMouseLeave={handleChromeLeave}
+        onFocusCapture={clearHideTimer}
+        onBlurCapture={() => scheduleHideChrome()}
+        className={cx(
+          'absolute top-0 inset-x-0 z-40 transition-all duration-300 ease-out',
+          showChrome
+            ? 'translate-y-0 opacity-100'
+            : '-translate-y-full opacity-0 pointer-events-none',
+        )}
+      >
+        <header
+          className={cx(
+            'flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur-xl sm:px-4',
+            barSurface,
+          )}
+        >
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            onClick={handleSaveAndClose}
+            title="Save & Return"
+            className={cx(
+              'flex size-8 shrink-0 items-center justify-center rounded-xl border transition-colors',
+              controlBtn,
+            )}
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+
+          {/* Outline Drawer Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsOutlineOpen((o) => !o)}
+            title="Page Outline & Bookmarks"
+            className={cx(
+              'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
+              isOutlineOpen
+                ? 'border-[#1d63ff] bg-[#1d63ff] text-white shadow-sm shadow-blue-600/25'
+                : controlBtn,
+            )}
+          >
+            <ListTree className="size-3.5" />
+            <span className="hidden sm:inline">Outline</span>
+            <span
+              className={cx(
+                'rounded px-1 text-[10px] tabular-nums',
+                isOutlineOpen ? 'bg-white/20 text-white' : 'opacity-70',
+              )}
+            >
+              {pages.length}
+            </span>
+          </button>
+
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Notebook title..."
+            className={cx(
+              'min-w-0 max-w-xs flex-1 rounded-lg bg-transparent px-1.5 py-1 text-sm sm:text-base font-semibold outline-none',
+              darkBackdrop
+                ? 'text-white focus:bg-white/5 placeholder:text-slate-500'
+                : 'text-slate-900 focus:bg-slate-100 placeholder:text-slate-400',
+            )}
+          />
+
+          <div className="hidden xl:flex items-center gap-1.5">
+            <input
+              list="mind-study-subjects"
+              type="text"
+              value={studySubject}
+              onChange={(e) => setStudySubject(e.target.value)}
+              placeholder="Subject (e.g. CS 402)"
+              className={cx(
+                'w-32 rounded-xl border px-2.5 py-1 text-xs outline-none focus:border-blue-500',
+                controlBtn,
+              )}
+            />
+            <datalist id="mind-study-subjects">
+              {STUDY_SUBJECT_PRESETS.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+
+        {/* Center/Right Controls */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Paper Pattern Picker */}
+          <select
+            aria-label="Paper pattern"
+            value={currentPage.paperPattern}
+            onChange={(e) => {
+              const nextPattern = e.target.value as PaperPattern;
+              pushHistoryAndMutatePage(activePageIndex, (page) => ({
+                ...page,
+                paperPattern: nextPattern,
+              }));
+            }}
+            className={cx(
+              'h-8 rounded-xl border px-2 text-xs font-medium outline-none focus:border-blue-500',
+              darkBackdrop
+                ? 'border-white/12 bg-[#161b29] text-slate-100'
+                : 'border-slate-300 bg-white text-slate-900',
+            )}
+          >
+            {(Object.keys(PAPER_PATTERN_LABELS) as PaperPattern[]).map((p) => (
+              <option key={p} value={p}>
+                {PAPER_PATTERN_LABELS[p]} Paper
+              </option>
+            ))}
+          </select>
+
+          {/* Independent Control 1: Paper Sheet (White Paper vs Dark Paper) */}
+          <button
+            type="button"
+            onClick={() => setDarkPaper((d) => !d)}
+            title="Toggle Paper Sheet (White Paper vs Dark Paper)"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
+              darkPaper
+                ? 'border-indigo-400/40 bg-indigo-500/20 text-indigo-300'
+                : 'border-amber-400/40 bg-amber-500/15 text-amber-600 dark:text-amber-300',
+            )}
+          >
+            {darkPaper ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}
+            <span className="hidden sm:inline">
+              {darkPaper ? 'Dark Paper' : 'White Paper'}
+            </span>
+          </button>
+
+          {/* Independent Control 2: Studio Surround (Dark Surround vs Light Surround) */}
+          <button
+            type="button"
+            onClick={() => setDarkBackdrop((b) => !b)}
+            title="Toggle Studio Surround (Dark Surround vs Light Surround)"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
+              darkBackdrop
+                ? 'border-white/15 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+                : 'border-slate-300 bg-slate-200/80 text-slate-800 hover:bg-slate-300',
+            )}
+          >
+            {darkBackdrop ? (
+              <Moon className="size-3.5 text-cyan-400" />
+            ) : (
+              <Sun className="size-3.5 text-amber-600" />
+            )}
+            <span className="hidden md:inline">
+              {darkBackdrop ? 'Dark Surround' : 'Light Surround'}
+            </span>
+          </button>
+
+          {/* Import PDF */}
+          <button
+            type="button"
+            disabled={isImportingPdf}
+            onClick={() => pdfInputRef.current?.click()}
+            title="Import PDF into Notebook"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50',
+              darkBackdrop
+                ? 'border-rose-500/35 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100',
+            )}
+          >
+            <FileUp className="size-3.5" />
+            <span className="hidden lg:inline">
+              {isImportingPdf ? 'Importing...' : 'Import PDF'}
+            </span>
+          </button>
+
+          {/* Marked Snippet Button */}
+          <button
+            type="button"
+            onClick={() => setIsSnippetOpen((o) => !o)}
+            title="Add Highlighted Snippet Mark"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+              markedSnippet.trim()
+                ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-400'
+                : controlBtn,
+            )}
+          >
+            <Quote className="size-3.5" />
+            <span className="hidden xl:inline">Snippet</span>
+          </button>
+
+          {/* Mark Important Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsImportant((v) => !v)}
+            title="Mark Important"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+              isImportant
+                ? 'border-amber-500/40 bg-amber-500/20 text-amber-400'
+                : controlBtn,
+            )}
+          >
+            <BookmarkCheck className="size-3.5" />
+            <span className="hidden xl:inline">Important</span>
+          </button>
+
+          {/* One-Tap AI Summarize */}
+          <button
+            type="button"
+            disabled={isSummarizing}
+            onClick={handleRunSummarize}
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-indigo-600 px-2.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-500 disabled:opacity-50"
+          >
+            <Sparkles className={cx('size-3.5', isSummarizing && 'animate-spin')} />
+            <span className="hidden sm:inline">
+              {isSummarizing ? 'Summarizing...' : 'AI Summarize'}
+            </span>
+          </button>
+
+          {/* Fullscreen Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title="Fullscreen Focus Mode (F)"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+              controlBtn,
+            )}
+          >
+            <Maximize2 className="size-3.5" />
+            <span className="hidden xl:inline">Fullscreen</span>
+          </button>
+
+          {/* PNG Download */}
+          <button
+            type="button"
+            onClick={handleDownloadPng}
+            title="Download Active Page as PNG"
+            className={cx(
+              'flex size-8 items-center justify-center rounded-xl border',
+              controlBtn,
+            )}
+          >
+            <Download className="size-3.5" />
+          </button>
+
+          {/* Save & Done */}
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleSaveAndClose}
+            className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#1d63ff] px-3 text-xs font-semibold text-white shadow-md shadow-blue-600/25 hover:bg-blue-500 disabled:opacity-50"
+          >
+            <span>{isSaving ? 'Saving...' : 'Save'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Optional Marked Snippet Bar */}
+      {isSnippetOpen && (
+        <div
+          className={cx(
+            'flex items-center gap-2 border-b px-4 py-2 td-popover-enter',
+            darkBackdrop
+              ? 'border-white/10 bg-cyan-950/30 text-slate-100'
+              : 'border-slate-300 bg-cyan-50 text-slate-900',
+          )}
+        >
+          <Quote className="size-4 shrink-0 text-cyan-500" />
+          <input
+            type="text"
+            value={markedSnippet}
+            onChange={(e) => setMarkedSnippet(e.target.value)}
+            placeholder="Pin a key formula, theorem, or highlighted snippet..."
+            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:opacity-60"
+          />
+          <button
+            type="button"
+            onClick={() => setIsSnippetOpen(false)}
+            className="rounded-lg p-1 opacity-70 hover:opacity-100"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+      </div>
+
+      {/* ── Main Studio Workspace ── */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Page Outline & Bookmarks Drawer (Auto-Hiding Overlay unless Pinned) */}
+        {isOutlineOpen && !isFullscreen && (
+          <aside
+            onMouseEnter={handleChromeEnter}
+            onMouseLeave={handleChromeLeave}
+            className={cx(
+              'absolute inset-y-0 left-0 z-30 flex w-64 sm:w-72 shrink-0 flex-col border-r backdrop-blur-xl shadow-2xl transition-all duration-300 ease-out',
+              showChrome && 'pt-14',
+              showOutlineDrawer
+                ? 'translate-x-0 opacity-100'
+                : '-translate-x-full opacity-0 pointer-events-none',
+              barSurface,
+            )}
+          >
+            <div className="flex items-center justify-between border-b border-inherit px-3.5 py-3">
+              <div className="flex items-center gap-2">
+                <ListTree className="size-4 text-blue-500" />
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Pages &amp; Bookmarks
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setIsOutlinePinned((p) => !p)}
+                  title={
+                    isOutlinePinned
+                      ? 'Unpin sidebar (allow auto-hide)'
+                      : 'Pin sidebar (keep visible)'
+                  }
+                  className={cx(
+                    'rounded-lg p-1 transition-colors',
+                    isOutlinePinned
+                      ? 'bg-blue-500/15 text-blue-500'
+                      : 'opacity-70 hover:opacity-100',
+                  )}
+                >
+                  <Pin className={cx('size-3.5', isOutlinePinned && 'fill-current')} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsOutlineOpen(false)}
+                  className="rounded-lg p-1 opacity-70 hover:opacity-100"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Filter All vs Bookmarked Only */}
+            <div className="flex items-center gap-1.5 border-b border-inherit px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setBookmarkedOnlyFilter(false)}
+                className={cx(
+                  'flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors',
+                  !bookmarkedOnlyFilter
+                    ? 'bg-[#1d63ff] text-white'
+                    : 'opacity-75 hover:opacity-100',
+                )}
+              >
+                All ({pages.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBookmarkedOnlyFilter(true)}
+                className={cx(
+                  'flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors',
+                  bookmarkedOnlyFilter
+                    ? 'bg-amber-500 text-white'
+                    : 'opacity-75 hover:opacity-100',
+                )}
+              >
+                <Star className="size-3 fill-current" />
+                <span>Bookmarked ({bookmarkedCount})</span>
+              </button>
+            </div>
+
+            {/* Miniature Page Cards */}
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-2 custom-scrollbar">
+              {outlinePages.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-inherit p-4 text-center text-xs opacity-65">
+                  No bookmarked pages yet. Click the star on any page to bookmark it.
+                </div>
+              ) : (
+                outlinePages.map(({ page, idx }) => {
+                  const isCurr = idx === activePageIndex;
+                  const thumbUrl = page.images[0]?.dataUrl;
+                  return (
+                    <div
+                      key={page.id}
+                      onClick={() => scrollToPage(idx)}
+                      className={cx(
+                        'group relative flex items-center gap-2.5 rounded-xl border p-2 cursor-pointer transition-all',
+                        isCurr
+                          ? 'border-[#1d63ff] bg-[#1d63ff]/15 shadow-xs'
+                          : darkBackdrop
+                            ? 'border-white/10 bg-white/3 hover:bg-white/8'
+                            : 'border-slate-200 bg-slate-50 hover:bg-slate-100',
+                      )}
+                    >
+                      {/* Thumbnail */}
+                      <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md border border-white/15 bg-white">
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={`Page ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div
+                            className={cx(
+                              'flex h-full w-full items-center justify-center text-[10px] font-bold',
+                              darkPaper
+                                ? 'bg-[#111318] text-slate-400'
+                                : 'bg-white text-slate-400',
+                            )}
+                          >
+                            {idx + 1}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold">
+                            {page.outlineTitle || `Page ${idx + 1}`}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2 text-[10px] opacity-70 tabular-nums">
+                          <span>{page.strokes.length} strokes</span>
+                          {(page.comments?.length ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-amber-400">
+                              <MessageSquare className="size-2.5" />
+                              {page.comments?.length}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Page Quick Actions */}
+                      <div className="flex flex-col items-center gap-1">
+                        <button
+                          type="button"
+                          title={page.isBookmarked ? 'Unbookmark' : 'Bookmark'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            pushHistoryAndMutatePage(idx, (p) => ({
+                              ...p,
+                              isBookmarked: !p.isBookmarked,
+                            }));
+                          }}
+                          className={cx(
+                            'rounded p-0.5 transition-colors',
+                            page.isBookmarked
+                              ? 'text-amber-400'
+                              : 'opacity-40 hover:opacity-100',
+                          )}
+                        >
+                          <Star
+                            className={cx(
+                              'size-3.5',
+                              page.isBookmarked && 'fill-current',
+                            )}
+                          />
+                        </button>
+                        <div className="hidden group-hover:flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            title="Duplicate page"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDuplicatePage(idx);
+                            }}
+                            className="rounded p-0.5 opacity-70 hover:opacity-100"
+                          >
+                            <Copy className="size-3" />
+                          </button>
+                          {pages.length > 1 && (
+                            <button
+                              type="button"
+                              title="Delete page"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeletePage(idx);
+                              }}
+                              className="rounded p-0.5 text-rose-400 hover:bg-rose-500/20"
+                            >
+                              <Trash2 className="size-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="border-t border-inherit p-2.5">
+              <button
+                type="button"
+                onClick={handleAddPage}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1d63ff] px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-500"
+              >
+                <FilePlus2 className="size-3.5" />
+                <span>Add Study Page</span>
+              </button>
+            </div>
+          </aside>
+        )}
+
+        {/* Edge Floating Stylus Dock (Left on md+, Bottom on mobile) — Always Visible */}
+        <aside
+          className={cx(
+            'fixed bottom-3 left-1/2 z-30 -translate-x-1/2 md:absolute md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:flex md:flex-col md:justify-center pointer-events-none transition-all duration-300 ease-out',
+            showOutlineDrawer ? 'md:left-75' : 'md:left-3',
+          )}
+        >
+          <div
+            className={cx(
+              'pointer-events-auto flex md:flex-col items-center gap-1 rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl',
+              darkBackdrop
+                ? 'border-white/14 bg-[#111522]/92 text-slate-200'
+                : 'border-slate-300 bg-white/92 text-slate-700',
+            )}
+          >
+            {(
+              [
+                { id: 'pen', label: 'Pen', icon: Pen },
+                { id: 'highlighter', label: 'Highlighter', icon: Highlighter },
+                { id: 'eraser', label: 'Eraser', icon: Eraser },
+                { id: 'text', label: 'Text Box', icon: Type },
+                { id: 'lasso', label: 'Lasso Select', icon: Lasso },
+                { id: 'comment', label: 'Comment Pin', icon: MessageSquarePlus },
+                { id: 'laser', label: 'Laser Pointer', icon: Zap },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = tool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => {
+                    setTool(item.id);
+                    if (item.id !== 'lasso') {
+                      setSelectedStrokeIds([]);
+                      setSelectedPageIndex(null);
+                    }
+                  }}
+                  className={cx(
+                    'flex size-9 items-center justify-center rounded-xl transition-all',
+                    active
+                      ? 'bg-[#1d63ff] text-white shadow-md shadow-blue-600/25'
+                      : darkBackdrop
+                        ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+                  )}
+                >
+                  <Icon className="size-4" />
+                </button>
+              );
+            })}
+
+            {/* Shape Snap Toggle */}
+            <button
+              type="button"
+              title="Shape Snap (Auto-snap lines, circles & rectangles)"
+              onClick={() => setShapeSnap((s) => !s)}
+              className={cx(
+                'flex size-9 items-center justify-center rounded-xl transition-all',
+                shapeSnap
+                  ? 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-400/50'
+                  : darkBackdrop
+                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+              )}
+            >
+              <Shapes className="size-4" />
+            </button>
+
+            <div
+              className={cx(
+                'h-6 w-px md:h-px md:w-6 mx-0.5 md:my-0.5',
+                darkBackdrop ? 'bg-white/12' : 'bg-slate-300',
+              )}
+            />
+
+            {/* Image / Slide Upload */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUploadImage}
+              className="hidden"
+            />
+            <button
+              type="button"
+              title="Upload Image / Slide"
+              onClick={() => fileInputRef.current?.click()}
+              className={cx(
+                'flex size-9 items-center justify-center rounded-xl transition-colors',
+                darkBackdrop
+                  ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+              )}
+            >
+              <ImagePlus className="size-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={handleUndo}
+              title="Undo (Ctrl+Z)"
+              className="flex size-9 items-center justify-center rounded-xl transition-colors disabled:opacity-35 hover:bg-white/10"
+            >
+              <Undo2 className="size-4" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={handleRedo}
+              title="Redo (Ctrl+Shift+Z)"
+              className="flex size-9 items-center justify-center rounded-xl transition-colors disabled:opacity-35 hover:bg-white/10"
+            >
+              <Redo2 className="size-4" />
+            </button>
+          </div>
+
+          {/* Color & Stroke Pill next to / under dock */}
+          {(tool === 'pen' || tool === 'highlighter' || tool === 'text') && (
+            <div
+              className={cx(
+                'pointer-events-auto mt-2 hidden md:flex flex-col items-center gap-1.5 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl',
+                darkBackdrop
+                  ? 'border-white/14 bg-[#111522]/92'
+                  : 'border-slate-300 bg-white/92',
+              )}
+            >
+              {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
+                const selected =
+                  tool === 'highlighter' ? highlightColor === c : inkColor === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() =>
+                      tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
+                    }
+                    className={cx(
+                      'size-5 rounded-full border border-white/25 transition-transform',
+                      selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#111522]',
+                    )}
+                    style={{ backgroundColor: c }}
+                  />
+                );
+              })}
+
+              {tool !== 'text' && (
+                <div className="pt-1 border-t border-white/12 flex flex-col items-center gap-1">
+                  {(tool === 'highlighter' ? [12, 18, 28] : [2, 3.5, 6]).map((sz) => {
+                    const active =
+                      tool === 'highlighter'
+                        ? highlighterSize === sz
+                        : penSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() =>
+                          tool === 'highlighter'
+                            ? setHighlighterSize(sz)
+                            : setPenSize(sz)
+                        }
+                        className={cx(
+                          'flex size-6 items-center justify-center rounded-lg',
+                          active
+                            ? 'bg-blue-500/20 text-blue-400'
+                            : 'opacity-65 hover:opacity-100',
+                        )}
+                      >
+                        <span
+                          className="rounded-full bg-current"
+                          style={{
+                            width: Math.min(14, Math.max(4, sz * 1.4)),
+                            height: Math.min(14, Math.max(4, sz * 1.4)),
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
+
+        {/* Scrollable Multi-Page Vertical Viewport */}
+        <main
+          ref={scrollViewportRef}
+          onScroll={handleViewportScroll}
+          className={cx(
+            'flex-1 overflow-auto p-3 pb-28 sm:p-6 md:pb-16 custom-scrollbar transition-[padding] duration-300',
+            isFullscreen ? 'pt-4 sm:pt-4' : 'pt-16 sm:pt-17',
+          )}
+        >
+          <div className="w-max min-w-full mx-auto flex flex-col items-center gap-6">
+            {/* Compact Top Page Indicator Pill */}
+            <div
+              onMouseEnter={handleChromeEnter}
+              onMouseLeave={handleChromeLeave}
+              className={cx(
+                'sticky top-0 z-20 flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-3 py-1.5 shadow-lg backdrop-blur-xl transition-all duration-300 ease-out',
+                showChrome
+                  ? 'translate-y-0 opacity-100'
+                  : '-translate-y-4 opacity-0 pointer-events-none',
+                barSurface,
+              )}
+            >
+              <button
+                type="button"
+                disabled={activePageIndex === 0}
+                onClick={() => scrollToPage(Math.max(0, activePageIndex - 1))}
+                className="flex size-7 items-center justify-center rounded-lg opacity-80 hover:opacity-100 disabled:opacity-30"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+              <span className="flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+                <Layers className="size-3.5 text-blue-500" />
+                Page {activePageIndex + 1} / {pages.length}
+              </span>
+              <button
+                type="button"
+                disabled={activePageIndex >= pages.length - 1}
+                onClick={() =>
+                  scrollToPage(Math.min(pages.length - 1, activePageIndex + 1))
+                }
+                className="flex size-7 items-center justify-center rounded-lg opacity-80 hover:opacity-100 disabled:opacity-30"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+
+              <div className="h-4 w-px bg-current opacity-15" />
+
+              <button
+                type="button"
+                onClick={handleAddPage}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-500 hover:bg-blue-500/12"
+              >
+                <FilePlus2 className="size-3.5" />
+                <span>Add Page</span>
+              </button>
+
+              {pages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleDeletePage(activePageIndex)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rose-500 hover:bg-rose-500/12"
+                >
+                  <Trash2 className="size-3" />
+                  <span>Delete Page</span>
+                </button>
+              )}
+            </div>
+
+            {/* Vertical Continuous Page Stack */}
+            {pages.map((page, idx) => (
+              <StudyPageSheet
+                key={page.id}
+                page={page}
+                pageIndex={idx}
+                zoomScale={zoomScale}
+                darkPaper={darkPaper}
+                darkBackdrop={darkBackdrop}
+                tool={tool}
+                isActivePage={idx === activePageIndex}
+                imageVersion={imageVersion}
+                imageCache={imageCacheRef.current}
+                activeStrokeRef={activeStrokeRef}
+                lassoPolygonRef={lassoPolygonRef}
+                laserRef={laserRef}
+                selectedStrokeIds={selectedStrokeIds}
+                isSelectedPage={selectedPageIndex === idx}
+                editingTextBox={editingTextBox}
+                activeCommentId={activeCommentId}
+                renderTick={renderTick}
+                hidePageStrip={isFullscreen}
+                inputMode={inputMode}
+                onRegisterCanvasRef={(i, el) => {
+                  canvasRefs.current[i] = el;
+                }}
+                onRegisterContainerRef={(i, el) => {
+                  pageContainerRefs.current[i] = el;
+                }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onToggleBookmark={(i) =>
+                  pushHistoryAndMutatePage(i, (p) => ({
+                    ...p,
+                    isBookmarked: !p.isBookmarked,
+                  }))
+                }
+                onChangeEditingText={(text) =>
+                  setEditingTextBox((prev) => (prev ? { ...prev, text } : null))
+                }
+                onCancelEditingText={() => setEditingTextBox(null)}
+                onCommitEditingText={commitTextBox}
+                onSelectComment={(_i, cid) => setActiveCommentId(cid)}
+                onUpdateComment={(i, cid, patch) =>
+                  pushHistoryAndMutatePage(i, (p) => ({
+                    ...p,
+                    comments: (p.comments ?? []).map((c) =>
+                      c.id === cid ? { ...c, ...patch } : c,
+                    ),
+                  }))
+                }
+                onDeleteComment={(i, cid) => {
+                  pushHistoryAndMutatePage(i, (p) => ({
+                    ...p,
+                    comments: (p.comments ?? []).filter((c) => c.id !== cid),
+                  }));
+                  setActiveCommentId(null);
+                }}
+                onDeleteSelectedStrokes={handleDeleteSelectedStrokes}
+                onClearSelection={() => {
+                  setSelectedStrokeIds([]);
+                  setSelectedPageIndex(null);
+                }}
+              />
+            ))}
+
+            {/* Inline + Add Study Page Card below the last page */}
+            <button
+              type="button"
+              onClick={handleAddPage}
+              style={{ width: Math.round(BASE_DISPLAY_WIDTH * zoomScale) }}
+              className={cx(
+                'flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed py-6 text-sm font-semibold transition-all',
+                darkBackdrop
+                  ? 'border-white/15 bg-white/3 text-slate-300 hover:border-blue-400/50 hover:bg-blue-500/10 hover:text-white'
+                  : 'border-slate-300 bg-white/60 text-slate-700 hover:border-blue-500 hover:bg-blue-50 hover:text-blue-700',
+              )}
+            >
+              <Plus className="size-4" />
+              <span>Add Study Page</span>
+            </button>
+          </div>
+        </main>
+
+        {/* Floating Bottom-Center Input / Palm Rejection Mode Pill + Info Popover */}
+        <div
+          className={cx(
+            'fixed bottom-16 left-4 md:bottom-5 md:left-1/2 md:-translate-x-1/2 z-30 flex items-center gap-1 rounded-2xl border p-1 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-out',
+            isFullscreen
+              ? 'translate-y-2 opacity-0 pointer-events-none'
+              : 'translate-y-0 opacity-95 hover:opacity-100',
+            barSurface,
+          )}
+        >
+          {(
+            [
+              {
+                id: 'stylus',
+                label: 'Stylus',
+                icon: PenTool,
+                title:
+                  'Native Stylus (Apple Pencil / S Pen) — Ignores palm/touch & enables 1-finger scroll',
+              },
+              {
+                id: 'universal',
+                label: 'Universal',
+                icon: ShieldCheck,
+                title:
+                  'Universal Palm Guard — Smart contact-size & multi-touch palm filter for passive styluses',
+              },
+              {
+                id: 'touch',
+                label: 'Hand Draw',
+                icon: Hand,
+                title: 'Hand Drawing — Draw freely with finger or stylus',
+              },
+            ] as const
+          ).map((mode) => {
+            const Icon = mode.icon;
+            const active = inputMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                title={mode.title}
+                onClick={() => handleSelectInputMode(mode.id)}
+                className={cx(
+                  'inline-flex h-7 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold transition-all',
+                  active
+                    ? 'bg-[#1d63ff] text-white shadow-sm shadow-blue-600/25'
+                    : darkBackdrop
+                      ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-950',
+                )}
+              >
+                <Icon className="size-3.5" />
+                <span className="hidden sm:inline">{mode.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="h-4 w-px bg-current opacity-15 mx-0.5" />
+
+          <button
+            type="button"
+            aria-label="How palm rejection modes work"
+            aria-expanded={isInputInfoOpen}
+            title="How Palm Rejection Modes Work"
+            onClick={() => setIsInputInfoOpen((o) => !o)}
+            className={cx(
+              'flex size-7 items-center justify-center rounded-xl transition-colors',
+              isInputInfoOpen
+                ? 'bg-cyan-500/20 text-cyan-400'
+                : darkBackdrop
+                  ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-950',
+            )}
+          >
+            <Info className="size-3.5" />
+          </button>
+
+          {isInputInfoOpen && !isFullscreen && (
+            <div
+              className={cx(
+                'absolute bottom-full left-0 md:left-1/2 md:-translate-x-1/2 mb-2.5 w-80 sm:w-96 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl td-popover-enter',
+                barSurface,
+              )}
+            >
+              <div className="flex items-center justify-between mb-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold">
+                  <Info className="size-4 text-cyan-500" />
+                  <span>Input &amp; Palm Rejection Modes</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsInputInfoOpen(false)}
+                  className="rounded-lg p-1 opacity-70 hover:opacity-100"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5 text-[11px] leading-relaxed">
+                <div className="rounded-xl border border-current/10 p-2.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-blue-500 mb-0.5">
+                    <PenTool className="size-3.5" />
+                    <span>1. Native Stylus (Apple Pencil / S Pen)</span>
+                  </div>
+                  <p className="opacity-80">
+                    Draws only from active stylus signals (<code className="font-mono">pen</code>).
+                    Palm &amp; finger touches never leave marks and let you scroll with 1 finger
+                    or pinch-zoom with 2 fingers right on the PDF.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-current/10 p-2.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-emerald-500 mb-0.5">
+                    <ShieldCheck className="size-3.5" />
+                    <span>2. Universal Palm Guard (Passive Styluses)</span>
+                  </div>
+                  <p className="opacity-80">
+                    Built for universal capacitive pens that browsers see as touch. Filters out
+                    wide palm contacts (<code className="font-mono">&ge;26px</code>), picks the
+                    smaller tip when 2 touches overlap, and cancels settling palm blobs within 120ms.
+                    Works best on Android Chrome &amp; Windows touch; iPad Safari often hides exact
+                    contact size so accuracy varies there.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-current/10 p-2.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-amber-500 mb-0.5">
+                    <Hand className="size-3.5" />
+                    <span>3. Hand Draw (Finger / Touch)</span>
+                  </div>
+                  <p className="opacity-80">
+                    Allows drawing freely with your finger, mouse, or any stylus. Use 2 fingers
+                    together to pinch-zoom and pan.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Floating Bottom-Right Inner-Page Zoom Pill */}
+        <div
+          onMouseEnter={handleChromeEnter}
+          onMouseLeave={handleChromeLeave}
+          className={cx(
+            'fixed bottom-16 right-4 md:bottom-5 md:right-5 z-30 flex items-center gap-1 rounded-2xl border px-2 py-1 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-out',
+            showSummaryDrawer && 'md:right-100',
+            showChrome
+              ? 'translate-y-0 opacity-100'
+              : 'translate-y-2 opacity-0 pointer-events-none',
+            barSurface,
+          )}
+        >
+          <button
+            type="button"
+            onClick={() =>
+              setZoomScale((z) =>
+                Math.max(0.45, Number((z - 0.15).toFixed(2))),
+              )
+            }
+            title="Zoom out"
+            className="flex size-7 items-center justify-center rounded-lg hover:bg-white/10"
+          >
+            <Minus className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomScale(1)}
+            title="Reset zoom to 100%"
+            className="min-w-[3.2rem] rounded-lg px-1.5 py-1 text-center text-xs font-semibold tabular-nums hover:bg-white/10"
+          >
+            {Math.round(zoomScale * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setZoomScale((z) =>
+                Math.min(3.5, Number((z + 0.15).toFixed(2))),
+              )
+            }
+            title="Zoom in"
+            className="flex size-7 items-center justify-center rounded-lg hover:bg-white/10"
+          >
+            <Plus className="size-3.5" />
+          </button>
+          <div className="h-4 w-px bg-current opacity-15 mx-0.5" />
+          <button
+            type="button"
+            onClick={handleFitZoom}
+            title="Fit page width"
+            className="rounded-lg px-2 py-1 text-[11px] font-semibold text-blue-500 hover:bg-blue-500/12"
+          >
+            Fit
+          </button>
+        </div>
+
+        {/* AI Summary Side Drawer */}
+        {isSummaryOpen && !isFullscreen && (
+          <aside
+            onMouseEnter={handleChromeEnter}
+            onMouseLeave={handleChromeLeave}
+            className={cx(
+              'absolute inset-y-0 right-0 z-30 w-80 sm:w-96 border-s backdrop-blur-xl shadow-2xl flex flex-col transition-all duration-300 ease-out',
+              showChrome && 'pt-14',
+              showSummaryDrawer
+                ? 'translate-x-0 opacity-100'
+                : 'translate-x-full opacity-0 pointer-events-none',
+              barSurface,
+            )}
+          >
+            <div className="flex items-center justify-between border-b border-inherit px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="size-4 text-indigo-400" />
+                <span className="text-sm font-semibold">AI Study Summary</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSummaryOpen(false)}
+                className="rounded-lg p-1 opacity-70 hover:opacity-100"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
+              {aiSummary ? (
+                <div className="rounded-2xl border border-indigo-400/25 bg-indigo-500/10 p-3.5 text-xs whitespace-pre-wrap leading-relaxed">
+                  {aiSummary}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-inherit p-4 text-center text-xs opacity-70">
+                  Run AI Summarize to distill your handwritten strokes, text boxes, and highlights into active-recall cues.
+                </div>
+              )}
+
+              {aiSummary && (
+                <button
+                  type="button"
+                  disabled={isGeneratingCards}
+                  onClick={handleGenerateFlashcards}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d63ff] px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-500 disabled:opacity-50"
+                >
+                  <Wand2 className="size-3.5" />
+                  <span>
+                    {isGeneratingCards
+                      ? 'Generating Cards...'
+                      : 'Generate Flashcards from Summary'}
+                  </span>
+                </button>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+};

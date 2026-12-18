@@ -29,17 +29,35 @@ class NoteMasonryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
     final accent = note.color.accentFor(c.isDark);
+    final isChecklist = note.noteType == NoteType.checklist;
+    final checklistAccent = accent ?? c.emerald;
+    final isPdf = note.isStudyCanvas &&
+        (note.canvasData?['sourcePdfName']?.toString().trim().isNotEmpty ??
+            false);
+
     final cardBorder = isSelected
         ? c.accent
-        : (accent?.withValues(alpha: 0.35) ?? c.glassCardBorder);
+        : isChecklist
+            ? checklistAccent.withValues(alpha: c.isDark ? 0.36 : 0.28)
+            : (accent?.withValues(alpha: 0.35) ?? c.glassCardBorder);
 
-    return GestureDetector(
-      onLongPress: onLongPress,
-      child: FinanceGlassCard(
-        onTap: onTap,
-        borderRadius: 16,
-        borderColor: cardBorder,
-        tintGradient: accent != null
+    final Gradient? cardTint = isChecklist
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: c.isDark
+                ? [
+                    checklistAccent.withValues(alpha: 0.16),
+                    const Color(0xFF0F172A).withValues(alpha: 0.45),
+                    checklistAccent.withValues(alpha: 0.05),
+                  ]
+                : [
+                    checklistAccent.withValues(alpha: 0.10),
+                    Colors.white.withValues(alpha: 0.85),
+                    checklistAccent.withValues(alpha: 0.03),
+                  ],
+          )
+        : (accent != null
             ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -48,7 +66,20 @@ class NoteMasonryCard extends StatelessWidget {
                   accent.withValues(alpha: 0.02),
                 ],
               )
-            : null,
+            : null);
+
+    final totalChecks = note.checklist.length;
+    final doneChecks = note.checklist.where((e) => e.checked).length;
+    final checkProgress =
+        totalChecks > 0 ? (doneChecks / totalChecks).clamp(0.0, 1.0) : 0.0;
+
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: FinanceGlassCard(
+        onTap: onTap,
+        borderRadius: 16,
+        borderColor: cardBorder,
+        tintGradient: cardTint,
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -63,6 +94,40 @@ class NoteMasonryCard extends StatelessWidget {
                     accentColor: accent ?? c.accent,
                     height: 132,
                   ),
+                  if (isPdf)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE11D48).withValues(alpha: 0.90),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              LucideIcons.fileText,
+                              size: 9.5,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'PDF',
+                              style: FinanceTypography.mono(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   Positioned(
                     top: 6,
                     right: 6,
@@ -116,6 +181,15 @@ class NoteMasonryCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (note.isImportant)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, top: 2),
+                    child: Icon(
+                      LucideIcons.star,
+                      size: 13,
+                      color: c.amber,
+                    ),
+                  ),
                 if (note.isPinned)
                   Padding(
                     padding: const EdgeInsets.only(left: 4, top: 2),
@@ -150,23 +224,94 @@ class NoteMasonryCard extends StatelessWidget {
               ),
             ],
 
-            // Google Keep Checklist Preview
-            if (note.noteType == NoteType.checklist &&
-                note.checklist.isNotEmpty) ...[
+            // Upgraded Checklist Preview with mini progress bar & rounded checkboxes
+            if (isChecklist && note.checklist.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: checklistAccent.withValues(
+                        alpha: c.isDark ? 0.18 : 0.12,
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: checklistAccent.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      '$doneChecks/$totalChecks',
+                      style: FinanceTypography.mono(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: checklistAccent,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        height: 4.5,
+                        color: c.isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : c.bgTertiary,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: checkProgress,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [checklistAccent, c.cyan],
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               for (final item in note.checklist.take(4))
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
+                  padding: const EdgeInsets.only(bottom: 5),
                   child: Row(
                     children: [
-                      Icon(
-                        item.checked
-                            ? LucideIcons.checkSquare
-                            : LucideIcons.square,
-                        size: 13,
-                        color: item.checked ? c.textTertiary : (accent ?? c.accent),
+                      Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: item.checked
+                              ? checklistAccent
+                              : (c.isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : Colors.white),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: item.checked
+                                ? checklistAccent
+                                : c.textTertiary.withValues(alpha: 0.65),
+                            width: 1.3,
+                          ),
+                        ),
+                        child: item.checked
+                            ? const Icon(
+                                LucideIcons.check,
+                                size: 10,
+                                color: Colors.white,
+                              )
+                            : null,
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 7),
                       Expanded(
                         child: Text(
                           item.text,
@@ -174,12 +319,16 @@ class NoteMasonryCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
+                            fontWeight: item.checked
+                                ? FontWeight.w400
+                                : FontWeight.w500,
                             decoration: item.checked
                                 ? TextDecoration.lineThrough
                                 : null,
+                            decorationColor: c.textTertiary,
                             color: item.checked
                                 ? c.textTertiary
-                                : c.textSecondary,
+                                : c.textPrimary,
                           ),
                         ),
                       ),
@@ -189,7 +338,11 @@ class NoteMasonryCard extends StatelessWidget {
               if (note.checklist.length > 4)
                 Text(
                   '+${note.checklist.length - 4} more items',
-                  style: TextStyle(fontSize: 10.5, color: c.textTertiary),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w500,
+                    color: c.textTertiary,
+                  ),
                 ),
             ] else if (note.content.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -203,6 +356,68 @@ class NoteMasonryCard extends StatelessWidget {
                   fontSize: 12.5,
                   color: c.textSecondary,
                   height: 1.4,
+                ),
+              ),
+            ],
+
+            // Marked Snippet Highlight (if present)
+            if (note.markedSnippet != null &&
+                note.markedSnippet!.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: c.amberSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border(
+                    left: BorderSide(color: c.amber, width: 2.5),
+                  ),
+                ),
+                child: Text(
+                  note.markedSnippet!.trim(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+
+            // AI Summary Pill (if present)
+            if (note.aiSummary != null &&
+                note.aiSummary!.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(
+                  color: c.accentSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: c.accent.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(LucideIcons.sparkles, size: 11, color: c.accent),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        note.aiSummary!.trim().replaceAll('\n', ' '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.accent,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

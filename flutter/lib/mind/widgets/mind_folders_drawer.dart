@@ -9,71 +9,328 @@ import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
+import '../models/note_item.dart';
 import '../providers/mind_providers.dart';
 
-/// Push-canvas side drawer matching `PlannerViewsDrawer` with Saber-style
-/// unlimited nested study folders, smart views, and Light/Dark toggle.
-class MindFoldersDrawer extends ConsumerWidget {
-  const MindFoldersDrawer({super.key, required this.onClose});
+const Color _kExplorerActiveBlue = Color(0xFF1D63FF);
 
-  final VoidCallback onClose;
+const List<String> _kFolderColorHexes = [
+  '#8b5cf6',
+  '#3b82f6',
+  '#10b981',
+  '#f59e0b',
+  '#f43f5e',
+  '#06b6d4',
+];
+
+Color _parseFolderColor(String raw, Color fallback) {
+  final clean = raw.trim().replaceFirst('#', '');
+  if (clean.length == 6) {
+    final val = int.tryParse('FF$clean', radix: 16);
+    if (val != null) return Color(val);
+  } else if (clean.length == 8) {
+    final val = int.tryParse(clean, radix: 16);
+    if (val != null) return Color(val);
+  }
+  return fallback;
+}
+
+bool _isPdfNote(NoteItem note) {
+  if (!note.isStudyCanvas) return false;
+  final pdfName = note.canvasData?['sourcePdfName']?.toString().trim();
+  return pdfName != null && pdfName.isNotEmpty;
+}
+
+/// Tree-Line File Explorer Sidebar & Mobile Push Drawer.
+/// Renders "All Mind Items", compact smart views, searchable nested folder tree
+/// with painted vertical guide lines, colored status dots, inline files/PDFs,
+/// quick `+ Subfolder / Subject` and `+ Upload PDF` actions, and Light/Dark toggle.
+class MindFoldersDrawer extends ConsumerStatefulWidget {
+  const MindFoldersDrawer({
+    super.key,
+    required this.onClose,
+    this.onOpenNote,
+    this.onUploadPdfToFolder,
+    this.isEmbeddedSidebar = false,
+    this.presetSubjects = const [],
+    this.onCustomSubject,
+  });
+
+  final VoidCallback? onClose;
+  final ValueChanged<NoteItem>? onOpenNote;
+  final ValueChanged<NoteFolder>? onUploadPdfToFolder;
+  final bool isEmbeddedSidebar;
+  final List<String> presetSubjects;
+  final VoidCallback? onCustomSubject;
+
+  @override
+  ConsumerState<MindFoldersDrawer> createState() => _MindFoldersDrawerState();
+}
+
+class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
+  final TextEditingController _filterCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _filterCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _promptCreateFolder(
-    BuildContext context,
-    WidgetRef ref, {
+    BuildContext context, {
     String? parentFolderId,
     String? parentName,
+    String dialogTitle = 'New Study Folder',
+    String hintText = 'e.g. University, Second Term, Calculus...',
   }) async {
+    final capturedTheme = Theme.of(context);
     final c = FinanceColors.of(context);
     final ctrl = TextEditingController();
-    final name = await showDialog<String>(
+    String selectedColor = _kFolderColorHexes[
+        parentFolderId == null ? 1 : 0];
+    String? chosenParentId = parentFolderId;
+    final allFolders =
+        ref.read(mindFoldersProvider).valueOrNull ?? const <NoteFolder>[];
+
+    final result = await showDialog<({String name, String color, String? parentId})>(
       context: context,
-      builder: (dlgCtx) => AlertDialog(
-        backgroundColor: c.bgPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          parentName != null ? 'Subfolder in "$parentName"' : 'New Study Folder',
-          style: FinanceTypography.display(fontSize: 15.5, color: c.textPrimary),
-        ),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            hintText: 'e.g. Semester 4, Calculus, Physics...',
+      builder: (dlgCtx) => Theme(
+        data: capturedTheme,
+        child: StatefulBuilder(
+          builder: (sbCtx, setDlgState) => AlertDialog(
+            backgroundColor: c.bgPrimary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            title: Text(
+              parentName != null ? 'Subfolder in "$parentName"' : dialogTitle,
+              style: FinanceTypography.display(
+                fontSize: 15.5,
+                color: c.textPrimary,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(hintText: hintText),
+                ),
+                if (parentFolderId == null && allFolders.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'PARENT FOLDER (OPTIONAL)',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                      color: c.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String?>(
+                    initialValue: chosenParentId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Top-level (Root)'),
+                      ),
+                      for (final f in allFolders)
+                        DropdownMenuItem<String?>(
+                          value: f.id,
+                          child: Text(
+                            f.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (val) =>
+                        setDlgState(() => chosenParentId = val),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  'STATUS DOT COLOR',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                    color: c.textTertiary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (final hex in _kFolderColorHexes)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: GestureDetector(
+                          onTap: () =>
+                              setDlgState(() => selectedColor = hex),
+                          child: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: _parseFolderColor(hex, c.accent),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: selectedColor == hex
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                width: 2.2,
+                              ),
+                              boxShadow: selectedColor == hex
+                                  ? [
+                                      BoxShadow(
+                                        color: _parseFolderColor(hex, c.accent)
+                                            .withValues(alpha: 0.55),
+                                        blurRadius: 8,
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dlgCtx).pop(),
+                child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+              ),
+              BoardButton(
+                label: 'Create',
+                height: 36,
+                onPressed: () => Navigator.of(dlgCtx).pop((
+                  name: ctrl.text.trim(),
+                  color: selectedColor,
+                  parentId: chosenParentId,
+                )),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dlgCtx).pop(),
-            child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
-          ),
-          BoardButton(
-            label: 'Create',
-            height: 36,
-            onPressed: () => Navigator.of(dlgCtx).pop(ctrl.text.trim()),
-          ),
-        ],
       ),
     );
     ctrl.dispose();
-    if (name == null || name.isEmpty) return;
+    if (result == null || result.name.isEmpty || !mounted) return;
 
     await ref.read(mindFoldersProvider.notifier).createFolder(
-          name: name,
-          parentFolderId: parentFolderId,
+          name: result.name,
+          parentFolderId: result.parentId,
+          color: result.color,
         );
   }
 
+  Future<void> _confirmDeleteFolder(
+    BuildContext context,
+    NoteFolder folder,
+  ) async {
+    final capturedTheme = Theme.of(context);
+    final c = FinanceColors.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => Theme(
+        data: capturedTheme,
+        child: AlertDialog(
+          backgroundColor: c.bgPrimary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Text(
+            'Delete "${folder.name}"?',
+            style: FinanceTypography.display(
+              fontSize: 15.5,
+              color: c.textPrimary,
+            ),
+          ),
+          content: Text(
+            'Subfolders inside will also be removed. Notes inside stay safe in All Mind Items.',
+            style: TextStyle(fontSize: 13, color: c.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(false),
+              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: c.rose),
+              onPressed: () => Navigator.of(dlgCtx).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await ref.read(mindFoldersProvider.notifier).deleteFolder(folder.id);
+    }
+  }
+
+  bool _folderMatchesQuery(
+    NoteFolder folder,
+    String query,
+    Map<String?, List<NoteFolder>> childrenByParent,
+    Map<String, List<NoteItem>> notesByFolder,
+  ) {
+    if (query.isEmpty) return true;
+    if (folder.name.toLowerCase().contains(query)) return true;
+    final directNotes = notesByFolder[folder.id] ?? const <NoteItem>[];
+    for (final n in directNotes) {
+      if (_noteMatchesQuery(n, query)) return true;
+    }
+    final children = childrenByParent[folder.id] ?? const <NoteFolder>[];
+    for (final child in children) {
+      if (_folderMatchesQuery(child, query, childrenByParent, notesByFolder)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _noteMatchesQuery(NoteItem note, String query) {
+    if (query.isEmpty) return true;
+    if (note.title.toLowerCase().contains(query)) return true;
+    if (note.studySubject != null &&
+        note.studySubject!.toLowerCase().contains(query)) {
+      return true;
+    }
+    final pdfName = note.canvasData?['sourcePdfName']?.toString().toLowerCase();
+    if (pdfName != null && pdfName.contains(query)) return true;
+    return false;
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = FinanceColors.of(context);
     final activeView = ref.watch(mindActiveViewProvider);
     final activeFolderId = ref.watch(mindSelectedFolderIdProvider);
-    final folders = ref.watch(mindFoldersProvider).valueOrNull ?? const <NoteFolder>[];
-    final counts = ref.watch(mindNotesProvider).valueOrNull?.counts ?? const MindCounts();
+    final activeNoteId = ref.watch(mindActiveNoteIdProvider);
+    final selectedSubject = ref.watch(mindSelectedSubjectProvider);
+    final folders =
+        ref.watch(mindFoldersProvider).valueOrNull ?? const <NoteFolder>[];
+    final bundle = ref.watch(mindNotesProvider).valueOrNull;
+    final counts = bundle?.counts ?? const MindCounts();
+    final treeNotes = ref.watch(mindTreeNotesProvider).valueOrNull ??
+        (bundle?.notes ?? const <NoteItem>[]);
     final themeMode = ref.watch(financeThemeModeProvider);
-    final isDark = themeMode == ThemeMode.dark;
+    final isDark = c.isDark;
+
+    final query = _filterCtrl.text.trim().toLowerCase();
 
     // Group folders by parentFolderId for recursive nested tree rendering
     final childrenByParent = <String?, List<NoteFolder>>{};
@@ -81,118 +338,521 @@ class MindFoldersDrawer extends ConsumerWidget {
       childrenByParent.putIfAbsent(f.parentFolderId, () => []).add(f);
     }
 
+    // Group active non-trashed notes by folderId
+    final notesByFolder = <String, List<NoteItem>>{};
+    for (final n in treeNotes) {
+      if (n.isTrashed || n.isArchived) continue;
+      final fid = n.folderId;
+      if (fid != null && fid.isNotEmpty) {
+        notesByFolder.putIfAbsent(fid, () => []).add(n);
+      }
+    }
+
+    final rootFolders = (childrenByParent[null] ?? const <NoteFolder>[])
+        .where(
+          (f) => _folderMatchesQuery(
+            f,
+            query,
+            childrenByParent,
+            notesByFolder,
+          ),
+        )
+        .toList();
+
+    final isAllActive = activeFolderId == null &&
+        activeNoteId == null &&
+        activeView == MindView.all;
+
+    final sidebarBg = isDark
+        ? (widget.isEmbeddedSidebar
+            ? const Color(0xFF0A0D14)
+            : const Color(0xFF0B0E17))
+        : c.canvasBg;
+
     return Container(
-      color: c.canvasBg,
+      decoration: BoxDecoration(
+        color: sidebarBg,
+        border: widget.isEmbeddedSidebar
+            ? Border(
+                right: BorderSide(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : c.separator,
+                ),
+              )
+            : null,
+      ),
       child: SafeArea(
+        right: !widget.isEmbeddedSidebar,
         child: Column(
           children: [
+            // ── Explorer Header ─────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 10, 10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
               child: Row(
                 children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: _kExplorerActiveBlue.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: _kExplorerActiveBlue.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Icon(
+                      LucideIcons.brain,
+                      size: 15,
+                      color: Color(0xFF60A5FA),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'MIND & STUDY',
+                          'MIND EXPLORER',
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.85,
-                            color: c.textTertiary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.9,
+                            color: isDark
+                                ? const Color(0xFFE2E8F0)
+                                : c.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 2),
                         Text(
-                          '${counts.all} active notes · ${counts.study} canvases',
+                          '${counts.all} items · ${counts.study} canvases',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w600,
-                            color: c.accent,
+                            color: isDark
+                                ? const Color(0xFF60A5FA)
+                                : c.accent,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  TdPressable(
-                    onTap: onClose,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: c.bgSecondary,
+                  if (!widget.isEmbeddedSidebar && widget.onClose != null)
+                    TdPressable(
+                      onTap: widget.onClose!,
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : c.bgSecondary,
+                        ),
+                        child: Icon(
+                          LucideIcons.x,
+                          size: 14,
+                          color: isDark ? Colors.white : c.textSecondary,
+                        ),
                       ),
-                      child: Icon(LucideIcons.x, size: 15, color: c.textSecondary),
                     ),
-                  ),
                 ],
+              ),
+            ),
+
+            // ── Search / Filter Input ───────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.05)
+                      : c.bgPrimary,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : c.borderButton,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.search,
+                      size: 13.5,
+                      color: isDark
+                          ? const Color(0xFF94A3B8)
+                          : c.textTertiary,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: TextField(
+                        controller: _filterCtrl,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white : c.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Jump or filter folders/files...',
+                          hintStyle: TextStyle(
+                            fontSize: 11.5,
+                            color: isDark
+                                ? const Color(0xFF64748B)
+                                : c.textTertiary,
+                          ),
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                    if (_filterCtrl.text.isNotEmpty)
+                      GestureDetector(
+                        onTap: () {
+                          _filterCtrl.clear();
+                          setState(() {});
+                        },
+                        child: Icon(
+                          LucideIcons.x,
+                          size: 13,
+                          color: isDark
+                              ? const Color(0xFF94A3B8)
+                              : c.textTertiary,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
 
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                 children: [
-                  for (final v in MindView.values)
-                    _buildViewTile(
-                      c: c,
-                      view: v,
-                      count: counts.countForView(v),
-                      isActive: activeFolderId == null && activeView == v,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        ref.read(mindSelectedFolderIdProvider.notifier).state = null;
-                        ref.read(mindActiveViewProvider.notifier).state = v;
-                        onClose();
-                      },
+                  // ── All Mind Items Hero Pill (#1D63FF active) ─────
+                  TdPressable(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      ref.read(mindSelectedFolderIdProvider.notifier).state =
+                          null;
+                      ref.read(mindActiveNoteIdProvider.notifier).state = null;
+                      ref.read(mindActiveViewProvider.notifier).state =
+                          MindView.all;
+                      ref.read(mindSelectedNoteIdsProvider.notifier).state =
+                          <String>{};
+                      if (!widget.isEmbeddedSidebar) widget.onClose?.call();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isAllActive
+                            ? _kExplorerActiveBlue
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.04)
+                                : c.bgSecondary),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isAllActive
+                              ? _kExplorerActiveBlue
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : c.borderButton),
+                        ),
+                        boxShadow: isAllActive
+                            ? [
+                                BoxShadow(
+                                  color: _kExplorerActiveBlue.withValues(
+                                    alpha: 0.34,
+                                  ),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            LucideIcons.layers,
+                            size: 15,
+                            color: isAllActive
+                                ? Colors.white
+                                : (isDark
+                                    ? const Color(0xFF93C5FD)
+                                    : c.accent),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              'All Mind Items',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: isAllActive
+                                    ? Colors.white
+                                    : (isDark
+                                        ? Colors.white
+                                        : c.textPrimary),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isAllActive
+                                  ? Colors.white.withValues(alpha: 0.22)
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : c.bgTertiary),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${counts.all}',
+                              style: FinanceTypography.mono(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: isAllActive
+                                    ? Colors.white
+                                    : (isDark
+                                        ? const Color(0xFFCBD5E1)
+                                        : c.textSecondary),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
 
-                  const SizedBox(height: 10),
-                  Divider(height: 1, color: c.separator),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
 
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Row(
+                  // ── Compact Smart Views Grid ──────────────────────
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: [
+                      for (final v in MindView.values)
+                        if (v != MindView.all)
+                          _buildSmartViewChip(
+                            c: c,
+                            isDark: isDark,
+                            view: v,
+                            count: counts.countForView(v),
+                            isActive: activeFolderId == null &&
+                                activeNoteId == null &&
+                                activeView == v,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(mindSelectedFolderIdProvider.notifier)
+                                  .state = null;
+                              ref
+                                  .read(mindActiveNoteIdProvider.notifier)
+                                  .state = null;
+                              ref.read(mindActiveViewProvider.notifier).state =
+                                  v;
+                              ref
+                                  .read(mindSelectedNoteIdsProvider.notifier)
+                                  .state = <String>{};
+                              if (!widget.isEmbeddedSidebar) {
+                                widget.onClose?.call();
+                              }
+                            },
+                          ),
+                    ],
+                  ),
+
+                  // ── Study Subject Presets + Add Subject ───────────
+                  if (widget.presetSubjects.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Divider(
+                      height: 1,
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : c.separator,
+                    ),
+                    const SizedBox(height: 9),
+                    Row(
                       children: [
                         Expanded(
                           child: Text(
-                            'NESTED STUDY FOLDERS',
+                            'SUBJECTS',
                             style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.8,
-                              color: c.textTertiary,
+                              color: isDark
+                                  ? const Color(0xFF94A3B8)
+                                  : c.textTertiary,
                             ),
                           ),
                         ),
                         TdPressable(
-                          onTap: () => _promptCreateFolder(context, ref),
+                          onTap: () => _promptCreateFolder(
+                            context,
+                            dialogTitle: 'Add Subject Category',
+                            hintText: 'e.g. Calculus, Physics, Anatomy...',
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.emerald.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(
+                                color: c.emerald.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.plus,
+                                  size: 11,
+                                  color: c.emerald,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'Add Subject',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.emerald,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 5,
+                      children: [
+                        for (final s in widget.presetSubjects)
+                          _subjectPill(
+                            c: c,
+                            isDark: isDark,
+                            label: s,
+                            isActive: selectedSubject == s &&
+                                activeView == MindView.study,
+                            onTap: () {
+                              ref
+                                  .read(mindSelectedSubjectProvider.notifier)
+                                  .state = s;
+                              ref
+                                  .read(mindSelectedFolderIdProvider.notifier)
+                                  .state = null;
+                              ref
+                                  .read(mindActiveNoteIdProvider.notifier)
+                                  .state = null;
+                              ref.read(mindActiveViewProvider.notifier).state =
+                                  MindView.study;
+                              if (!widget.isEmbeddedSidebar) {
+                                widget.onClose?.call();
+                              }
+                            },
+                          ),
+                        if (widget.onCustomSubject != null)
+                          _subjectPill(
+                            c: c,
+                            isDark: isDark,
+                            label: 'Filter...',
+                            isActive: selectedSubject != null &&
+                                !widget.presetSubjects.contains(selectedSubject),
+                            onTap: () {
+                              ref
+                                  .read(mindSelectedFolderIdProvider.notifier)
+                                  .state = null;
+                              ref.read(mindActiveViewProvider.notifier).state =
+                                  MindView.study;
+                              widget.onCustomSubject!();
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+
+                  const SizedBox(height: 11),
+                  Divider(
+                    height: 1,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : c.separator,
+                  ),
+                  const SizedBox(height: 10),
+
+                  // ── Nested Folder Tree Header ─────────────────────
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'FOLDERS & FILES',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                              color: isDark
+                                  ? const Color(0xFF94A3B8)
+                                  : c.textTertiary,
+                            ),
+                          ),
+                        ),
+                        TdPressable(
+                          onTap: () => _promptCreateFolder(context),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: c.accentSoft,
+                              color: _kExplorerActiveBlue.withValues(
+                                alpha: 0.16,
+                              ),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: c.accent.withValues(alpha: 0.35),
+                                color: _kExplorerActiveBlue.withValues(
+                                  alpha: 0.38,
+                                ),
                               ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(LucideIcons.folderPlus, size: 13, color: c.accent),
+                                Icon(
+                                  LucideIcons.folderPlus,
+                                  size: 12.5,
+                                  color: isDark
+                                      ? const Color(0xFF60A5FA)
+                                      : _kExplorerActiveBlue,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   'Folder',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.accent,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? const Color(0xFF93C5FD)
+                                        : _kExplorerActiveBlue,
                                   ),
                                 ),
                               ],
@@ -204,53 +864,97 @@ class MindFoldersDrawer extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
 
-                  for (final root in childrenByParent[null] ?? const <NoteFolder>[])
-                    _NestedFolderNode(
+                  for (final root in rootFolders)
+                    _TreeFolderNode(
                       folder: root,
-                      depth: 0,
                       childrenByParent: childrenByParent,
+                      notesByFolder: notesByFolder,
                       activeFolderId: activeFolderId,
+                      activeNoteId: activeNoteId,
+                      searchQuery: query,
                       c: c,
-                      onSelect: (f) {
+                      isDark: isDark,
+                      folderMatchesQuery: _folderMatchesQuery,
+                      noteMatchesQuery: _noteMatchesQuery,
+                      onSelectFolder: (f) {
                         HapticFeedback.selectionClick();
-                        ref.read(mindSelectedFolderIdProvider.notifier).state = f.id;
-                        onClose();
+                        ref.read(mindActiveNoteIdProvider.notifier).state =
+                            null;
+                        ref.read(mindSelectedFolderIdProvider.notifier).state =
+                            f.id;
+                        if (!widget.isEmbeddedSidebar) widget.onClose?.call();
                       },
-                      onToggleCollapse: (f) =>
-                          ref.read(mindFoldersProvider.notifier).toggleCollapse(f),
+                      onSelectNote: (n) {
+                        HapticFeedback.selectionClick();
+                        ref.read(mindActiveNoteIdProvider.notifier).state =
+                            n.id;
+                        if (n.folderId != null) {
+                          ref
+                              .read(mindSelectedFolderIdProvider.notifier)
+                              .state = n.folderId;
+                        }
+                        if (!widget.isEmbeddedSidebar) widget.onClose?.call();
+                        widget.onOpenNote?.call(n);
+                      },
+                      onToggleCollapse: (f) => ref
+                          .read(mindFoldersProvider.notifier)
+                          .toggleCollapse(f),
                       onAddSubfolder: (f) => _promptCreateFolder(
                         context,
-                        ref,
                         parentFolderId: f.id,
                         parentName: f.name,
                       ),
-                      onDelete: (f) =>
-                          ref.read(mindFoldersProvider.notifier).deleteFolder(f.id),
+                      onUploadPdf: widget.onUploadPdfToFolder == null
+                          ? null
+                          : (f) {
+                              if (!widget.isEmbeddedSidebar) {
+                                widget.onClose?.call();
+                              }
+                              widget.onUploadPdfToFolder!(f);
+                            },
+                      onDeleteFolder: (f) => _confirmDeleteFolder(context, f),
                     ),
 
-                  if ((childrenByParent[null] ?? const []).isEmpty)
+                  if (rootFolders.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
                       child: Text(
-                        'Create nested folders by subject or semester.',
-                        style: TextStyle(fontSize: 12, color: c.textTertiary),
+                        query.isNotEmpty
+                            ? 'No folders or files match "$query".'
+                            : 'Create nested folders (e.g. University -> Second Term -> Calculus).',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isDark
+                              ? const Color(0xFF94A3B8)
+                              : c.textTertiary,
+                        ),
                       ),
                     ),
 
                   const SizedBox(height: 14),
-                  Divider(height: 1, color: c.separator),
-                  const SizedBox(height: 12),
+                  Divider(
+                    height: 1,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : c.separator,
+                  ),
+                  const SizedBox(height: 10),
 
                   Text(
                     'APPEARANCE',
                     style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 0.8,
-                      color: c.textTertiary,
+                      color: isDark
+                          ? const Color(0xFF94A3B8)
+                          : c.textTertiary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 7),
                   BoardSegmentedControl<ThemeMode>(
                     value: themeMode,
                     items: const [
@@ -274,40 +978,53 @@ class MindFoldersDrawer extends ConsumerWidget {
               ),
             ),
 
-            Divider(height: 1, color: c.separator),
+            Divider(
+              height: 1,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : c.separator,
+            ),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               child: TdPressable(
                 onTap: () {
-                  onClose();
+                  if (!widget.isEmbeddedSidebar) widget.onClose?.call();
                   context.go('/home');
                 },
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
+                    horizontal: 12,
+                    vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: c.bgSecondary,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.borderButton),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.05)
+                        : c.bgSecondary,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.10)
+                          : c.borderButton,
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
                         isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
-                        size: 15,
-                        color: c.textPrimary,
+                        size: 14,
+                        color: isDark ? Colors.white : c.textPrimary,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 7),
                       Text(
-                        'Back to LifeSolver Hub',
+                        widget.isEmbeddedSidebar
+                            ? 'LifeSolver Hub'
+                            : 'Back to LifeSolver Hub',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
+                          color: isDark ? Colors.white : c.textPrimary,
                         ),
                       ),
                     ],
@@ -321,8 +1038,50 @@ class MindFoldersDrawer extends ConsumerWidget {
     );
   }
 
-  Widget _buildViewTile({
+  Widget _subjectPill({
     required FinanceColors c,
+    required bool isDark,
+    required String label,
+    required bool isActive,
+    required VoidCallback onTap,
+  }) {
+    return TdPressable(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: isActive
+              ? _kExplorerActiveBlue
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : c.bgPrimary),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: isActive
+                ? _kExplorerActiveBlue
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : c.borderButton),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+            color: isActive
+                ? Colors.white
+                : (isDark ? const Color(0xFFE2E8F0) : c.textSecondary),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSmartViewChip({
+    required FinanceColors c,
+    required bool isDark,
     required MindView view,
     required int count,
     required bool isActive,
@@ -333,184 +1092,505 @@ class MindFoldersDrawer extends ConsumerWidget {
       MindView.notes => LucideIcons.stickyNote,
       MindView.study => LucideIcons.penTool,
       MindView.flashcards => LucideIcons.sparkles,
+      MindView.mcq => LucideIcons.listChecks,
+      MindView.important => LucideIcons.bookmarkCheck,
       MindView.pinned => LucideIcons.pin,
       MindView.archived => LucideIcons.archive,
       MindView.trash => LucideIcons.trash2,
     };
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: TdPressable(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: isActive ? c.bgSecondary : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isActive ? c.borderButton : Colors.transparent,
+    return TdPressable(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 5.5),
+        decoration: BoxDecoration(
+          color: isActive
+              ? _kExplorerActiveBlue
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : c.bgSecondary),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: isActive
+                ? _kExplorerActiveBlue
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : c.borderButton),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 12.5,
+              color: isActive
+                  ? Colors.white
+                  : (isDark ? const Color(0xFF94A3B8) : c.textSecondary),
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isActive ? c.accent : c.textSecondary,
+            const SizedBox(width: 5),
+            Text(
+              view.label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                color: isActive
+                    ? Colors.white
+                    : (isDark ? const Color(0xFFE2E8F0) : c.textSecondary),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  view.label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                    color: isActive ? c.textPrimary : c.textSecondary,
-                  ),
+            ),
+            if (count > 0) ...[
+              const SizedBox(width: 4),
+              Text(
+                '$count',
+                style: FinanceTypography.mono(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: isActive
+                      ? Colors.white.withValues(alpha: 0.85)
+                      : (isDark ? const Color(0xFF60A5FA) : c.textTertiary),
                 ),
               ),
-              if (count > 0)
-                Text(
-                  '$count',
-                  style: FinanceTypography.mono(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isActive ? c.accent : c.textTertiary,
-                  ),
-                ),
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _NestedFolderNode extends StatelessWidget {
-  const _NestedFolderNode({
+class _TreeFolderNode extends StatelessWidget {
+  const _TreeFolderNode({
     required this.folder,
-    required this.depth,
     required this.childrenByParent,
+    required this.notesByFolder,
     required this.activeFolderId,
+    required this.activeNoteId,
+    required this.searchQuery,
     required this.c,
-    required this.onSelect,
+    required this.isDark,
+    required this.folderMatchesQuery,
+    required this.noteMatchesQuery,
+    required this.onSelectFolder,
+    required this.onSelectNote,
     required this.onToggleCollapse,
     required this.onAddSubfolder,
-    required this.onDelete,
+    required this.onUploadPdf,
+    required this.onDeleteFolder,
   });
 
   final NoteFolder folder;
-  final int depth;
   final Map<String?, List<NoteFolder>> childrenByParent;
+  final Map<String, List<NoteItem>> notesByFolder;
   final String? activeFolderId;
+  final String? activeNoteId;
+  final String searchQuery;
   final FinanceColors c;
-  final ValueChanged<NoteFolder> onSelect;
+  final bool isDark;
+  final bool Function(
+    NoteFolder,
+    String,
+    Map<String?, List<NoteFolder>>,
+    Map<String, List<NoteItem>>,
+  ) folderMatchesQuery;
+  final bool Function(NoteItem, String) noteMatchesQuery;
+  final ValueChanged<NoteFolder> onSelectFolder;
+  final ValueChanged<NoteItem> onSelectNote;
   final ValueChanged<NoteFolder> onToggleCollapse;
   final ValueChanged<NoteFolder> onAddSubfolder;
-  final ValueChanged<NoteFolder> onDelete;
+  final ValueChanged<NoteFolder>? onUploadPdf;
+  final ValueChanged<NoteFolder> onDeleteFolder;
 
   @override
   Widget build(BuildContext context) {
-    final children = childrenByParent[folder.id] ?? const <NoteFolder>[];
-    final isActive = activeFolderId == folder.id;
+    final allChildFolders = childrenByParent[folder.id] ?? const <NoteFolder>[];
+    final childFolders = searchQuery.isEmpty
+        ? allChildFolders
+        : allChildFolders
+            .where(
+              (f) => folderMatchesQuery(
+                f,
+                searchQuery,
+                childrenByParent,
+                notesByFolder,
+              ),
+            )
+            .toList();
+
+    final allDirectNotes = notesByFolder[folder.id] ?? const <NoteItem>[];
+    final directNotes = searchQuery.isEmpty
+        ? allDirectNotes
+        : allDirectNotes
+            .where((n) => noteMatchesQuery(n, searchQuery))
+            .toList();
+
+    final hasChildren = childFolders.isNotEmpty || directNotes.isNotEmpty;
+    final isExpanded = searchQuery.isNotEmpty || !folder.isCollapsed;
+    final isActive = activeFolderId == folder.id && activeNoteId == null;
+    final statusDotColor = _parseFolderColor(folder.color, c.accent);
+    final displayCount = allDirectNotes.isNotEmpty
+        ? allDirectNotes.length
+        : folder.noteCount;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.only(left: depth * 14.0, bottom: 2),
-          child: TdPressable(
-            onTap: () => onSelect(folder),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(8, 7, 4, 7),
-              decoration: BoxDecoration(
-                color: isActive ? c.bgSecondary : Colors.transparent,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(
-                  color: isActive ? c.borderButton : Colors.transparent,
+          padding: const EdgeInsets.only(bottom: 2),
+          child: GestureDetector(
+            onLongPress: () => onDeleteFolder(folder),
+            child: TdPressable(
+              onTap: () => onSelectFolder(folder),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                padding: const EdgeInsets.fromLTRB(5, 6, 4, 6),
+                decoration: BoxDecoration(
+                  color: isActive ? _kExplorerActiveBlue : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: isActive
+                      ? [
+                          BoxShadow(
+                            color: _kExplorerActiveBlue.withValues(alpha: 0.28),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
                 ),
-              ),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: children.isNotEmpty
-                        ? () => onToggleCollapse(folder)
-                        : null,
-                    child: Icon(
-                      children.isEmpty
-                          ? LucideIcons.folder
-                          : (folder.isCollapsed
-                              ? LucideIcons.folder
-                              : LucideIcons.folderOpen),
-                      size: 15,
-                      color: isActive ? c.accent : c.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      folder.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                        color: isActive ? c.textPrimary : c.textSecondary,
-                      ),
-                    ),
-                  ),
-                  if (folder.noteCount > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Text(
-                        '${folder.noteCount}',
-                        style: FinanceTypography.mono(
-                          fontSize: 10.5,
-                          color: c.textTertiary,
+                child: Row(
+                  children: [
+                    // Expand/collapse chevron
+                    GestureDetector(
+                      onTap: () => onToggleCollapse(folder),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          isExpanded
+                              ? LucideIcons.chevronDown
+                              : LucideIcons.chevronRight,
+                          size: 13,
+                          color: isActive
+                              ? Colors.white
+                              : (hasChildren
+                                  ? (isDark
+                                      ? const Color(0xFF94A3B8)
+                                      : c.textSecondary)
+                                  : (isDark
+                                      ? const Color(0xFF475569)
+                                      : c.textTertiary)),
                         ),
                       ),
                     ),
-                  GestureDetector(
-                    onTap: () => onAddSubfolder(folder),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        LucideIcons.folderPlus,
-                        size: 13,
-                        color: c.textTertiary,
+                    const SizedBox(width: 3),
+                    // Colored status dot (●)
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: isActive ? Colors.white : statusDotColor,
+                        shape: BoxShape.circle,
+                        boxShadow: isActive
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: statusDotColor.withValues(alpha: 0.45),
+                                  blurRadius: 4,
+                                ),
+                              ],
                       ),
                     ),
-                  ),
-                  GestureDetector(
-                    onTap: () => onDelete(folder),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        LucideIcons.trash2,
-                        size: 13,
-                        color: c.textTertiary,
+                    const SizedBox(width: 6),
+                    // Folder icon
+                    Icon(
+                      isExpanded && hasChildren
+                          ? LucideIcons.folderOpen
+                          : LucideIcons.folder,
+                      size: 14,
+                      color: isActive
+                          ? Colors.white
+                          : (isDark
+                              ? const Color(0xFFCBD5E1)
+                              : c.textSecondary),
+                    ),
+                    const SizedBox(width: 6),
+                    // Folder label
+                    Expanded(
+                      child: Text(
+                        folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight:
+                              isActive ? FontWeight.w700 : FontWeight.w600,
+                          color: isActive
+                              ? Colors.white
+                              : (isDark ? Colors.white : c.textPrimary),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    if (displayCount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(right: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5.5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? Colors.white.withValues(alpha: 0.22)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : c.bgTertiary),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$displayCount',
+                          style: FinanceTypography.mono(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: isActive
+                                ? Colors.white
+                                : (isDark
+                                    ? const Color(0xFFCBD5E1)
+                                    : c.textSecondary),
+                          ),
+                        ),
+                      ),
+                    // Quick + Subfolder / Subject
+                    Tooltip(
+                      message: 'Add Subfolder / Subject',
+                      child: GestureDetector(
+                        onTap: () => onAddSubfolder(folder),
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(
+                            LucideIcons.folderPlus,
+                            size: 12.5,
+                            color: isActive
+                                ? Colors.white.withValues(alpha: 0.92)
+                                : (isDark
+                                    ? const Color(0xFF94A3B8)
+                                    : c.textTertiary),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Quick + Upload PDF
+                    if (onUploadPdf != null)
+                      Tooltip(
+                        message: 'Upload PDF to folder',
+                        child: GestureDetector(
+                          onTap: () => onUploadPdf!(folder),
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.all(3),
+                            child: Icon(
+                              LucideIcons.fileUp,
+                              size: 12.5,
+                              color: isActive
+                                  ? Colors.white.withValues(alpha: 0.92)
+                                  : (isDark
+                                      ? const Color(0xFFFDA4AF)
+                                      : c.rose),
+                            ),
+                          ),
+                        ),
+                      ),
+                    // Delete folder
+                    Tooltip(
+                      message: 'Delete folder',
+                      child: GestureDetector(
+                        onTap: () => onDeleteFolder(folder),
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(
+                            LucideIcons.trash2,
+                            size: 12,
+                            color: isActive
+                                ? Colors.white.withValues(alpha: 0.85)
+                                : (isDark
+                                    ? const Color(0xFF64748B)
+                                    : c.textTertiary),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        if (!folder.isCollapsed)
-          for (final child in children)
-            _NestedFolderNode(
-              folder: child,
-              depth: depth + 1,
-              childrenByParent: childrenByParent,
-              activeFolderId: activeFolderId,
-              c: c,
-              onSelect: onSelect,
-              onToggleCollapse: onToggleCollapse,
-              onAddSubfolder: onAddSubfolder,
-              onDelete: onDelete,
+        // Expanded children (subfolders + files) connected by vertical 1px guide line
+        if (isExpanded && hasChildren)
+          Container(
+            margin: const EdgeInsets.only(left: 11, bottom: 3),
+            padding: const EdgeInsets.only(left: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : c.separator,
+                  width: 1.2,
+                ),
+              ),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final child in childFolders)
+                  _TreeFolderNode(
+                    folder: child,
+                    childrenByParent: childrenByParent,
+                    notesByFolder: notesByFolder,
+                    activeFolderId: activeFolderId,
+                    activeNoteId: activeNoteId,
+                    searchQuery: searchQuery,
+                    c: c,
+                    isDark: isDark,
+                    folderMatchesQuery: folderMatchesQuery,
+                    noteMatchesQuery: noteMatchesQuery,
+                    onSelectFolder: onSelectFolder,
+                    onSelectNote: onSelectNote,
+                    onToggleCollapse: onToggleCollapse,
+                    onAddSubfolder: onAddSubfolder,
+                    onUploadPdf: onUploadPdf,
+                    onDeleteFolder: onDeleteFolder,
+                  ),
+                for (final note in directNotes)
+                  _TreeFileRow(
+                    note: note,
+                    isActive: activeNoteId == note.id,
+                    c: c,
+                    isDark: isDark,
+                    onTap: () => onSelectNote(note),
+                  ),
+              ],
+            ),
+          ),
       ],
+    );
+  }
+}
+
+class _TreeFileRow extends StatelessWidget {
+  const _TreeFileRow({
+    required this.note,
+    required this.isActive,
+    required this.c,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final NoteItem note;
+  final bool isActive;
+  final FinanceColors c;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPdf = _isPdfNote(note);
+    final isStudy = note.isStudyCanvas;
+    final isChecklist = note.noteType == NoteType.checklist;
+
+    final IconData icon;
+    final Color iconColor;
+    if (isPdf) {
+      icon = LucideIcons.fileText;
+      iconColor = const Color(0xFFF43F5E);
+    } else if (isStudy) {
+      icon = LucideIcons.penTool;
+      iconColor = const Color(0xFFA78BFA);
+    } else if (isChecklist) {
+      icon = LucideIcons.checkSquare;
+      iconColor = const Color(0xFF34D399);
+    } else {
+      icon = LucideIcons.file;
+      iconColor = const Color(0xFF38BDF8);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: TdPressable(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5.5),
+          decoration: BoxDecoration(
+            color: isActive ? _kExplorerActiveBlue : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: isActive
+                ? [
+                    BoxShadow(
+                      color: _kExplorerActiveBlue.withValues(alpha: 0.25),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 13.5,
+                color: isActive ? Colors.white : iconColor,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  note.title.trim().isEmpty ? 'Untitled' : note.title.trim(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                    color: isActive
+                        ? Colors.white
+                        : (isDark ? const Color(0xFFE2E8F0) : c.textPrimary),
+                  ),
+                ),
+              ),
+              if (isPdf)
+                Container(
+                  margin: const EdgeInsets.only(left: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : const Color(0xFFF43F5E).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: isActive
+                          ? Colors.white.withValues(alpha: 0.4)
+                          : const Color(0xFFF43F5E).withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    'PDF',
+                    style: FinanceTypography.mono(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      color: isActive
+                          ? Colors.white
+                          : const Color(0xFFFDA4AF),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

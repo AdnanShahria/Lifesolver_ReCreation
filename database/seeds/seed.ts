@@ -243,10 +243,7 @@ export async function seed(db: ReturnType<typeof drizzle>) {
     }
   ]).onConflictDoNothing();
 
-  await db.insert(schema.flashcardsTable).values([
-    { id: 'fc_seed_01', userId, front: 'What does the Spectral Theorem guarantee for a real symmetric matrix A?', back: 'A has only real eigenvalues and can be orthogonally diagonalized as A = QΛQᵀ.', deckName: 'MATH 204', repetitions: 0, interval: 1, easeFactor: 2.5, nextReviewDate: isoOffset(0), noteId: 'note_seed_cornell_01' },
-    { id: 'fc_seed_02', userId, front: 'What quorum size does Raft require for leader election in an N-node cluster?', back: 'Strict majority: floor(N / 2) + 1 nodes.', deckName: 'CS 402', repetitions: 0, interval: 1, easeFactor: 2.5, nextReviewDate: isoOffset(0), noteId: null }
-  ]).onConflictDoNothing();
+  // Flashcards remain user-created so the Cards tab stays clean until created.
 
   console.log('✅ LifeSolver Database seed complete.');
 }

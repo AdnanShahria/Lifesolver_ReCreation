@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:path_drawing/path_drawing.dart';
 
@@ -5,6 +10,245 @@ import '../models/mind_enums.dart';
 import '../models/study_canvas_models.dart';
 import 'saber_color_utils.dart';
 import 'shape_detector.dart';
+
+/// Bounded in-memory decoded [ui.Image] cache so multi-page PDF rasters and
+/// embedded diagrams paint smoothly at 120Hz without re-decoding base64 on every stroke.
+class StudyImageCache {
+  StudyImageCache._();
+
+  static const int _maxEntries = 36;
+  static final Map<String, ui.Image> _cache = <String, ui.Image>{};
+  static final Map<String, Future<ui.Image?>> _inflight =
+      <String, Future<ui.Image?>>{};
+
+  static ui.Image? getCached(String src) {
+    final hit = _cache.remove(src);
+    if (hit != null) {
+      _cache[src] = hit;
+    }
+    return hit;
+  }
+
+  static void _put(String src, ui.Image image) {
+    _cache.remove(src);
+    _cache[src] = image;
+    if (_cache.length > _maxEntries) {
+      final oldestKey = _cache.keys.first;
+      _cache.remove(oldestKey);
+    }
+  }
+
+  static Uint8List? decodeDataUriBytes(String src) {
+    if (!src.startsWith('data:image/')) return null;
+    final idx = src.indexOf('base64,');
+    final b64 = idx >= 0 ? src.substring(idx + 7) : src;
+    try {
+      return base64Decode(b64);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<ui.Image?> loadAndCache(
+    String src, {
+    Uint8List? predecodedBytes,
+  }) async {
+    final existing = getCached(src);
+    if (existing != null) return existing;
+
+    final pending = _inflight[src];
+    if (pending != null) return pending;
+
+    final future = _decodeInternal(src, predecodedBytes: predecodedBytes);
+    _inflight[src] = future;
+    try {
+      final image = await future;
+      if (image != null) {
+        _put(src, image);
+      }
+      return image;
+    } finally {
+      _inflight.remove(src);
+    }
+  }
+
+  static Future<ui.Image?> _decodeInternal(
+    String src, {
+    Uint8List? predecodedBytes,
+  }) async {
+    final bytes = predecodedBytes ?? decodeDataUriBytes(src);
+    if (bytes == null || bytes.isEmpty) return null;
+    try {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// High-performance decoded image layer for PDF pages and study diagrams.
+class StudyImageLayer extends StatefulWidget {
+  const StudyImageLayer({
+    super.key,
+    required this.urlOrBase64,
+    this.smartInvert = false,
+    this.fit = BoxFit.contain,
+  });
+
+  final String urlOrBase64;
+  final bool smartInvert;
+  final BoxFit fit;
+
+  @override
+  State<StudyImageLayer> createState() => _StudyImageLayerState();
+}
+
+class _StudyImageLayerState extends State<StudyImageLayer> {
+  ui.Image? _image;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveImage();
+  }
+
+  @override
+  void didUpdateWidget(covariant StudyImageLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.urlOrBase64 != widget.urlOrBase64) {
+      _resolveImage();
+    }
+  }
+
+  Future<void> _resolveImage() async {
+    final src = widget.urlOrBase64;
+    final cached = StudyImageCache.getCached(src);
+    if (cached != null) {
+      if (mounted) {
+        setState(() {
+          _image = cached;
+          _failed = false;
+        });
+      }
+      return;
+    }
+
+    if (!src.startsWith('data:image/')) {
+      if (mounted) {
+        setState(() {
+          _image = null;
+          _failed = false;
+        });
+      }
+      return;
+    }
+
+    final decoded = await StudyImageCache.loadAndCache(src);
+    if (!mounted || widget.urlOrBase64 != src) return;
+    setState(() {
+      _image = decoded;
+      _failed = decoded == null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final src = widget.urlOrBase64;
+    if (_image != null) {
+      return CustomPaint(
+        painter: _StudyDecodedImagePainter(
+          image: _image!,
+          smartInvert: widget.smartInvert,
+          fit: widget.fit,
+        ),
+      );
+    }
+
+    if (!src.startsWith('data:image/') && src.isNotEmpty) {
+      final netImg = Image.network(
+        src,
+        fit: widget.fit,
+        errorBuilder: (_, __, ___) => const _StudyImagePlaceholder(failed: true),
+      );
+      if (!widget.smartInvert) return netImg;
+      return ColorFiltered(
+        colorFilter: const ColorFilter.matrix(_kSmartInvertMatrix),
+        child: netImg,
+      );
+    }
+
+    return _StudyImagePlaceholder(failed: _failed);
+  }
+}
+
+const List<double> _kSmartInvertMatrix = <double>[
+  -1, 0, 0, 0, 255,
+  0, -1, 0, 0, 255,
+  0, 0, -1, 0, 255,
+  0, 0, 0, 1, 0,
+];
+
+class _StudyImagePlaceholder extends StatelessWidget {
+  const _StudyImagePlaceholder({this.failed = false});
+
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.grey.withValues(alpha: 0.08),
+      ),
+      child: Center(
+        child: failed
+            ? const Icon(Icons.broken_image_outlined, size: 28, color: Colors.grey)
+            : const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+      ),
+    );
+  }
+}
+
+class _StudyDecodedImagePainter extends CustomPainter {
+  const _StudyDecodedImagePainter({
+    required this.image,
+    required this.smartInvert,
+    required this.fit,
+  });
+
+  final ui.Image image;
+  final bool smartInvert;
+  final BoxFit fit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final imgSize = Size(image.width.toDouble(), image.height.toDouble());
+    final fitted = applyBoxFit(fit, imgSize, size);
+    final srcRect = Alignment.center.inscribe(fitted.source, Offset.zero & imgSize);
+    final dstRect = Alignment.center.inscribe(fitted.destination, Offset.zero & size);
+
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    if (smartInvert) {
+      paint.colorFilter = const ColorFilter.matrix(_kSmartInvertMatrix);
+    }
+    canvas.drawImageRect(image, srcRect, dstRect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _StudyDecodedImagePainter oldDelegate) {
+    return oldDelegate.image != image ||
+        oldDelegate.smartInvert != smartInvert ||
+        oldDelegate.fit != fit;
+  }
+}
 
 /// Saber-inspired layered vector canvas painter:
 /// 1. Smart Composited Highlighters (saveLayer + BlendMode.darken/lighten, never muddy on overlap)
@@ -25,6 +269,9 @@ class StudyCanvasPainter extends CustomPainter {
     required this.pageIndex,
     required this.totalPages,
     this.showPageIndicator = true,
+    this.pdfPageNumber,
+    this.isBookmarked = false,
+    this.outlineTitle,
   });
 
   final bool invert;
@@ -38,6 +285,9 @@ class StudyCanvasPainter extends CustomPainter {
   final int pageIndex;
   final int totalPages;
   final bool showPageIndicator;
+  final int? pdfPageNumber;
+  final bool isBookmarked;
+  final String? outlineTitle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -90,10 +340,13 @@ class StudyCanvasPainter extends CustomPainter {
     }
 
     // 7. Page indicator badge in corner
-    if (showPageIndicator && totalPages > 1) {
+    if (showPageIndicator && (totalPages > 1 || pdfPageNumber != null)) {
+      final badgeLabel = pdfPageNumber != null
+          ? 'PDF p.$pdfPageNumber · ${pageIndex + 1} / $totalPages'
+          : '${pageIndex + 1} / $totalPages';
       final tp = TextPainter(
         text: TextSpan(
-          text: '${pageIndex + 1} / $totalPages',
+          text: badgeLabel,
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,

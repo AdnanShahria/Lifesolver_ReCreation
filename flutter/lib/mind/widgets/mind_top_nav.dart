@@ -66,6 +66,24 @@ class _MindViewMeta {
       darkBg: Color(0x2EFBBF24),
     ),
     _MindViewMeta(
+      view: MindView.mcq,
+      label: 'MCQ',
+      icon: LucideIcons.checkCircle,
+      lightAccent: Color(0xFF0891B2),
+      darkAccent: Color(0xFF22D3EE),
+      lightBg: Color(0x2406B6D4),
+      darkBg: Color(0x2E22D3EE),
+    ),
+    _MindViewMeta(
+      view: MindView.important,
+      label: 'Important',
+      icon: LucideIcons.star,
+      lightAccent: Color(0xFFD97706),
+      darkAccent: Color(0xFFFBBF24),
+      lightBg: Color(0x24F59E0B),
+      darkBg: Color(0x2EFBBF24),
+    ),
+    _MindViewMeta(
       view: MindView.pinned,
       label: 'Pinned',
       icon: LucideIcons.pin,
@@ -123,7 +141,7 @@ class MindTopNav extends StatelessWidget {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
-          height: 48,
+          height: 50,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
           decoration: BoxDecoration(
             gradient: c.pillSurfaceGradient,
@@ -206,10 +224,8 @@ class MindTopNav extends StatelessWidget {
                       },
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 11),
                         decoration: BoxDecoration(
                           color: isActive ? bg : Colors.transparent,
                           borderRadius: BorderRadius.circular(999),

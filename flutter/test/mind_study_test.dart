@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lifesolver/auth/models/app_user.dart';
+import 'package:lifesolver/auth/models/auth_state.dart';
+import 'package:lifesolver/auth/providers/auth_provider.dart';
 import 'package:lifesolver/finance/theme/finance_theme.dart';
 import 'package:lifesolver/mind/canvas/paper_pattern_painter.dart';
 import 'package:lifesolver/mind/canvas/saber_color_utils.dart';
 import 'package:lifesolver/mind/canvas/shape_detector.dart';
 import 'package:lifesolver/mind/canvas/study_canvas_history.dart';
 import 'package:lifesolver/mind/models/flashcard.dart';
+import 'package:lifesolver/mind/models/mcq_item.dart';
 import 'package:lifesolver/mind/models/mind_enums.dart';
 import 'package:lifesolver/mind/models/note_folder.dart';
 import 'package:lifesolver/mind/models/note_item.dart';
@@ -16,15 +20,37 @@ import 'package:lifesolver/mind/screens/mind_screen.dart';
 import 'package:lifesolver/mind/screens/study_canvas_screen.dart';
 import 'package:lifesolver/mind/services/mind_api_service.dart';
 import 'package:lifesolver/mind/providers/mind_providers.dart';
+import 'package:lifesolver/mind/widgets/flashcards_view.dart';
+import 'package:lifesolver/mind/widgets/important_hub_view.dart';
+import 'package:lifesolver/mind/widgets/mcq_vault_view.dart';
 import 'package:lifesolver/mind/widgets/note_masonry_card.dart';
 
+class _FakeAuthNotifier extends AuthNotifier {
+  @override
+  Future<AuthState> build() async => const AuthState(
+        status: AuthStatus.authenticated,
+        user: AppUser(
+          id: 'usr_test_01',
+          name: 'Adnan',
+          email: 'adnan@orbit.dev',
+          isVerified: true,
+        ),
+        onboardingSeen: true,
+      );
+}
+
 class _FakeMindApiService extends MindApiService {
+  _FakeMindApiService({this.emptyFlashcards = false});
+
+  final bool emptyFlashcards;
+
   @override
   Future<MindNotesBundle> getNotes({
     MindView view = MindView.all,
     String? folderId,
     String? search,
     String? tag,
+    String? studySubject,
   }) async {
     return MindNotesBundle(
       notes: [
@@ -33,8 +59,11 @@ class _FakeMindApiService extends MindApiService {
           title: 'Cornell Calculus',
           noteType: NoteType.studyCanvas,
           paperPattern: PaperPattern.cornell,
-          studySubject: 'MATH 101',
+          studySubject: 'Mathematics',
           isPinned: true,
+          isImportant: true,
+          markedSnippet: 'Spectral Theorem: A = QΛQᵀ',
+          aiSummary: 'Real symmetric matrices are orthogonally diagonalizable.',
           color: MindNoteColor.violet,
         ),
         const NoteItem(
@@ -44,10 +73,22 @@ class _FakeMindApiService extends MindApiService {
           checklist: [
             ChecklistItem(id: 'c1', text: 'Practice proofs', checked: false),
           ],
+          isImportant: true,
           color: MindNoteColor.cyan,
         ),
       ],
-      counts: const MindCounts(all: 2, notes: 1, study: 1, pinned: 1, dueFlashcards: 1),
+      counts: const MindCounts(
+        all: 2,
+        notes: 1,
+        study: 1,
+        pinned: 1,
+        important: 3,
+        importantNotes: 2,
+        importantMcqs: 1,
+        mcqs: 1,
+        dueFlashcards: 1,
+      ),
+      subjects: const ['Mathematics'],
     );
   }
 
@@ -62,16 +103,47 @@ class _FakeMindApiService extends MindApiService {
     String? deckName,
     String? noteId,
   }) async =>
-      const [
-        FlashcardItem(
-          id: 'fc1',
-          front: 'Derivative of sin(x)?',
-          back: 'cos(x)',
-          deckName: 'MATH 101',
-          nextReviewDate: '2026-01-01',
-          isDue: true,
-        ),
-      ];
+      emptyFlashcards
+          ? const []
+          : const [
+              FlashcardItem(
+                id: 'fc1',
+                front: 'Derivative of sin(x)?',
+                back: 'cos(x)',
+                deckName: 'MATH 101',
+                nextReviewDate: '2026-01-01',
+                isDue: true,
+              ),
+            ];
+
+  @override
+  Future<McqVaultBundle> getMcqs({
+    String? partName,
+    String? subject,
+    bool importantOnly = false,
+    String? search,
+  }) async =>
+      const McqVaultBundle(
+        mcqs: [
+          McqItem(
+            id: 'mcq-1',
+            partName: 'Part 1: Linear Algebra',
+            subject: 'Mathematics',
+            question: 'Which property holds for every real symmetric matrix?',
+            options: [
+              'All eigenvalues are real',
+              'Determinant is always 1',
+              'Inverse never exists',
+              'Trace must be zero',
+            ],
+            correctIndex: 0,
+            explanation: 'By the Spectral Theorem, real symmetric matrices have real eigenvalues.',
+            isImportant: true,
+          ),
+        ],
+        parts: ['Part 1: Linear Algebra'],
+        stats: McqStats(total: 1, important: 1, accuracyPct: 100),
+      );
 }
 
 void main() {
@@ -285,7 +357,7 @@ void main() {
       expect(find.text('Study Canvas'), findsOneWidget);
     });
 
-    testWidgets('MindScreen renders Google Keep + Saber Study Hub', (tester) async {
+    testWidgets('MindScreen renders Google Keep + Saber Study Hub and + menu', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -300,6 +372,129 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Study'), findsWidgets);
       expect(find.text('Notes'), findsWidgets);
+
+      // Tap unified + button in bottom action dock
+      await tester.tap(find.byTooltip('Create Note, Checklist, or Study Notebook'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create in Mind'), findsOneWidget);
+      expect(find.text('Quick Note'), findsWidgets);
+      expect(find.text('Checklist'), findsWidgets);
+      expect(find.text('Study Notebook'), findsOneWidget);
+
+      // Open Study Notebook modal and verify Subject presets
+      await tester.tap(find.text('Study Notebook'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Study Notebook'), findsOneWidget);
+      expect(find.text('Mathematics'), findsOneWidget);
+      expect(find.text('Cornell'), findsOneWidget);
+    });
+
+    testWidgets('MindScreen fills Tablet Landscape (1280x800) & Tablet Portrait (768x1024)', (tester) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1.0;
+
+      // Tablet Landscape
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_FakeAuthNotifier.new),
+            mindApiServiceProvider.overrideWithValue(_FakeMindApiService()),
+          ],
+          child: MaterialApp(
+            theme: FinanceTheme.build(Brightness.dark),
+            home: const MindScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('University'), findsWidgets);
+      expect(find.text('Cornell Calculus'), findsWidgets);
+
+      // Tablet Portrait
+      tester.view.physicalSize = const Size(768, 1024);
+      await tester.pumpAndSettle();
+      expect(find.text('Cornell Calculus'), findsWidgets);
+    });
+
+    testWidgets('FlashcardsView empty state shows Obsidian Showcase with zero dummy cards', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_FakeAuthNotifier.new),
+            mindApiServiceProvider.overrideWithValue(
+              _FakeMindApiService(emptyFlashcards: true),
+            ),
+          ],
+          child: MaterialApp(
+            theme: FinanceTheme.build(Brightness.dark),
+            home: const Scaffold(body: FlashcardsView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Create First Card'), findsOneWidget);
+    });
+
+    testWidgets('McqVaultView & ImportantHubView render cleanly', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_FakeAuthNotifier.new),
+            mindApiServiceProvider.overrideWithValue(_FakeMindApiService()),
+          ],
+          child: MaterialApp(
+            theme: FinanceTheme.build(Brightness.dark),
+            home: const Scaffold(body: McqVaultView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Import JSON'), findsOneWidget);
+      expect(find.text('Part 1: Linear Algebra'), findsOneWidget);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith(_FakeAuthNotifier.new),
+            mindApiServiceProvider.overrideWithValue(_FakeMindApiService()),
+          ],
+          child: MaterialApp(
+            theme: FinanceTheme.build(Brightness.dark),
+            home: const Scaffold(body: ImportantHubView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cornell Calculus'), findsWidgets);
+    });
+
+    testWidgets('StudyCanvasScreen wide tablet edge dock & palm rejection build cleanly', (tester) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1280, 800);
+
+      final note = NoteItem(
+        id: 'n-tablet-canvas',
+        title: 'Spectral Theorem Notes',
+        noteType: NoteType.studyCanvas,
+        paperPattern: PaperPattern.cornell,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            mindApiServiceProvider.overrideWithValue(_FakeMindApiService()),
+          ],
+          child: MaterialApp(
+            theme: FinanceTheme.build(Brightness.dark),
+            home: StudyCanvasScreen(initialNote: note),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
     });
 
     test('PaperPatternPainter repaints when pattern changes', () {

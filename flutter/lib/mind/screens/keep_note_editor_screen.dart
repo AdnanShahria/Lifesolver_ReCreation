@@ -12,9 +12,9 @@ import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/mind_enums.dart';
-import '../models/note_folder.dart';
 import '../models/note_item.dart';
 import '../providers/mind_providers.dart';
+import '../widgets/mind_ui_library.dart';
 import 'study_canvas_screen.dart';
 
 /// Google Keep-inspired Quick Note & Checklist Editor styled in LifeSolver's
@@ -38,6 +38,7 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
   late TextEditingController _contentCtrl;
   late TextEditingController _subjectCtrl;
   final TextEditingController _newCheckItemCtrl = TextEditingController();
+  final FocusNode _newCheckItemFocusNode = FocusNode();
   final TextEditingController _newTagCtrl = TextEditingController();
 
   final SpeechToText _speech = SpeechToText();
@@ -49,15 +50,31 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
   late MindNoteColor _color;
   late bool _isPinned;
   late bool _isFavorite;
+  late bool _isImportant;
   late bool _isArchived;
   String? _folderId;
+  String? _aiSummary;
+  String? _markedSnippet;
 
   bool _isListeningVoice = false;
   bool _isUploadingImage = false;
+  bool _isSummarizing = false;
   bool _isSaving = false;
   bool _isDirty = false;
   Timer? _autoSaveTimer;
   String _voicePrefix = '';
+
+  Brightness? _cachedBrightness;
+  ThemeData? _cachedTheme;
+
+  ThemeData _resolveTheme(Brightness brightness) {
+    if (_cachedTheme != null && _cachedBrightness == brightness) {
+      return _cachedTheme!;
+    }
+    _cachedBrightness = brightness;
+    _cachedTheme = FinanceTheme.build(brightness);
+    return _cachedTheme!;
+  }
 
   @override
   void initState() {
@@ -75,8 +92,11 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
     _color = _note.color;
     _isPinned = _note.isPinned;
     _isFavorite = _note.isFavorite;
+    _isImportant = _note.isImportant;
     _isArchived = _note.isArchived;
     _folderId = _note.folderId;
+    _aiSummary = _note.aiSummary;
+    _markedSnippet = _note.markedSnippet;
   }
 
   @override
@@ -87,13 +107,25 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
     _contentCtrl.dispose();
     _subjectCtrl.dispose();
     _newCheckItemCtrl.dispose();
+    _newCheckItemFocusNode.dispose();
     _newTagCtrl.dispose();
     super.dispose();
   }
 
+  bool get _hasDraftContent =>
+      _titleCtrl.text.trim().isNotEmpty ||
+      _contentCtrl.text.trim().isNotEmpty ||
+      _checklist.any((e) => e.text.trim().isNotEmpty) ||
+      _tags.isNotEmpty;
+
   void _markDirty() {
-    _isDirty = true;
     _autoSaveTimer?.cancel();
+    // Don't auto-create empty notes in DB before the user types anything
+    if (_note.id.isEmpty && !_hasDraftContent) {
+      _isDirty = false;
+      return;
+    }
+    _isDirty = true;
     _autoSaveTimer = Timer(const Duration(milliseconds: 1100), () {
       if (mounted) _save(silent: true);
     });
@@ -101,32 +133,98 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
 
   Future<void> _save({bool silent = false}) async {
     if (_isSaving) return;
+    if (_note.id.isEmpty && !_hasDraftContent) {
+      _isDirty = false;
+      return;
+    }
     _autoSaveTimer?.cancel();
-    setState(() => _isSaving = true);
+    if (mounted) setState(() => _isSaving = true);
     try {
-      final updated = await ref.read(mindNotesProvider.notifier).updateNote(
-            _note.id,
-            title: _titleCtrl.text.trim().isEmpty
-                ? 'Untitled Note'
-                : _titleCtrl.text.trim(),
-            content: _contentCtrl.text,
-            noteType: _noteType,
-            folderId: _folderId,
-            clearFolder: _folderId == null,
-            checklist: _checklist,
-            studySubject: _subjectCtrl.text.trim(),
-            tags: _tags,
-            color: _color,
-            isPinned: _isPinned,
-            isFavorite: _isFavorite,
-            isArchived: _isArchived,
-            refreshList: !silent,
-          );
-      _note = updated;
+      final resolvedTitle = _titleCtrl.text.trim().isEmpty
+          ? 'Quick Note'
+          : _titleCtrl.text.trim();
+      final NoteItem saved;
+      if (_note.id.isEmpty) {
+        saved = await ref.read(mindNotesProvider.notifier).createNote(
+              title: resolvedTitle,
+              content: _contentCtrl.text,
+              noteType: _noteType,
+              folderId: _folderId,
+              checklist: _noteType == NoteType.checklist ? _checklist : null,
+              studySubject: _subjectCtrl.text.trim().isEmpty
+                  ? null
+                  : _subjectCtrl.text.trim(),
+              aiSummary: _aiSummary,
+              markedSnippet: _markedSnippet,
+              tags: _tags,
+              color: _color,
+              isPinned: _isPinned,
+              isImportant: _isImportant,
+            );
+      } else {
+        saved = await ref.read(mindNotesProvider.notifier).updateNote(
+              _note.id,
+              title: resolvedTitle,
+              content: _contentCtrl.text,
+              noteType: _noteType,
+              folderId: _folderId,
+              clearFolder: _folderId == null,
+              checklist: _checklist,
+              studySubject: _subjectCtrl.text.trim(),
+              aiSummary: _aiSummary,
+              markedSnippet: _markedSnippet,
+              tags: _tags,
+              color: _color,
+              isPinned: _isPinned,
+              isFavorite: _isFavorite,
+              isImportant: _isImportant,
+              isArchived: _isArchived,
+              refreshList: !silent,
+            );
+      }
+      _note = saved;
+      _aiSummary = saved.aiSummary;
+      _markedSnippet = saved.markedSnippet;
       _isDirty = false;
     } catch (_) {
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _summarizeNote() async {
+    if (_isSummarizing) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (_note.id.isEmpty && !_hasDraftContent) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('Write some note content before summarizing.')),
+      );
+      return;
+    }
+    setState(() => _isSummarizing = true);
+    try {
+      if (_note.id.isEmpty || _isDirty) {
+        await _save(silent: true);
+      }
+      if (!mounted || _note.id.isEmpty) return;
+      final updated = await ref
+          .read(mindNotesProvider.notifier)
+          .summarizeNote(_note.id);
+      if (!mounted) return;
+      setState(() {
+        _note = updated;
+        _aiSummary = updated.aiSummary;
+      });
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('AI Summary ready')),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not summarize note: $err')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSummarizing = false);
     }
   }
 
@@ -200,7 +298,11 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
 
   void _addChecklistItem() {
     final text = _newCheckItemCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      _newCheckItemFocusNode.requestFocus();
+      return;
+    }
+    HapticFeedback.lightImpact();
     setState(() {
       _noteType = NoteType.checklist;
       _checklist.add(
@@ -212,6 +314,9 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
       _newCheckItemCtrl.clear();
     });
     _markDirty();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _newCheckItemFocusNode.requestFocus();
+    });
   }
 
   void _addTag() {
@@ -228,7 +333,15 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
   }
 
   Future<void> _createFlashcardFromNote() async {
-    final c = FinanceColors.of(context);
+    final capturedTheme = _resolveTheme(
+      switch (ref.read(financeThemeModeProvider)) {
+        ThemeMode.dark => Brightness.dark,
+        ThemeMode.light => Brightness.light,
+        ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+      },
+    );
+    final c = capturedTheme.extension<FinanceColors>()!;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final frontCtrl = TextEditingController(text: _titleCtrl.text.trim());
     final backCtrl = TextEditingController(text: _contentCtrl.text.trim());
     final deckCtrl = TextEditingController(
@@ -239,44 +352,47 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (dlgCtx) => AlertDialog(
-        backgroundColor: c.bgPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          'Create SM-2 Flashcard',
-          style: FinanceTypography.display(fontSize: 16, color: c.textPrimary),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: deckCtrl,
-              decoration: const InputDecoration(labelText: 'Deck'),
+      builder: (dlgCtx) => Theme(
+        data: capturedTheme,
+        child: AlertDialog(
+          backgroundColor: c.bgPrimary,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(
+            'Create SM-2 Flashcard',
+            style: FinanceTypography.display(fontSize: 16, color: c.textPrimary),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: deckCtrl,
+                decoration: const InputDecoration(labelText: 'Deck'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: frontCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Question / Front'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: backCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Answer / Back'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(false),
+              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: frontCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'Question / Front'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: backCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Answer / Back'),
+            FilledButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(true),
+              child: const Text('Save Card'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dlgCtx).pop(false),
-            child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dlgCtx).pop(true),
-            child: const Text('Save Card'),
-          ),
-        ],
       ),
     );
 
@@ -296,27 +412,56 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
           noteId: _note.id,
         );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger?.showSnackBar(
       SnackBar(content: Text('Flashcard saved to "$deck"')),
     );
   }
 
   Future<void> _openInStudyCanvas() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     await _save(silent: true);
     if (!mounted) return;
-    final upgraded = await ref.read(mindNotesProvider.notifier).updateNote(
-          _note.id,
-          noteType: NoteType.studyCanvas,
-          paperPattern: _note.paperPattern == PaperPattern.none
-              ? PaperPattern.cornell
-              : _note.paperPattern,
-        );
+    final NoteItem upgraded;
+    if (_note.id.isEmpty) {
+      upgraded = await ref.read(mindNotesProvider.notifier).createNote(
+            title: _titleCtrl.text.trim().isEmpty
+                ? 'Study Notebook'
+                : _titleCtrl.text.trim(),
+            content: _contentCtrl.text,
+            noteType: NoteType.studyCanvas,
+            paperPattern: PaperPattern.cornell,
+            tags: _tags,
+            color: _color == MindNoteColor.defaultColor
+                ? MindNoteColor.violet
+                : _color,
+            isPinned: _isPinned,
+            isImportant: _isImportant,
+          );
+    } else {
+      upgraded = await ref.read(mindNotesProvider.notifier).updateNote(
+            _note.id,
+            noteType: NoteType.studyCanvas,
+            paperPattern: _note.paperPattern == PaperPattern.none
+                ? PaperPattern.cornell
+                : _note.paperPattern,
+          );
+    }
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => StudyCanvasScreen(initialNote: upgraded),
       ),
     );
+  }
+
+  Future<void> _handleBackExit() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_isDirty && (_note.id.isNotEmpty || _hasDraftContent)) {
+      await _save();
+    }
+    if (mounted) {
+      Navigator.of(context).pop(_note);
+    }
   }
 
   @override
@@ -328,11 +473,33 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
       ThemeMode.light => Brightness.light,
       ThemeMode.system => platformBrightness,
     };
-    final financeTheme = FinanceTheme.build(effectiveBrightness);
+    final financeTheme = _resolveTheme(effectiveBrightness);
     final c = financeTheme.extension<FinanceColors>()!;
-    final folders = ref.watch(mindFoldersProvider).valueOrNull ?? const <NoteFolder>[];
 
     final accent = _color.accentFor(c.isDark) ?? c.accent;
+    final checklistAccent =
+        _color == MindNoteColor.defaultColor ? c.emerald : accent;
+    final isChecklistMode =
+        _noteType == NoteType.checklist || _checklist.isNotEmpty;
+    final totalCheckItems = _checklist.length;
+    final doneCheckItems = _checklist.where((e) => e.checked).length;
+    final checkPct = totalCheckItems == 0
+        ? 0
+        : ((doneCheckItems / totalCheckItems) * 100).round();
+    final checkRatio =
+        totalCheckItems == 0 ? 0.0 : doneCheckItems / totalCheckItems;
+
+    final activeCheckEntries = <({int index, ChecklistItem item})>[];
+    final completedCheckEntries = <({int index, ChecklistItem item})>[];
+    for (int i = 0; i < _checklist.length; i++) {
+      final item = _checklist[i];
+      if (item.checked) {
+        completedCheckEntries.add((index: i, item: item));
+      } else {
+        activeCheckEntries.add((index: i, item: item));
+      }
+    }
+
     final imageUrls = _imageMdRegex
         .allMatches(_contentCtrl.text)
         .map((m) => (m.group(2) ?? '').trim())
@@ -345,13 +512,37 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
         canPop: false,
         onPopInvokedWithResult: (didPop, _) async {
           if (didPop) return;
-          if (_isDirty) await _save();
-          if (context.mounted) Navigator.of(context).pop(_note);
+          await _handleBackExit();
         },
         child: Scaffold(
-          backgroundColor: c.canvasBg,
-          body: SafeArea(
-            child: Column(
+          backgroundColor: c.isDark ? const Color(0xFF0D111A) : c.canvasBg,
+          body: Container(
+            decoration: BoxDecoration(
+              gradient: c.isDark
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        const Color(0xFF0D111A),
+                        const Color(0xFF131826),
+                        Color.lerp(
+                          const Color(0xFF0B0F18),
+                          accent,
+                          0.05,
+                        )!,
+                      ],
+                    )
+                  : LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        c.canvasBg,
+                        const Color(0xFFF8FAFC),
+                      ],
+                    ),
+            ),
+            child: SafeArea(
+              child: Column(
               children: [
                 // ── Top Bar ──────────────────────────────────────────
                 Padding(
@@ -365,90 +556,149 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                       children: [
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          icon: Icon(LucideIcons.arrowLeft, size: 18, color: c.textPrimary),
-                          onPressed: () async {
-                            if (_isDirty) await _save();
-                            if (context.mounted) Navigator.of(context).pop(_note);
-                          },
-                        ),
-                        const Spacer(),
-                        if (_isSaving)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Text(
-                              'Saving...',
-                              style: TextStyle(fontSize: 11, color: c.cyan),
-                            ),
-                          ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: _isPinned ? 'Unpin' : 'Pin note',
                           icon: Icon(
-                            LucideIcons.pin,
-                            size: 17,
-                            color: _isPinned ? accent : c.textSecondary,
+                            LucideIcons.arrowLeft,
+                            size: 18,
+                            color: c.textPrimary,
                           ),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _isPinned = !_isPinned);
-                            _markDirty();
-                          },
+                          onPressed: _handleBackExit,
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: _isFavorite ? 'Remove favorite' : 'Favorite',
-                          icon: Icon(
-                            LucideIcons.star,
-                            size: 17,
-                            color: _isFavorite ? c.amber : c.textSecondary,
-                          ),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _isFavorite = !_isFavorite);
-                            _markDirty();
-                          },
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: _isArchived ? 'Unarchive' : 'Archive',
-                          icon: Icon(
-                            LucideIcons.archive,
-                            size: 17,
-                            color: _isArchived ? c.cyan : c.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() => _isArchived = !_isArchived);
-                            _markDirty();
-                          },
-                        ),
-                        TdPressable(
-                          onTap: _openInStudyCanvas,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.accentSoft,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: c.accent.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(LucideIcons.penTool, size: 13, color: c.accent),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Study Canvas',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.accent,
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_isSaving)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Text(
+                                        'Saving...',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: c.cyan,
+                                        ),
+                                      ),
+                                    ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: _isImportant
+                                        ? 'Unmark Important'
+                                        : 'Mark Important',
+                                    icon: Icon(
+                                      LucideIcons.star,
+                                      size: 17,
+                                      color: _isImportant
+                                          ? c.amber
+                                          : c.textSecondary,
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(
+                                        () => _isImportant = !_isImportant,
+                                      );
+                                      _markDirty();
+                                    },
                                   ),
-                                ),
-                              ],
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'AI Summarize',
+                                    icon: _isSummarizing
+                                        ? SizedBox(
+                                            width: 15,
+                                            height: 15,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: c.accent,
+                                            ),
+                                          )
+                                        : Icon(
+                                            LucideIcons.sparkles,
+                                            size: 17,
+                                            color: (_aiSummary != null &&
+                                                    _aiSummary!.isNotEmpty)
+                                                ? c.accent
+                                                : c.textSecondary,
+                                          ),
+                                    onPressed: _summarizeNote,
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: _isPinned ? 'Unpin' : 'Pin note',
+                                    icon: Icon(
+                                      LucideIcons.pin,
+                                      size: 17,
+                                      color: _isPinned
+                                          ? accent
+                                          : c.textSecondary,
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() => _isPinned = !_isPinned);
+                                      _markDirty();
+                                    },
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip:
+                                        _isArchived ? 'Unarchive' : 'Archive',
+                                    icon: Icon(
+                                      LucideIcons.archive,
+                                      size: 17,
+                                      color: _isArchived
+                                          ? c.cyan
+                                          : c.textSecondary,
+                                    ),
+                                    onPressed: () {
+                                      setState(
+                                        () => _isArchived = !_isArchived,
+                                      );
+                                      _markDirty();
+                                    },
+                                  ),
+                                  const SizedBox(width: 4),
+                                  TdPressable(
+                                    onTap: _openInStudyCanvas,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.accentSoft,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color:
+                                              c.accent.withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            LucideIcons.penTool,
+                                            size: 13,
+                                            color: c.accent,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'Study Canvas',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: c.accent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -457,95 +707,75 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                   ),
                 ),
 
-                // ── Editor Body ──────────────────────────────────────
+                // ── Editor Body (Clean Google Keep-style layout, zero Subject/Folder clutter) ──
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Subject & Folder Row
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _subjectCtrl,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: accent,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'Subject / Course (optional)',
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: c.bgSecondary,
-                                  prefixIcon: Icon(
-                                    LucideIcons.bookOpen,
-                                    size: 14,
-                                    color: accent,
-                                  ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(color: c.borderButton),
+                        // Collapsible AI Summary Card (if present)
+                        if (_aiSummary != null &&
+                            _aiSummary!.trim().isNotEmpty) ...[
+                          BoardAccordion(
+                            title: 'AI Study Summary',
+                            badgeText: 'AI',
+                            badgeColor: c.accent,
+                            icon: LucideIcons.sparkles,
+                            initiallyExpanded: true,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _aiSummary!.trim(),
+                                  style: FinanceTypography.body(
+                                    fontSize: 13,
+                                    color: c.textPrimary,
+                                    height: 1.5,
                                   ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            DropdownButtonHideUnderline(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: c.bgSecondary,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: c.borderButton),
-                                ),
-                                child: DropdownButton<String?>(
-                                  value: folders.any((f) => f.id == _folderId)
-                                      ? _folderId
-                                      : null,
-                                  hint: Text(
-                                    'Folder',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: c.textTertiary,
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    ObsidianInteractiveButton(
+                                      label: 'Regenerate',
+                                      icon: LucideIcons.refreshCw,
+                                      compact: true,
+                                      isPrimary: false,
+                                      isLoading: _isSummarizing,
+                                      onPressed: _summarizeNote,
                                     ),
-                                  ),
-                                  dropdownColor: c.bgPrimary,
-                                  items: [
-                                    DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text(
-                                        'No folder',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: c.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                    for (final f in folders)
-                                      DropdownMenuItem<String?>(
-                                        value: f.id,
-                                        child: Text(
-                                          f.name,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: c.textPrimary,
-                                          ),
-                                        ),
-                                      ),
                                   ],
-                                  onChanged: (val) {
-                                    setState(() => _folderId = val);
-                                    _markDirty();
-                                  },
                                 ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        if (_markedSnippet != null &&
+                            _markedSnippet!.trim().isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: c.amberSoft,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border(
+                                left: BorderSide(color: c.amber, width: 3),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
+                            child: Text(
+                              _markedSnippet!.trim(),
+                              style: FinanceTypography.body(
+                                fontSize: 12.5,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
 
                         // Title
                         TextField(
@@ -567,6 +797,134 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
+
+                        // Mastery Progress Header + Animated Linear Progress Bar (Checklist mode)
+                        if (isChecklistMode) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.isDark
+                                  ? const Color(0xFF131826).withValues(alpha: 0.92)
+                                  : Colors.white.withValues(alpha: 0.88),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: checklistAccent.withValues(
+                                  alpha: c.isDark ? 0.30 : 0.24,
+                                ),
+                              ),
+                              boxShadow: c.isDark
+                                  ? [
+                                      BoxShadow(
+                                        color: checklistAccent.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        blurRadius: 14,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: checklistAccent.withValues(
+                                          alpha: c.isDark ? 0.16 : 0.12,
+                                        ),
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: checklistAccent.withValues(
+                                            alpha: 0.35,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            doneCheckItems == totalCheckItems &&
+                                                    totalCheckItems > 0
+                                                ? LucideIcons.checkCircle2
+                                                : LucideIcons.listChecks,
+                                            size: 12.5,
+                                            color: checklistAccent,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            'Done $doneCheckItems / $totalCheckItems • $checkPct%',
+                                            style: FinanceTypography.mono(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: checklistAccent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      totalCheckItems == 0
+                                          ? 'Add items below'
+                                          : '${activeCheckEntries.length} remaining',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: c.textTertiary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 9),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: Container(
+                                    height: 6,
+                                    width: double.infinity,
+                                    color: c.isDark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : c.bgTertiary,
+                                    child: TweenAnimationBuilder<double>(
+                                      tween: Tween<double>(end: checkRatio),
+                                      duration: const Duration(milliseconds: 280),
+                                      curve: Curves.easeOutCubic,
+                                      builder: (context, value, _) {
+                                        return Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: FractionallySizedBox(
+                                            widthFactor: value.clamp(0.0, 1.0),
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: [
+                                                    checklistAccent,
+                                                    c.cyan,
+                                                  ],
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // Inline images preview if markdown images exist
                         if (imageUrls.isNotEmpty) ...[
@@ -600,90 +958,152 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                           const SizedBox(height: 12),
                         ],
 
-                        // Checklist items (Google Keep style)
-                        if (_noteType == NoteType.checklist ||
-                            _checklist.isNotEmpty) ...[
-                          FinanceGlassCard(
-                            borderRadius: 16,
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
+                        // Checklist items (CyberNoir Obsidian Glass Checklist)
+                        if (isChecklistMode) ...[
+                          for (final entry in activeCheckEntries)
+                            _buildChecklistRow(
+                              c: c,
+                              accent: checklistAccent,
+                              index: entry.index,
+                              item: entry.item,
+                              isCompleted: false,
+                            ),
+
+                          // Polished "+ Add list item" pill bar (keeps focus on submit)
+                          Container(
+                            margin: const EdgeInsets.only(top: 2, bottom: 12),
+                            padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                            decoration: BoxDecoration(
+                              color: c.isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : Colors.white.withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: checklistAccent.withValues(
+                                  alpha: c.isDark ? 0.34 : 0.28,
+                                ),
+                              ),
+                            ),
+                            child: Row(
                               children: [
-                                for (int i = 0; i < _checklist.length; i++)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 4),
-                                    child: Row(
-                                      children: [
-                                        Checkbox(
-                                          value: _checklist[i].checked,
-                                          activeColor: accent,
-                                          onChanged: (v) {
-                                            setState(() {
-                                              _checklist[i] = _checklist[i]
-                                                  .copyWith(checked: v ?? false);
-                                            });
-                                            _markDirty();
-                                          },
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            _checklist[i].text,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              decoration: _checklist[i].checked
-                                                  ? TextDecoration.lineThrough
-                                                  : null,
-                                              color: _checklist[i].checked
-                                                  ? c.textTertiary
-                                                  : c.textPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: Icon(
-                                            LucideIcons.x,
-                                            size: 14,
-                                            color: c.textTertiary,
-                                          ),
-                                          onPressed: () {
-                                            setState(() => _checklist.removeAt(i));
-                                            _markDirty();
-                                          },
-                                        ),
-                                      ],
+                                Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: checklistAccent.withValues(
+                                      alpha: 0.16,
                                     ),
+                                    borderRadius: BorderRadius.circular(8),
                                   ),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      LucideIcons.plus,
-                                      size: 16,
-                                      color: accent,
+                                  child: Icon(
+                                    LucideIcons.plus,
+                                    size: 14,
+                                    color: checklistAccent,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _newCheckItemCtrl,
+                                    focusNode: _newCheckItemFocusNode,
+                                    textInputAction: TextInputAction.done,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: c.textPrimary,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TextField(
-                                        controller: _newCheckItemCtrl,
-                                        onSubmitted: (_) => _addChecklistItem(),
-                                        decoration: const InputDecoration(
-                                          hintText: 'Add list item...',
-                                          filled: false,
-                                          border: InputBorder.none,
-                                          enabledBorder: InputBorder.none,
-                                          focusedBorder: InputBorder.none,
-                                        ),
+                                    onSubmitted: (_) => _addChecklistItem(),
+                                    decoration: InputDecoration(
+                                      hintText: 'Add list item...',
+                                      hintStyle: TextStyle(
+                                        color: c.textTertiary,
+                                      ),
+                                      isDense: true,
+                                      filled: false,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        vertical: 8,
                                       ),
                                     ),
-                                    TextButton(
-                                      onPressed: _addChecklistItem,
-                                      child: const Text('Add'),
+                                  ),
+                                ),
+                                TdPressable(
+                                  onTap: _addChecklistItem,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
                                     ),
-                                  ],
+                                    decoration: BoxDecoration(
+                                      color: checklistAccent,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Text(
+                                      'Add',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 14),
+
+                          // Visually separated Completed (N) section
+                          if (completedCheckEntries.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    height: 1,
+                                    color: c.isDark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : c.separator,
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                  child: Text(
+                                    'Completed (${completedCheckEntries.length})',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.4,
+                                      color: c.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Container(
+                                    height: 1,
+                                    color: c.isDark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : c.separator,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            for (final entry in completedCheckEntries)
+                              _buildChecklistRow(
+                                c: c,
+                                accent: checklistAccent,
+                                index: entry.index,
+                                item: entry.item,
+                                isCompleted: true,
+                              ),
+                          ],
+                          const SizedBox(height: 10),
                         ],
 
                         // Note Content
@@ -843,10 +1263,126 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                     ),
                   ),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildChecklistRow({
+    required FinanceColors c,
+    required Color accent,
+    required int index,
+    required ChecklistItem item,
+    required bool isCompleted,
+  }) {
+    final bgColor = c.isDark
+        ? Colors.white.withValues(alpha: isCompleted ? 0.025 : 0.045)
+        : (isCompleted
+            ? Colors.white.withValues(alpha: 0.62)
+            : Colors.white.withValues(alpha: 0.94));
+    final borderColor = c.isDark
+        ? Colors.white.withValues(alpha: isCompleted ? 0.05 : 0.09)
+        : (isCompleted ? c.separator : c.borderButton);
+
+    return Container(
+      key: ValueKey('row_${item.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _checklist[index] =
+                    _checklist[index].copyWith(checked: !item.checked);
+              });
+              _markDirty();
+            },
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: item.checked
+                      ? accent
+                      : (c.isDark
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.transparent),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(
+                    color: item.checked
+                        ? accent
+                        : c.textTertiary.withValues(alpha: 0.65),
+                    width: 1.5,
+                  ),
+                ),
+                child: item.checked
+                    ? const Icon(
+                        LucideIcons.check,
+                        size: 13.5,
+                        color: Colors.white,
+                      )
+                    : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextFormField(
+              key: ValueKey('chk_txt_${item.id}'),
+              initialValue: item.text,
+              maxLines: null,
+              textCapitalization: TextCapitalization.sentences,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: isCompleted ? FontWeight.w400 : FontWeight.w500,
+                decoration: item.checked ? TextDecoration.lineThrough : null,
+                decorationColor: c.textTertiary,
+                color: item.checked ? c.textTertiary : c.textPrimary,
+              ),
+              decoration: const InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(vertical: 2),
+              ),
+              onChanged: (val) {
+                _checklist[index] = _checklist[index].copyWith(text: val);
+                _markDirty();
+              },
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Remove item',
+            icon: Icon(
+              LucideIcons.x,
+              size: 15,
+              color: c.textTertiary,
+            ),
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              setState(() => _checklist.removeAt(index));
+              _markDirty();
+            },
+          ),
+        ],
       ),
     );
   }

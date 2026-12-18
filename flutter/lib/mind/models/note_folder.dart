@@ -74,6 +74,10 @@ class MindCounts {
     this.study = 0,
     this.pinned = 0,
     this.favorites = 0,
+    this.important = 0,
+    this.importantNotes = 0,
+    this.importantMcqs = 0,
+    this.mcqs = 0,
     this.archived = 0,
     this.trash = 0,
     this.dueFlashcards = 0,
@@ -84,6 +88,10 @@ class MindCounts {
   final int study;
   final int pinned;
   final int favorites;
+  final int important;
+  final int importantNotes;
+  final int importantMcqs;
+  final int mcqs;
   final int archived;
   final int trash;
   final int dueFlashcards;
@@ -96,6 +104,10 @@ class MindCounts {
       study: mindParseInt(json['study']),
       pinned: mindParseInt(json['pinned']),
       favorites: mindParseInt(json['favorites']),
+      important: mindParseInt(json['important']),
+      importantNotes: mindParseInt(json['importantNotes']),
+      importantMcqs: mindParseInt(json['importantMcqs']),
+      mcqs: mindParseInt(json['mcqs']),
       archived: mindParseInt(json['archived']),
       trash: mindParseInt(json['trash']),
       dueFlashcards: mindParseInt(json['dueFlashcards']),
@@ -108,6 +120,8 @@ class MindCounts {
       MindView.notes => notes,
       MindView.study => study,
       MindView.flashcards => dueFlashcards,
+      MindView.mcq => mcqs,
+      MindView.important => important,
       MindView.pinned => pinned,
       MindView.archived => archived,
       MindView.trash => trash,

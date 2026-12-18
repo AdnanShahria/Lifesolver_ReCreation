@@ -9,7 +9,8 @@ import '../../finance/widgets/finance_ui_primitives.dart';
 import '../models/mind_enums.dart';
 
 /// Secondary floating glass action dock matching `PlannerActionDock` & `FinanceActionDock`:
-/// Left circular folder drawer button + right contextual toolbar (Grid/List, Search, Quick Note, Checklist, Study Canvas).
+/// Left circular folder drawer button + right contextual toolbar
+/// (Grid/List toggle, Search, and unified `+` Quick Create menu for Note / Checklist / Study).
 class MindActionDock extends StatelessWidget {
   const MindActionDock({
     super.key,
@@ -17,9 +18,7 @@ class MindActionDock extends StatelessWidget {
     required this.onToggleLayout,
     required this.onOpenFolders,
     required this.onOpenSearch,
-    required this.onNewQuickNote,
-    required this.onNewChecklist,
-    required this.onNewStudyCanvas,
+    required this.onOpenCreateMenu,
     this.isSearchOpen = false,
     this.searchController,
     this.searchFocusNode,
@@ -34,9 +33,7 @@ class MindActionDock extends StatelessWidget {
   final VoidCallback onToggleLayout;
   final VoidCallback onOpenFolders;
   final VoidCallback onOpenSearch;
-  final VoidCallback onNewQuickNote;
-  final VoidCallback onNewChecklist;
-  final VoidCallback onNewStudyCanvas;
+  final VoidCallback onOpenCreateMenu;
   final bool isSearchOpen;
   final TextEditingController? searchController;
   final FocusNode? searchFocusNode;
@@ -143,7 +140,7 @@ class MindActionDock extends StatelessWidget {
               filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
               child: Container(
                 height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 decoration: BoxDecoration(
                   gradient: c.pillSurfaceGradient,
                   borderRadius: BorderRadius.circular(999),
@@ -157,7 +154,7 @@ class MindActionDock extends StatelessWidget {
                         onTap: onEmptyTrash,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                            horizontal: 12,
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
@@ -191,47 +188,37 @@ class MindActionDock extends StatelessWidget {
                         tooltip: 'Search Notes',
                         onTap: onOpenSearch,
                       ),
-                      _actionIcon(
-                        c: c,
-                        icon: LucideIcons.listChecks,
-                        tooltip: 'New Checklist',
-                        onTap: onNewChecklist,
-                      ),
-                      _actionIcon(
-                        c: c,
-                        icon: LucideIcons.stickyNote,
-                        tooltip: 'Quick Note',
-                        onTap: onNewQuickNote,
-                      ),
                       const SizedBox(width: 4),
                       TdPressable(
                         onTap: () {
                           HapticFeedback.mediumImpact();
-                          onNewStudyCanvas();
+                          onOpenCreateMenu();
                         },
-                        child: Container(
-                          height: 32,
-                          padding: const EdgeInsets.symmetric(horizontal: 11),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [c.accent, c.indigo],
-                            ),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(LucideIcons.penTool, size: 14, color: Colors.white),
-                              SizedBox(width: 5),
-                              Text(
-                                'Study',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
+                        child: Tooltip(
+                          message: 'Create Note, Checklist, or Study Notebook',
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [c.accent, c.indigo],
                               ),
-                            ],
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: c.accent.withValues(alpha: 0.35),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              LucideIcons.plus,
+                              size: 18,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
@@ -260,7 +247,7 @@ class MindActionDock extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Icon(icon, size: 17, color: c.textPrimary),
         ),
       ),
