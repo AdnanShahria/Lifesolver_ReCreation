@@ -199,13 +199,13 @@ transfersRoute.post('/transfers', async (c) => {
         .set({
           currentBalance: sql`${accountsTable.currentBalance} - ${totalDebit}`
         })
-        .where(eq(accountsTable.id, fromAccountId)),
+        .where(and(eq(accountsTable.id, fromAccountId), eq(accountsTable.userId, userId))),
       db
         .update(accountsTable)
         .set({
           currentBalance: sql`${accountsTable.currentBalance} + ${destinationAmount}`
         })
-        .where(eq(accountsTable.id, toAccountId)),
+        .where(and(eq(accountsTable.id, toAccountId), eq(accountsTable.userId, userId))),
       db.insert(transfersTable).values(transferRecord)
     ];
 
@@ -217,8 +217,8 @@ transfersRoute.post('/transfers', async (c) => {
 
     // 4. Fetch updated balances to return to client
     const [updatedFrom, updatedTo] = await Promise.all([
-      db.select().from(accountsTable).where(eq(accountsTable.id, fromAccountId)).get(),
-      db.select().from(accountsTable).where(eq(accountsTable.id, toAccountId)).get()
+      db.select().from(accountsTable).where(and(eq(accountsTable.id, fromAccountId), eq(accountsTable.userId, userId))).get(),
+      db.select().from(accountsTable).where(and(eq(accountsTable.id, toAccountId), eq(accountsTable.userId, userId))).get()
     ]);
 
     return jsonOk(
@@ -273,17 +273,17 @@ transfersRoute.delete('/transfers/:id', async (c) => {
         .set({
           currentBalance: sql`${accountsTable.currentBalance} + ${totalDebit}`
         })
-        .where(eq(accountsTable.id, transfer.fromAccountId)),
+        .where(and(eq(accountsTable.id, transfer.fromAccountId), eq(accountsTable.userId, userId))),
       db
         .update(accountsTable)
         .set({
           currentBalance: sql`${accountsTable.currentBalance} - ${destCredit}`
         })
-        .where(eq(accountsTable.id, transfer.toAccountId)),
+        .where(and(eq(accountsTable.id, transfer.toAccountId), eq(accountsTable.userId, userId))),
       db
         .delete(financeTable)
         .where(and(eq(financeTable.transferId, id), eq(financeTable.userId, userId))),
-      db.delete(transfersTable).where(eq(transfersTable.id, id))
+      db.delete(transfersTable).where(and(eq(transfersTable.id, id), eq(transfersTable.userId, userId)))
     ];
 
     await db.batch(batchOperations);

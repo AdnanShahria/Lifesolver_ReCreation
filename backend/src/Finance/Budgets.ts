@@ -294,7 +294,7 @@ budgetsRoute.put('/budgets/monthly', async (c) => {
       .get();
 
     if (existing) {
-      await db
+      const updated = await db
         .update(budgetsTable)
         .set({
           name: 'Monthly Budget',
@@ -302,12 +302,8 @@ budgetsRoute.put('/budgets/monthly', async (c) => {
           warningThreshold: parsed.data.warningThreshold,
           notes: parsed.data.notes ?? existing.notes
         })
-        .where(eq(budgetsTable.id, existing.id));
-
-      const updated = await db
-        .select()
-        .from(budgetsTable)
-        .where(eq(budgetsTable.id, existing.id))
+        .where(and(eq(budgetsTable.id, existing.id), eq(budgetsTable.userId, userId)))
+        .returning()
         .get();
 
       return jsonOk(c, {
@@ -395,15 +391,16 @@ budgetsRoute.put('/budgets/:id', async (c) => {
     if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
     if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
 
+    let updated = existing;
     if (Object.keys(updates).length > 0) {
-      await db.update(budgetsTable).set(updates).where(eq(budgetsTable.id, id));
+      const row = await db
+        .update(budgetsTable)
+        .set(updates)
+        .where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId)))
+        .returning()
+        .get();
+      if (row) updated = row;
     }
-
-    const updated = await db
-      .select()
-      .from(budgetsTable)
-      .where(eq(budgetsTable.id, id))
-      .get();
 
     return jsonOk(c, {
       budget: updated ? { ...updated, rollover: Boolean(updated.rollover) } : null,
@@ -432,7 +429,7 @@ budgetsRoute.delete('/budgets/:id', async (c) => {
       return jsonError(c, 'Budget not found', 'NOT_FOUND', 404);
     }
 
-    await db.delete(budgetsTable).where(eq(budgetsTable.id, id));
+    await db.delete(budgetsTable).where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId)));
 
     return jsonOk(c, { message: 'Budget deleted successfully' });
   } catch (error: any) {

@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, asc, desc } from 'drizzle-orm';
+import { eq, and, asc, desc, inArray } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { mcqsTable, type McqItem } from '@lifesolver/database';
+import { mcqsTable, notesTable, type McqItem } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedNote } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const mindMcqsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -187,59 +188,71 @@ mindMcqsRoute.post('/', async (c) => {
 
     const data = parsed.data;
     const db = getDb(c.env);
-    const id = data.id && data.id.length > 0 ? data.id : crypto.randomUUID();
+    if (data.noteId) {
+      const ownedNote = await assertOwnedNote(db, userId, data.noteId);
+      if (!ownedNote) {
+        return jsonError(c, 'Linked note not found', 'NOT_FOUND', 404);
+      }
+    }
+    let id = data.id && data.id.length > 0 ? data.id : crypto.randomUUID();
     const safeCorrectIndex = Math.max(0, Math.min(data.options.length - 1, data.correctIndex));
     const isImportantInt = data.isImportant === true || data.isImportant === 1 ? 1 : 0;
     const now = new Date().toISOString();
 
-    const existing = await db
-      .select({ id: mcqsTable.id })
-      .from(mcqsTable)
-      .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)))
-      .get();
+    const globalRow = data.id
+      ? await db
+          .select({ id: mcqsTable.id, userId: mcqsTable.userId })
+          .from(mcqsTable)
+          .where(eq(mcqsTable.id, id))
+          .get()
+      : undefined;
 
-    if (existing) {
-      await db
-        .update(mcqsTable)
-        .set({
-          partName: data.partName,
-          subject: data.subject,
-          question: data.question,
-          optionsJson: JSON.stringify(data.options),
-          correctIndex: safeCorrectIndex,
-          explanation: data.explanation ?? '',
-          isImportant: isImportantInt,
-          noteId: data.noteId ?? null,
-          updatedAt: now
-        })
-        .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)));
-    } else {
-      await db.insert(mcqsTable).values({
-        id,
-        userId,
-        partName: data.partName,
-        subject: data.subject,
-        question: data.question,
-        optionsJson: JSON.stringify(data.options),
-        correctIndex: safeCorrectIndex,
-        explanation: data.explanation ?? '',
-        isImportant: isImportantInt,
-        attemptsCount: 0,
-        correctCount: 0,
-        lastResult: null,
-        noteId: data.noteId ?? null,
-        createdAt: now,
-        updatedAt: now
-      });
+    // Never collide with or probe another user's primary key
+    if (globalRow && globalRow.userId !== userId) {
+      id = crypto.randomUUID();
     }
+    const isUserOwnedUpdate = Boolean(globalRow && globalRow.userId === userId);
 
-    const row = await db
-      .select()
-      .from(mcqsTable)
-      .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)))
-      .get();
+    const row = isUserOwnedUpdate
+      ? await db
+          .update(mcqsTable)
+          .set({
+            partName: data.partName,
+            subject: data.subject,
+            question: data.question,
+            optionsJson: JSON.stringify(data.options),
+            correctIndex: safeCorrectIndex,
+            explanation: data.explanation ?? '',
+            isImportant: isImportantInt,
+            noteId: data.noteId ?? null,
+            updatedAt: now
+          })
+          .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)))
+          .returning()
+          .get()
+      : await db
+          .insert(mcqsTable)
+          .values({
+            id,
+            userId,
+            partName: data.partName,
+            subject: data.subject,
+            question: data.question,
+            optionsJson: JSON.stringify(data.options),
+            correctIndex: safeCorrectIndex,
+            explanation: data.explanation ?? '',
+            isImportant: isImportantInt,
+            attemptsCount: 0,
+            correctCount: 0,
+            lastResult: null,
+            noteId: data.noteId ?? null,
+            createdAt: now,
+            updatedAt: now
+          })
+          .returning()
+          .get();
 
-    return jsonOk(c, { mcq: formatMcqResponse(row!) }, existing ? 200 : 201);
+    return jsonOk(c, { mcq: formatMcqResponse(row!) }, isUserOwnedUpdate ? 200 : 201);
   } catch (err) {
     console.error('POST /api/mind/mcqs error:', err);
     return jsonError(c, 'Failed to save MCQ', 'MCQ_CREATE_ERROR', 500);
@@ -280,8 +293,8 @@ mindMcqsRoute.post('/import', async (c) => {
 
     const db = getDb(c.env);
     const now = new Date().toISOString();
-    const saved: ReturnType<typeof formatMcqResponse>[] = [];
     const seenIds = new Set<string>();
+    const normalizedItems: Array<ReturnType<typeof normalizeMcqItem>> = [];
 
     for (const entry of rawItems.slice(0, 250)) {
       if (!entry || typeof entry !== 'object') continue;
@@ -293,63 +306,111 @@ mindMcqsRoute.post('/import', async (c) => {
         finalId = `${finalId}_${crypto.randomUUID().slice(0, 6)}`;
       }
       seenIds.add(finalId);
-
-      const existing = await db
-        .select({ id: mcqsTable.id })
-        .from(mcqsTable)
-        .where(and(eq(mcqsTable.id, finalId), eq(mcqsTable.userId, userId)))
-        .get();
-
-      if (existing) {
-        await db
-          .update(mcqsTable)
-          .set({
-            partName: item.partName,
-            subject: item.subject,
-            question: item.question,
-            optionsJson: JSON.stringify(item.options),
-            correctIndex: item.correctIndex,
-            explanation: item.explanation,
-            isImportant: item.isImportant,
-            noteId: item.noteId,
-            updatedAt: now
-          })
-          .where(and(eq(mcqsTable.id, finalId), eq(mcqsTable.userId, userId)));
-      } else {
-        await db.insert(mcqsTable).values({
-          id: finalId,
-          userId,
-          partName: item.partName,
-          subject: item.subject,
-          question: item.question,
-          optionsJson: JSON.stringify(item.options),
-          correctIndex: item.correctIndex,
-          explanation: item.explanation,
-          isImportant: item.isImportant,
-          attemptsCount: 0,
-          correctCount: 0,
-          lastResult: null,
-          noteId: item.noteId,
-          createdAt: now,
-          updatedAt: now
-        });
-      }
-
-      const row = await db
-        .select()
-        .from(mcqsTable)
-        .where(and(eq(mcqsTable.id, finalId), eq(mcqsTable.userId, userId)))
-        .get();
-      if (row) saved.push(formatMcqResponse(row));
+      normalizedItems.push({ ...item, id: finalId });
     }
 
-    if (saved.length === 0) {
+    if (normalizedItems.length === 0) {
       return jsonError(
         c,
         'No valid MCQs found (each needs question and >= 2 options)',
         'VALIDATION_ERROR',
         400
       );
+    }
+
+    // 1. Verify ownership of all referenced noteIds in chunked IN queries
+    const noteIds = Array.from(
+      new Set(normalizedItems.map((it) => it.noteId).filter((nid): nid is string => Boolean(nid)))
+    );
+    if (noteIds.length > 0) {
+      const ownedNoteSet = new Set<string>();
+      for (let i = 0; i < noteIds.length; i += 80) {
+        const slice = noteIds.slice(i, i + 80);
+        const rows = await db
+          .select({ id: notesTable.id })
+          .from(notesTable)
+          .where(and(eq(notesTable.userId, userId), inArray(notesTable.id, slice)))
+          .all();
+        for (const r of rows) ownedNoteSet.add(r.id);
+      }
+      if (noteIds.some((nid) => !ownedNoteSet.has(nid))) {
+        return jsonError(c, 'One or more linked notes were not found', 'NOT_FOUND', 404);
+      }
+    }
+
+    // 2. Check existing PK ids in chunked IN queries to prevent cross-user PK collision
+    const candidateIds = normalizedItems.map((it) => it.id);
+    const existingOwnerById = new Map<string, string>();
+    for (let i = 0; i < candidateIds.length; i += 80) {
+      const slice = candidateIds.slice(i, i + 80);
+      const rows = await db
+        .select({ id: mcqsTable.id, userId: mcqsTable.userId })
+        .from(mcqsTable)
+        .where(inArray(mcqsTable.id, slice))
+        .all();
+      for (const r of rows) existingOwnerById.set(r.id, r.userId);
+    }
+
+    // 3. Build write statements and execute in D1 batch chunks (max 20 per batch)
+    const writeOps: any[] = [];
+    for (const item of normalizedItems) {
+      const owner = existingOwnerById.get(item.id);
+      if (owner === userId) {
+        writeOps.push(
+          db
+            .update(mcqsTable)
+            .set({
+              partName: item.partName,
+              subject: item.subject,
+              question: item.question,
+              optionsJson: JSON.stringify(item.options),
+              correctIndex: item.correctIndex,
+              explanation: item.explanation,
+              isImportant: item.isImportant,
+              noteId: item.noteId,
+              updatedAt: now
+            })
+            .where(and(eq(mcqsTable.id, item.id), eq(mcqsTable.userId, userId)))
+            .returning()
+        );
+      } else {
+        const insertId = owner && owner !== userId ? crypto.randomUUID() : item.id;
+        writeOps.push(
+          db
+            .insert(mcqsTable)
+            .values({
+              id: insertId,
+              userId,
+              partName: item.partName,
+              subject: item.subject,
+              question: item.question,
+              optionsJson: JSON.stringify(item.options),
+              correctIndex: item.correctIndex,
+              explanation: item.explanation,
+              isImportant: item.isImportant,
+              attemptsCount: 0,
+              correctCount: 0,
+              lastResult: null,
+              noteId: item.noteId,
+              createdAt: now,
+              updatedAt: now
+            })
+            .returning()
+        );
+      }
+    }
+
+    const saved: ReturnType<typeof formatMcqResponse>[] = [];
+    for (let i = 0; i < writeOps.length; i += 20) {
+      const chunk = writeOps.slice(i, i + 20);
+      const batchRes = await (db.batch as any)(chunk);
+      for (const rows of batchRes as McqItem[][]) {
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            if (row) saved.push(formatMcqResponse(row));
+          }
+        }
+      }
     }
 
     return jsonOk(c, { imported: saved.length, mcqs: saved }, 201);
@@ -382,6 +443,12 @@ mindMcqsRoute.put('/:id', async (c) => {
     }
 
     const d = parsed.data;
+    if (d.noteId) {
+      const ownedNote = await assertOwnedNote(db, userId, d.noteId);
+      if (!ownedNote) {
+        return jsonError(c, 'Linked note not found', 'NOT_FOUND', 404);
+      }
+    }
     const updates: Partial<typeof mcqsTable.$inferInsert> = {
       updatedAt: new Date().toISOString()
     };
@@ -400,18 +467,14 @@ mindMcqsRoute.put('/:id', async (c) => {
     }
     if (d.noteId !== undefined) updates.noteId = d.noteId;
 
-    await db
+    const updated = await db
       .update(mcqsTable)
       .set(updates)
-      .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)));
-
-    const updated = await db
-      .select()
-      .from(mcqsTable)
       .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)))
+      .returning()
       .get();
 
-    return jsonOk(c, { mcq: formatMcqResponse(updated!) });
+    return jsonOk(c, { mcq: formatMcqResponse(updated ?? existing) });
   } catch (err) {
     console.error('PUT /api/mind/mcqs/:id error:', err);
     return jsonError(c, 'Failed to update MCQ', 'MCQ_UPDATE_ERROR', 500);
@@ -446,7 +509,7 @@ mindMcqsRoute.post('/:id/attempt', async (c) => {
     const correctCount = (existing.correctCount ?? 0) + (isCorrect ? 1 : 0);
     const lastResult = isCorrect ? 'correct' : 'wrong';
 
-    await db
+    const updated = await db
       .update(mcqsTable)
       .set({
         attemptsCount,
@@ -454,15 +517,11 @@ mindMcqsRoute.post('/:id/attempt', async (c) => {
         lastResult,
         updatedAt: new Date().toISOString()
       })
-      .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)));
-
-    const updated = await db
-      .select()
-      .from(mcqsTable)
       .where(and(eq(mcqsTable.id, id), eq(mcqsTable.userId, userId)))
+      .returning()
       .get();
 
-    return jsonOk(c, { isCorrect, mcq: formatMcqResponse(updated!) });
+    return jsonOk(c, { isCorrect, mcq: formatMcqResponse(updated ?? existing) });
   } catch (err) {
     console.error('POST /api/mind/mcqs/:id/attempt error:', err);
     return jsonError(c, 'Failed to record MCQ attempt', 'MCQ_ATTEMPT_ERROR', 500);

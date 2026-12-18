@@ -302,22 +302,19 @@ listsRoute.post('/', async (c) => {
       isArchived: 0
     };
 
-    await db.insert(taskListsTable).values(newList);
+    const created = await db.insert(taskListsTable).values(newList).returning().get();
 
+    let columns: TaskColumn[] = [];
     if (parsed.data.viewMode === 'kanban') {
-      await db.insert(taskColumnsTable).values([
-        { id: crypto.randomUUID(), listId, name: 'To Do', orderIndex: 0 },
-        { id: crypto.randomUUID(), listId, name: 'In Progress', orderIndex: 1 },
-        { id: crypto.randomUUID(), listId, name: 'Done', orderIndex: 2 }
-      ]);
+      columns = await db
+        .insert(taskColumnsTable)
+        .values([
+          { id: crypto.randomUUID(), listId, name: 'To Do', orderIndex: 0 },
+          { id: crypto.randomUUID(), listId, name: 'In Progress', orderIndex: 1 },
+          { id: crypto.randomUUID(), listId, name: 'Done', orderIndex: 2 }
+        ])
+        .returning();
     }
-
-    const created = await db.select().from(taskListsTable).where(eq(taskListsTable.id, listId)).get();
-    const columns = await db
-      .select()
-      .from(taskColumnsTable)
-      .where(eq(taskColumnsTable.listId, listId))
-      .orderBy(asc(taskColumnsTable.orderIndex));
 
     return jsonOk(
       c,
@@ -381,12 +378,12 @@ listsRoute.put('/:id', async (c) => {
     if (parsed.data.orderIndex !== undefined) updates.orderIndex = parsed.data.orderIndex;
     if (parsed.data.isArchived !== undefined) updates.isArchived = parsed.data.isArchived;
 
-    await db
+    const updated = await db
       .update(taskListsTable)
       .set(updates)
-      .where(and(eq(taskListsTable.id, id), eq(taskListsTable.userId, userId)));
-
-    const updated = await db.select().from(taskListsTable).where(eq(taskListsTable.id, id)).get();
+      .where(and(eq(taskListsTable.id, id), eq(taskListsTable.userId, userId)))
+      .returning()
+      .get();
     const columns = await db
       .select()
       .from(taskColumnsTable)
@@ -481,8 +478,7 @@ listsRoute.post('/folders', async (c) => {
       isCollapsed: 0
     };
 
-    await db.insert(taskFoldersTable).values(newFolder);
-    const created = await db.select().from(taskFoldersTable).where(eq(taskFoldersTable.id, folderId)).get();
+    const created = await db.insert(taskFoldersTable).values(newFolder).returning().get();
 
     return jsonOk(c, { folder: created }, 201);
   } catch (error: any) {
@@ -517,8 +513,12 @@ listsRoute.put('/folders/:id', async (c) => {
     if (parsed.data.orderIndex !== undefined) updates.orderIndex = parsed.data.orderIndex;
     if (parsed.data.isCollapsed !== undefined) updates.isCollapsed = parsed.data.isCollapsed;
 
-    await db.update(taskFoldersTable).set(updates).where(eq(taskFoldersTable.id, id));
-    const updated = await db.select().from(taskFoldersTable).where(eq(taskFoldersTable.id, id)).get();
+    const updated = await db
+      .update(taskFoldersTable)
+      .set(updates)
+      .where(and(eq(taskFoldersTable.id, id), eq(taskFoldersTable.userId, userId)))
+      .returning()
+      .get();
 
     return jsonOk(c, { folder: updated });
   } catch (error: any) {
@@ -548,7 +548,9 @@ listsRoute.delete('/folders/:id', async (c) => {
       .set({ folderId: null })
       .where(and(eq(taskListsTable.userId, userId), eq(taskListsTable.folderId, id)));
 
-    await db.delete(taskFoldersTable).where(eq(taskFoldersTable.id, id));
+    await db
+      .delete(taskFoldersTable)
+      .where(and(eq(taskFoldersTable.id, id), eq(taskFoldersTable.userId, userId)));
 
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {

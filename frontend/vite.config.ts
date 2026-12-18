@@ -1,12 +1,43 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Stamps each production build's `dist/sw.js` with a unique build token and
+ * updates CACHE_VERSION so Cloudflare / browsers immediately detect every new push.
+ */
+function swBuildStampPlugin(): Plugin {
+  return {
+    name: 'lifesolver-sw-build-stamp',
+    apply: 'build',
+    closeBundle() {
+      const swPath = path.resolve(__dirname, 'dist', 'sw.js');
+      if (!fs.existsSync(swPath)) return;
+      const pkgPath = path.resolve(__dirname, 'package.json');
+      let pkgVer = '3.2.0';
+      try {
+        pkgVer = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || pkgVer;
+      } catch {
+        // Fallback to default version
+      }
+      const stamp = `${pkgVer}-${Date.now().toString(36)}`;
+      const raw = fs.readFileSync(swPath, 'utf8');
+      const stamped = raw.replace(
+        /const CACHE_VERSION = '[^']+';/,
+        `const CACHE_VERSION = 'ls-v${stamp}';`
+      );
+      fs.writeFileSync(swPath, stamped, 'utf8');
+    }
+  };
+}
 
 export default defineConfig({
   plugins: [
     react(),
-    tailwindcss()
+    tailwindcss(),
+    swBuildStampPlugin()
   ],
   resolve: {
     alias: {

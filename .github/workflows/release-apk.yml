@@ -32,6 +32,30 @@ jobs:
         working-directory: flutter
         run: flutter pub get
 
+      - name: Cache Stable CI Signing Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android
+          key: lifesolver-ci-debug-keystore-v1
+
+      - name: Configure Android Release Signing Keystore
+        working-directory: flutter/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.jks
+            cat <<EOF > key.properties
+          storePassword=$ANDROID_STORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=release.jks
+          EOF
+          fi
+
       - name: Resolve Version & Monotonic Build Number
         id: meta
         run: |

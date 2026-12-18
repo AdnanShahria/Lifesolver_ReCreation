@@ -27,11 +27,11 @@ class OtaUpdater {
   static const MethodChannel _channel = MethodChannel('app.lifesolver/updater');
   static const int fallbackBuildNumber = int.fromEnvironment(
     'APP_BUILD_NUMBER',
-    defaultValue: 1,
+    defaultValue: 2,
   );
   static const String fallbackVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '3.2.0',
+    defaultValue: '3.2.1',
   );
   static bool _checkedThisSession = false;
 
@@ -85,7 +85,6 @@ class OtaUpdater {
     bool manual = false,
   }) async {
     if (!manual && _checkedThisSession) return;
-    _checkedThisSession = true;
 
     try {
       final local = await getInstalledInfo();
@@ -97,6 +96,8 @@ class OtaUpdater {
       );
       final res = await dio.get<Map<String, dynamic>>(
         '${Env.apiBaseUrl}/api/system/app-version',
+        queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+        options: Options(headers: {'Cache-Control': 'no-cache'}),
       );
       final data = res.data?['data'] as Map<String, dynamic>?;
       if (data == null || !context.mounted) {
@@ -107,6 +108,9 @@ class OtaUpdater {
         }
         return;
       }
+
+      // Mark checked only after a valid server response so transient offline launches retry later
+      _checkedThisSession = true;
 
       final remoteBuild = (data['build'] as num?)?.toInt() ?? 1;
       final remoteVersion = (data['version'] as String?) ?? local.version;
@@ -190,9 +194,12 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
 
   Future<void> _downloadAndInstall() async {
     if (!kIsWeb && Platform.isAndroid && widget.local.updatesDir != null) {
-      if (_downloadedPath != null && File(_downloadedPath!).existsSync()) {
-        await _triggerInstall(_downloadedPath!);
-        return;
+      if (_downloadedPath != null) {
+        final existingFile = File(_downloadedPath!);
+        if (existingFile.existsSync() && existingFile.lengthSync() > 1024 * 1024) {
+          await _triggerInstall(_downloadedPath!);
+          return;
+        }
       }
 
       setState(() {
@@ -224,6 +231,11 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
             });
           },
         );
+        final downloadedFile = File(savePath);
+        if (!downloadedFile.existsSync() || downloadedFile.lengthSync() < 1024 * 1024) {
+          if (downloadedFile.existsSync()) downloadedFile.deleteSync();
+          throw StateError('Downloaded APK was incomplete or invalid.');
+        }
         if (!mounted) return;
         setState(() {
           _downloading = false;

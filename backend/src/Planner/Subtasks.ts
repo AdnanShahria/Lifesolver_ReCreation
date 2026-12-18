@@ -35,8 +35,8 @@ const updateSubtaskSchema = z.object({
   orderIndex: z.number().int().optional()
 });
 
-// Helper to recalculate parent task progress based on subtasks
-async function syncParentTaskProgress(db: any, taskId: string) {
+// Helper to recalculate parent task progress based on subtasks (strictly tenant-scoped)
+async function syncParentTaskProgress(db: any, userId: string, taskId: string) {
   const allSubtasks = await db
     .select()
     .from(taskSubtasksTable)
@@ -45,7 +45,10 @@ async function syncParentTaskProgress(db: any, taskId: string) {
   if (allSubtasks.length > 0) {
     const completedCount = allSubtasks.filter((s: TaskSubtask) => s.isCompleted === 1).length;
     const progress = Math.round((completedCount / allSubtasks.length) * 100);
-    await db.update(tasksTable).set({ progress }).where(eq(tasksTable.id, taskId));
+    await db
+      .update(tasksTable)
+      .set({ progress })
+      .where(and(eq(tasksTable.id, taskId), eq(tasksTable.userId, userId)));
   }
 }
 
@@ -99,7 +102,7 @@ async function handleCreateSubtask(c: any, taskId: string) {
     await db.insert(taskSubtasksTable).values(newSubtask);
 
     // Recalculate parent task progress
-    await syncParentTaskProgress(db, taskId);
+    await syncParentTaskProgress(db, userId, taskId);
 
     const created = await db
       .select()
@@ -150,18 +153,17 @@ async function handleUpdateSubtask(c: any, id: string) {
     if (parsed.data.timeZone !== undefined) updates.timeZone = parsed.data.timeZone;
     if (parsed.data.orderIndex !== undefined) updates.orderIndex = parsed.data.orderIndex;
 
-    await db.update(taskSubtasksTable).set(updates).where(eq(taskSubtasksTable.id, id));
-
-    // Recalculate parent task progress
-    await syncParentTaskProgress(db, existing.task.id);
-
     const updated = await db
-      .select()
-      .from(taskSubtasksTable)
-      .where(eq(taskSubtasksTable.id, id))
+      .update(taskSubtasksTable)
+      .set(updates)
+      .where(and(eq(taskSubtasksTable.id, id), eq(taskSubtasksTable.taskId, existing.task.id)))
+      .returning()
       .get();
 
-    return jsonOk(c, { subtask: updated });
+    // Recalculate parent task progress
+    await syncParentTaskProgress(db, userId, existing.task.id);
+
+    return jsonOk(c, { subtask: updated ?? existing.subtask });
   } catch (error: any) {
     console.error('Update subtask error:', error);
     return jsonError(c, 'Failed to update subtask', 'UPDATE_SUBTASK_ERROR', 500);
@@ -191,10 +193,12 @@ async function handleDeleteSubtask(c: any, id: string) {
 
     const parentTaskId = existing.task.id;
 
-    await db.delete(taskSubtasksTable).where(eq(taskSubtasksTable.id, id));
+    await db
+      .delete(taskSubtasksTable)
+      .where(and(eq(taskSubtasksTable.id, id), eq(taskSubtasksTable.taskId, parentTaskId)));
 
     // Recalculate parent task progress
-    await syncParentTaskProgress(db, parentTaskId);
+    await syncParentTaskProgress(db, userId, parentTaskId);
 
     return jsonOk(c, { deleted: true, id });
   } catch (error: any) {

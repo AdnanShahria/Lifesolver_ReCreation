@@ -322,6 +322,99 @@ function extractCreatedServerId(payload: any): string | undefined {
   );
 }
 
+const BATCH_CHUNK_SIZE = 25;
+const VERSION_CHECK_COOLDOWN_MS = 15_000;
+const REMOTE_POLL_BASE_MS = 90_000;
+
+let lastKnownVersions: Partial<Record<SyncDomain, string>> = {};
+let versionsEtag: string | null = null;
+let lastVersionCheckAt = 0;
+
+export function resetRemoteSyncVersions(): void {
+  lastKnownVersions = {};
+  versionsEtag = null;
+  lastVersionCheckAt = 0;
+}
+
+export function applyKnownRemoteVersions(rawVersions: unknown): void {
+  if (!rawVersions || typeof rawVersions !== 'object') return;
+  const v = rawVersions as Record<string, unknown>;
+  for (const domain of ['planner', 'mind', 'finance', 'profile'] as const) {
+    if (typeof v[domain] === 'string' && v[domain]) {
+      lastKnownVersions[domain] = v[domain] as string;
+    }
+  }
+}
+
+export async function checkRemoteSyncVersions(force = false): Promise<SyncDomain[]> {
+  if (typeof window === 'undefined' || typeof navigator !== 'undefined' && !navigator.onLine) {
+    return [];
+  }
+  if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+    return [];
+  }
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('ls_token') : null;
+  if (!token) {
+    return [];
+  }
+  const now = Date.now();
+  if (!force && now - lastVersionCheckAt < VERSION_CHECK_COOLDOWN_MS) {
+    return [];
+  }
+  lastVersionCheckAt = now;
+
+  try {
+    const headers = new Headers({ Authorization: `Bearer ${token}` });
+    if (versionsEtag) {
+      headers.set('If-None-Match', versionsEtag);
+    }
+
+    const res = await fetch('/api/sync/versions', {
+      method: 'GET',
+      headers,
+      cache: 'no-store'
+    });
+
+    if (res.status === 304 || !res.ok) {
+      return [];
+    }
+
+    const nextEtag = res.headers.get('ETag');
+    if (nextEtag) {
+      versionsEtag = nextEtag;
+    }
+
+    const json = await res.json().catch(() => null);
+    const versions = (json?.data?.versions ?? json?.versions) as Record<string, unknown> | undefined;
+    if (!versions || typeof versions !== 'object') {
+      return [];
+    }
+
+    const hadBaseline = Object.keys(lastKnownVersions).length > 0;
+    const changedDomains: SyncDomain[] = [];
+
+    for (const domain of ['planner', 'mind', 'finance', 'profile'] as const) {
+      const nextVal = versions[domain];
+      if (typeof nextVal !== 'string' || !nextVal) continue;
+      if (hadBaseline && lastKnownVersions[domain] && lastKnownVersions[domain] !== nextVal) {
+        changedDomains.push(domain);
+      }
+      lastKnownVersions[domain] = nextVal;
+    }
+
+    if (changedDomains.length > 0) {
+      window.dispatchEvent(
+        new CustomEvent('lifesolver:sync_flushed', { detail: { domains: changedDomains } })
+      );
+      broadcastCrossTab({ type: 'QUERY_INVALIDATE', domains: changedDomains });
+    }
+
+    return changedDomains;
+  } catch {
+    return [];
+  }
+}
+
 export async function flushOfflineQueue(): Promise<{ synced: number; remaining: number }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     const current = await readQueue();
@@ -345,7 +438,108 @@ export async function flushOfflineQueue(): Promise<{ synced: number; remaining: 
   let synced = 0;
 
   try {
-    while (queue.length > 0) {
+    // Primary path: batched replay via POST /api/sync/batch (1 request for up to 25 ops)
+    let useSingleFallback = false;
+
+    while (queue.length > 0 && !useSingleFallback) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        break;
+      }
+
+      const batchSlice = queue.slice(0, BATCH_CHUNK_SIZE);
+      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('ls_token') : null;
+      const headers = new Headers({ 'Content-Type': 'application/json' });
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+
+      try {
+        const res = await fetch('/api/sync/batch', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            operations: batchSlice.map((op) => ({
+              opId: op.id,
+              method: op.method,
+              path: replaceTempIdsInString(op.endpoint, idMap),
+              body: op.body !== undefined ? replaceTempIdsInBody(op.body, idMap) : undefined,
+              tempId: op.tempId
+            }))
+          })
+        });
+
+        if (res.status === 404) {
+          useSingleFallback = true;
+          break;
+        }
+        if (res.status === 401) {
+          emitState({ lastError: 'Sign in again to sync queued offline changes' });
+          break;
+        }
+        if (res.status >= 500) {
+          emitState({ lastError: `Server error (${res.status})` });
+          break;
+        }
+
+        const json = await res.json().catch(() => null);
+        const batchData = json?.data ?? json;
+        const results = Array.isArray(batchData?.results) ? batchData.results : null;
+        if (!results) {
+          useSingleFallback = true;
+          break;
+        }
+
+        if (batchData?.idMap && typeof batchData.idMap === 'object') {
+          for (const [k, v] of Object.entries(batchData.idMap as Record<string, unknown>)) {
+            if (typeof v === 'string' && v.length > 0) {
+              idMap.set(k, v);
+            }
+          }
+        }
+
+        if (batchData?.versions) {
+          applyKnownRemoteVersions(batchData.versions);
+        }
+
+        let stopLoop = false;
+        for (let i = 0; i < batchSlice.length; i++) {
+          const item = batchSlice[i];
+          const r = results[i] as { ok?: boolean; status?: number; serverId?: string; error?: string } | undefined;
+
+          if (r?.ok) {
+            if (item.tempId && r.serverId) {
+              idMap.set(item.tempId, r.serverId);
+            }
+            queue.shift();
+            synced += 1;
+            touchedDomains.add(item.domain);
+          } else {
+            const st = r?.status ?? 500;
+            if (st === 401) {
+              emitState({ lastError: 'Sign in again to sync queued offline changes' });
+              stopLoop = true;
+              break;
+            }
+            if (st >= 500) {
+              item.retries += 1;
+              item.lastError = r?.error || `Server error (${st})`;
+              emitState({ lastError: item.lastError });
+              stopLoop = true;
+              break;
+            }
+            // Non-retryable 4xx -> drop poisoned item so queue never stalls
+            queue.shift();
+            emitState({ lastError: r?.error || `Dropped invalid offline change (${st})` });
+          }
+        }
+
+        if (stopLoop) break;
+      } catch {
+        emitState({ lastError: 'Network unreachable' });
+        break;
+      }
+    }
+
+    // Fallback single-op replay (only if /api/sync/batch returned 404 on an older backend)
+    while (useSingleFallback && queue.length > 0) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         break;
       }
@@ -379,7 +573,6 @@ export async function flushOfflineQueue(): Promise<{ synced: number; remaining: 
         }
 
         if (res.status >= 400) {
-          // Drop non-retryable 4xx so a single invalid mutation never stalls the outbox
           queue.shift();
           emitState({ lastError: `Dropped invalid offline change (${res.status})` });
           continue;
@@ -403,9 +596,20 @@ export async function flushOfflineQueue(): Promise<{ synced: number; remaining: 
       }
     }
 
+    // Rewrite any remaining queued items with discovered server IDs
+    if (idMap.size > 0 && queue.length > 0) {
+      for (const rem of queue) {
+        rem.endpoint = replaceTempIdsInString(rem.endpoint, idMap);
+        rem.body = replaceTempIdsInBody(rem.body, idMap);
+      }
+    }
+
     await writeQueue(queue);
 
     if (synced > 0) {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        // Versions from batch keep baseline current so this device doesn't immediately refetch its own writes
+      }
       emitState({ lastSyncedAt: Date.now() });
       const domains = Array.from(touchedDomains);
       if (typeof window !== 'undefined') {
@@ -431,13 +635,15 @@ export function initOfflineSyncLifecycle(): void {
 
   void readQueue().then((q) => {
     if (q.length > 0 && navigator.onLine) {
-      void flushOfflineQueue();
+      void flushOfflineQueue().then(() => checkRemoteSyncVersions(true));
+    } else if (navigator.onLine) {
+      void checkRemoteSyncVersions(true);
     }
   });
 
   window.addEventListener('online', () => {
     emitState({ isOnline: true, lastError: null });
-    void flushOfflineQueue();
+    void flushOfflineQueue().then(() => checkRemoteSyncVersions(true));
   });
 
   window.addEventListener('offline', () => {
@@ -446,9 +652,30 @@ export function initOfflineSyncLifecycle(): void {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && navigator.onLine) {
-      void flushOfflineQueue();
+      void flushOfflineQueue().then(() => checkRemoteSyncVersions());
     }
   });
+
+  // Periodic jittered batch sync (~45-55s), zero calls when queue is empty
+  const jitterMs = Math.floor(Math.random() * 10_000);
+  window.setInterval(() => {
+    if (navigator.onLine && state.pendingCount > 0 && !isFlushing) {
+      void flushOfflineQueue();
+    }
+  }, 45_000 + jitterMs);
+
+  // Foreground multi-device version check (~90-105s, 0 D1 queries & 0 calls when backgrounded)
+  const pollJitterMs = Math.floor(Math.random() * 15_000);
+  window.setInterval(() => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      navigator.onLine &&
+      !isFlushing
+    ) {
+      void checkRemoteSyncVersions();
+    }
+  }, REMOTE_POLL_BASE_MS + pollJitterMs);
 
   subscribeCrossTab((msg) => {
     if (msg.type === 'QUEUE_UPDATED') {

@@ -10,6 +10,7 @@ import {
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedAccount } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const loansRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -125,6 +126,12 @@ loansRoute.post('/loans', async (c) => {
     }
 
     const db = getDb(c.env);
+    if (parsed.data.accountId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, parsed.data.accountId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const id = `loan_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
     const newLoan = {
@@ -180,6 +187,13 @@ loansRoute.post('/loans/:id/repay', async (c) => {
     const newStatus = newPaidAmount >= loan.principalAmount ? 'settled' : loan.status;
     const dateStr = parsed.data.date || new Date().toISOString().slice(0, 10);
     const payAccountId = parsed.data.accountId ?? loan.accountId ?? null;
+    let payAcc: typeof accountsTable.$inferSelect | undefined;
+    if (payAccountId) {
+      payAcc = await assertOwnedAccount(db, userId, payAccountId);
+      if (!payAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const isGiven = loan.type === 'given';
 
     let ledgerTx: typeof financeTable.$inferInsert | null = null;
@@ -226,7 +240,7 @@ loansRoute.post('/loans/:id/repay', async (c) => {
           paidAmount: newPaidAmount,
           status: newStatus
         })
-        .where(eq(loansTable.id, id)),
+        .where(and(eq(loansTable.id, id), eq(loansTable.userId, userId))),
       db.insert(loanRepaymentsTable).values(repaymentRow)
     ];
 
@@ -234,22 +248,14 @@ loansRoute.post('/loans/:id/repay', async (c) => {
       batchOperations.push(db.insert(financeTable).values(ledgerTx));
     }
 
-    if (payAccountId) {
-      const acc = await db
-        .select({ id: accountsTable.id, type: accountsTable.type })
-        .from(accountsTable)
-        .where(and(eq(accountsTable.id, payAccountId), eq(accountsTable.userId, userId)))
-        .get();
-
-      if (acc) {
-        const delta = isGiven ? parsed.data.repaymentAmount : -parsed.data.repaymentAmount;
-        batchOperations.push(
-          db
-            .update(accountsTable)
-            .set({ currentBalance: sql`${accountsTable.currentBalance} + ${delta}` })
-            .where(eq(accountsTable.id, payAccountId))
-        );
-      }
+    if (payAccountId && payAcc) {
+      const delta = isGiven ? parsed.data.repaymentAmount : -parsed.data.repaymentAmount;
+      batchOperations.push(
+        db
+          .update(accountsTable)
+          .set({ currentBalance: sql`${accountsTable.currentBalance} + ${delta}` })
+          .where(and(eq(accountsTable.id, payAccountId), eq(accountsTable.userId, userId)))
+      );
     }
 
     await db.batch(batchOperations);
@@ -292,6 +298,13 @@ loansRoute.put('/loans/:id', async (c) => {
       return jsonError(c, 'Loan record not found', 'NOT_FOUND', 404);
     }
 
+    if (parsed.data.accountId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, parsed.data.accountId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
+
     const updates: Partial<typeof loansTable.$inferInsert> = {};
     if (parsed.data.type !== undefined) updates.type = parsed.data.type;
     if (parsed.data.personName !== undefined) updates.personName = parsed.data.personName;
@@ -305,15 +318,16 @@ loansRoute.put('/loans/:id', async (c) => {
     if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
     if (parsed.data.status !== undefined) updates.status = parsed.data.status;
 
+    let updatedLoan = loan;
     if (Object.keys(updates).length > 0) {
-      await db.update(loansTable).set(updates).where(eq(loansTable.id, id));
+      const row = await db
+        .update(loansTable)
+        .set(updates)
+        .where(and(eq(loansTable.id, id), eq(loansTable.userId, userId)))
+        .returning()
+        .get();
+      if (row) updatedLoan = row;
     }
-
-    const updatedLoan = await db
-      .select()
-      .from(loansTable)
-      .where(eq(loansTable.id, id))
-      .get();
 
     return jsonOk(c, { loan: updatedLoan, message: 'Loan updated successfully' });
   } catch (error: any) {
@@ -339,7 +353,7 @@ loansRoute.delete('/loans/:id', async (c) => {
       return jsonError(c, 'Loan record not found', 'NOT_FOUND', 404);
     }
 
-    await db.delete(loansTable).where(eq(loansTable.id, id));
+    await db.delete(loansTable).where(and(eq(loansTable.id, id), eq(loansTable.userId, userId)));
 
     return jsonOk(c, { message: 'Loan deleted successfully' });
   } catch (error: any) {

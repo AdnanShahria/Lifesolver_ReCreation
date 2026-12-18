@@ -9,6 +9,7 @@ import {
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedAccount } from '../_core/ownership';
 import { ensureStarterTemplates } from './Seed';
 import type { Env, AppVariables } from '../types';
 
@@ -34,8 +35,16 @@ export async function fetchTemplatesData(
   userId: string,
   defaultAccountId?: string | null
 ) {
-  const templates = await ensureStarterTemplates(db, userId, defaultAccountId);
-  templates.sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+  let templates = await db
+    .select()
+    .from(financeTemplatesTable)
+    .where(eq(financeTemplatesTable.userId, userId))
+    .orderBy(desc(financeTemplatesTable.usageCount));
+
+  if (templates.length === 0) {
+    templates = await ensureStarterTemplates(db, userId, defaultAccountId);
+    templates.sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+  }
   return { templates };
 }
 
@@ -61,6 +70,12 @@ templatesRoute.post('/templates', async (c) => {
     }
 
     const db = getDb(c.env);
+    if (parsed.data.accountId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, parsed.data.accountId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const id = `tpl_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const record = {
       id,
@@ -105,6 +120,13 @@ templatesRoute.put('/templates/:id', async (c) => {
       return jsonError(c, 'Template not found', 'NOT_FOUND', 404);
     }
 
+    if (parsed.data.accountId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, parsed.data.accountId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
+
     const updates: Partial<typeof financeTemplatesTable.$inferInsert> = {};
     if (parsed.data.title !== undefined) updates.title = parsed.data.title;
     if (parsed.data.type !== undefined) updates.type = parsed.data.type;
@@ -115,15 +137,16 @@ templatesRoute.put('/templates/:id', async (c) => {
     if (parsed.data.accountId !== undefined) updates.accountId = parsed.data.accountId;
     if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
 
+    let updated = existing;
     if (Object.keys(updates).length > 0) {
-      await db.update(financeTemplatesTable).set(updates).where(eq(financeTemplatesTable.id, id));
+      const row = await db
+        .update(financeTemplatesTable)
+        .set(updates)
+        .where(and(eq(financeTemplatesTable.id, id), eq(financeTemplatesTable.userId, userId)))
+        .returning()
+        .get();
+      if (row) updated = row;
     }
-
-    const updated = await db
-      .select()
-      .from(financeTemplatesTable)
-      .where(eq(financeTemplatesTable.id, id))
-      .get();
 
     return jsonOk(c, { template: updated, message: 'Template updated' });
   } catch (error: any) {
@@ -149,7 +172,16 @@ templatesRoute.post('/templates/:id/use', async (c) => {
     }
 
     const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
-    const accountId = typeof body?.accountId === 'string' && body.accountId ? body.accountId : tpl.accountId;
+    const accountId = typeof body?.accountId === 'string' && body.accountId.trim()
+      ? body.accountId.trim()
+      : tpl.accountId;
+    let targetAcc: typeof accountsTable.$inferSelect | undefined;
+    if (accountId) {
+      targetAcc = await assertOwnedAccount(db, userId, accountId);
+      if (!targetAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const todayStr = new Date().toISOString().slice(0, 10);
     const txId = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
@@ -171,12 +203,19 @@ templatesRoute.post('/templates/:id/use', async (c) => {
       db
         .update(financeTemplatesTable)
         .set({ usageCount: sql`${financeTemplatesTable.usageCount} + 1` })
-        .where(eq(financeTemplatesTable.id, id)),
+        .where(and(eq(financeTemplatesTable.id, id), eq(financeTemplatesTable.userId, userId))),
       db.insert(financeTable).values(newTx)
     ];
 
-    if (accountId) {
-      const delta = newTx.type === 'income' ? newTx.amount : -newTx.amount;
+    if (accountId && targetAcc) {
+      const delta =
+        targetAcc.type === 'credit_card'
+          ? newTx.type === 'expense'
+            ? newTx.amount
+            : -newTx.amount
+          : newTx.type === 'income'
+            ? newTx.amount
+            : -newTx.amount;
       batchOps.push(
         db
           .update(accountsTable)
@@ -209,7 +248,7 @@ templatesRoute.delete('/templates/:id', async (c) => {
       return jsonError(c, 'Template not found', 'NOT_FOUND', 404);
     }
 
-    await db.delete(financeTemplatesTable).where(eq(financeTemplatesTable.id, id));
+    await db.delete(financeTemplatesTable).where(and(eq(financeTemplatesTable.id, id), eq(financeTemplatesTable.userId, userId)));
     return jsonOk(c, { message: 'Template deleted' });
   } catch (error: any) {
     console.error('Delete template error:', error);

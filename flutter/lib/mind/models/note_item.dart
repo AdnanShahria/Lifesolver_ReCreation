@@ -100,6 +100,8 @@ class NoteItem {
   }
 
   int get pageCount {
+    final explicit = canvasData?['pageCount'];
+    if (explicit is num && explicit > 0) return explicit.toInt();
     final pages = canvasData?['pages'];
     if (pages is List && pages.isNotEmpty) return pages.length;
     return 1;

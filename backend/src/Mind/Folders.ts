@@ -5,6 +5,7 @@ import { getDb } from '../_core/db';
 import { noteFoldersTable, notesTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedNoteFolder, hasNoteFolderCycle } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const mindFoldersRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -88,11 +89,7 @@ mindFoldersRoute.post('/', async (c) => {
     const { name, parentFolderId, color, icon } = parsed.data;
 
     if (parentFolderId) {
-      const parent = await db
-        .select({ id: noteFoldersTable.id })
-        .from(noteFoldersTable)
-        .where(and(eq(noteFoldersTable.id, parentFolderId), eq(noteFoldersTable.userId, userId)))
-        .get();
+      const parent = await assertOwnedNoteFolder(db, userId, parentFolderId);
       if (!parent) {
         return jsonError(c, 'Parent folder not found', 'PARENT_NOT_FOUND', 404);
       }
@@ -151,6 +148,16 @@ mindFoldersRoute.put('/:id', async (c) => {
     const data = parsed.data;
     if (data.parentFolderId === id) {
       return jsonError(c, 'Folder cannot be its own parent', 'VALIDATION_ERROR', 400);
+    }
+    if (data.parentFolderId) {
+      const parent = await assertOwnedNoteFolder(db, userId, data.parentFolderId);
+      if (!parent) {
+        return jsonError(c, 'Parent folder not found', 'PARENT_NOT_FOUND', 404);
+      }
+      const wouldCycle = await hasNoteFolderCycle(db, userId, id, data.parentFolderId);
+      if (wouldCycle) {
+        return jsonError(c, 'Circular folder hierarchy is not allowed', 'VALIDATION_ERROR', 400);
+      }
     }
 
     const updates: Partial<typeof noteFoldersTable.$inferInsert> = {};

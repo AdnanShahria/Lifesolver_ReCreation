@@ -31,9 +31,7 @@ const updateCategorySchema = createCategorySchema.partial().extend({
 });
 
 export async function fetchCategoriesData(db: ReturnType<typeof getDb>, userId: string) {
-  await ensureStarterCategories(db, userId);
-
-  const [categories, txStats] = await Promise.all([
+  let [categories, txStats] = await Promise.all([
     db
       .select()
       .from(financeCategoriesTable)
@@ -50,6 +48,20 @@ export async function fetchCategoriesData(db: ReturnType<typeof getDb>, userId: 
       .where(eq(financeTable.userId, userId))
       .groupBy(financeTable.category, financeTable.type)
   ]);
+
+  if (categories.length === 0) {
+    const anyExisting = await db
+      .select({ id: financeCategoriesTable.id })
+      .from(financeCategoriesTable)
+      .where(eq(financeCategoriesTable.userId, userId))
+      .limit(1);
+    if (anyExisting.length === 0) {
+      const seeded = await ensureStarterCategories(db, userId);
+      categories = seeded
+        .filter((c) => c.isHidden === 0)
+        .sort((a, b) => (a.orderIndex - b.orderIndex) || a.name.localeCompare(b.name));
+    }
+  }
 
   const statsMap = new Map<string, { income: number; expense: number; count: number }>();
   for (const row of txStats) {
@@ -149,7 +161,10 @@ categoriesRoute.put('/categories/:id', async (c) => {
     const batchOps: any[] = [];
     if (Object.keys(updates).length > 0) {
       batchOps.push(
-        db.update(financeCategoriesTable).set(updates).where(eq(financeCategoriesTable.id, id))
+        db
+          .update(financeCategoriesTable)
+          .set(updates)
+          .where(and(eq(financeCategoriesTable.id, id), eq(financeCategoriesTable.userId, userId)))
       );
     }
 
@@ -181,7 +196,7 @@ categoriesRoute.put('/categories/:id', async (c) => {
     const updated = await db
       .select()
       .from(financeCategoriesTable)
-      .where(eq(financeCategoriesTable.id, id))
+      .where(and(eq(financeCategoriesTable.id, id), eq(financeCategoriesTable.userId, userId)))
       .get();
 
     return jsonOk(c, { category: updated, message: 'Category updated' });
@@ -211,9 +226,11 @@ categoriesRoute.delete('/categories/:id', async (c) => {
       await db
         .update(financeCategoriesTable)
         .set({ isHidden: 1 })
-        .where(eq(financeCategoriesTable.id, id));
+        .where(and(eq(financeCategoriesTable.id, id), eq(financeCategoriesTable.userId, userId)));
     } else {
-      await db.delete(financeCategoriesTable).where(eq(financeCategoriesTable.id, id));
+      await db
+        .delete(financeCategoriesTable)
+        .where(and(eq(financeCategoriesTable.id, id), eq(financeCategoriesTable.userId, userId)));
     }
 
     return jsonOk(c, { message: 'Category removed' });

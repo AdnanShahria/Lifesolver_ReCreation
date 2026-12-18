@@ -150,9 +150,18 @@ class _MindScreenState extends ConsumerState<MindScreen>
     FocusManager.instance.primaryFocus?.unfocus();
     ref.read(mindActiveNoteIdProvider.notifier).state = note.id;
     if (note.isStudyCanvas) {
+      var resolved = note;
+      if (note.canvasData?['deferred'] == true) {
+        try {
+          resolved = await ref.read(mindApiServiceProvider).getNote(note.id);
+        } catch (_) {
+          // Offline fallback: open with local MindLocalCache draft
+        }
+      }
+      if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => StudyCanvasScreen(initialNote: note),
+          builder: (_) => StudyCanvasScreen(initialNote: resolved),
         ),
       );
     } else {

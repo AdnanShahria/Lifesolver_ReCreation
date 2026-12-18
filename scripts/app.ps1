@@ -1016,12 +1016,33 @@ function Invoke-ApkBuild {
     $flutterExe = Initialize-FlutterReady -AutoCompleteCache
     Initialize-AndroidPlatform -FlutterExe $flutterExe
 
+    $pubspecPath = Join-Path $FlutterDir 'pubspec.yaml'
+    $verLine = (Get-Content $pubspecPath | Where-Object { $_ -match '^version:\s*(.+)$' } | Select-Object -First 1)
+    $rawVer = if ($verLine -match '^version:\s*([^\s+]+)\+?(\d*)') { $Matches[1] } else { '3.2.0' }
+    $buildNum = if ($verLine -match '^version:\s*[^\s+]+\+(\d+)') { [int]$Matches[1] } else { 1 }
+
     $buildArgs = @('build', 'apk')
     if ($Release) {
-        $buildArgs += @('--release', '--target-platform', 'android-arm64', '--dart-define=USE_PROD_API=true')
+        $buildArgs += @(
+            '--release',
+            '--target-platform', 'android-arm64',
+            "--build-name=$rawVer",
+            "--build-number=$buildNum",
+            '--dart-define=USE_PROD_API=true',
+            "--dart-define=APP_VERSION=$rawVer",
+            "--dart-define=APP_BUILD_NUMBER=$buildNum"
+        )
         $apkFileName = 'app-release.apk'
     } else {
-        $buildArgs += @('--debug', '--target-platform', 'android-arm64', '--dart-define=USE_PROD_API=true')
+        $buildArgs += @(
+            '--debug',
+            '--target-platform', 'android-arm64',
+            "--build-name=$rawVer",
+            "--build-number=$buildNum",
+            '--dart-define=USE_PROD_API=true',
+            "--dart-define=APP_VERSION=$rawVer",
+            "--dart-define=APP_BUILD_NUMBER=$buildNum"
+        )
         $apkFileName = 'app-debug.apk'
     }
 
@@ -1065,7 +1086,7 @@ function Invoke-ApkBuild {
                     Save-PhoneInstallStamp -TargetDeviceId $target
                 }
             } else {
-                Write-Warn "adb install -r failed on $target (exit code $LASTEXITCODE)."
+                Write-Warn "adb install -r failed on $target (exit code $LASTEXITCODE). If installing over an APK signed by a different machine/CI, uninstall once with: adb uninstall $AppPackage"
             }
         } else {
             Write-Info 'No connected Android device/emulator found for auto-install.'
@@ -1124,6 +1145,15 @@ function Invoke-DoctorAndRepair {
 
 function Invoke-OtaRelease {
     Write-Section 'OTA Release (Cloudflare R2)'
+
+    # Auto-bump monotonic build number (+1) so already-installed apps always detect the update
+    $bumpScript = Join-Path $RepoRoot 'scripts\version-bump.mjs'
+    if (Test-Path $bumpScript) {
+        Write-Info 'Incrementing monotonic build number via scripts/version-bump.mjs...'
+        & node $bumpScript build | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to bump version build number.' }
+    }
+
     Write-Info 'Building Release APK for Cloudflare R2 OTA...'
     Invoke-ApkBuild -Release
 
@@ -1138,13 +1168,15 @@ function Invoke-OtaRelease {
     $buildNum = if ($verLine -match '^version:\s*[^\s+]+\+(\d+)') { [int]$Matches[1] } else { 1 }
 
     $metaPath = Join-Path $env:TEMP 'lifesolver-version.json'
-    @{
+    $metaJson = @{
         version      = $rawVer
         build        = $buildNum
         downloadUrl  = 'https://lifesolver.orbitsaas.cloud/api/system/download-apk'
         releaseNotes = "LifeSolver v$rawVer (build $buildNum)"
         updatedAt    = (Get-Date).ToUniversalTime().ToString('o')
-    } | ConvertTo-Json | Set-Content -Path $metaPath -Encoding UTF8
+    } | ConvertTo-Json
+    # Write UTF-8 WITHOUT BOM so JSON parsers never fail on \uFEFF
+    [System.IO.File]::WriteAllText($metaPath, $metaJson, [System.Text.UTF8Encoding]::new($false))
 
     Write-Info 'Uploading APK and version.json to Cloudflare R2 (lifesolver-r2)...'
     Push-Location (Join-Path $RepoRoot 'backend')

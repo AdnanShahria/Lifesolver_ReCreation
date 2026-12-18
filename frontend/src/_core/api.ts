@@ -37,6 +37,26 @@ export function clearApiEtagCache(): void {
   etagCache.clear();
 }
 
+export function clearApiEtagCacheForDomain(domain: 'planner' | 'mind' | 'finance' | 'profile'): void {
+  const prefix = domain === 'profile' ? '/api/auth/' : `/api/${domain}`;
+  for (const k of etagCache.keys()) {
+    if (k.includes(prefix)) {
+      etagCache.delete(k);
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('lifesolver:sync_flushed', (event: Event) => {
+    const custom = event as CustomEvent<{ domains?: Array<'planner' | 'mind' | 'finance' | 'profile'> }>;
+    if (Array.isArray(custom.detail?.domains)) {
+      for (const domain of custom.detail.domains) {
+        clearApiEtagCacheForDomain(domain);
+      }
+    }
+  });
+}
+
 async function parseResponsePayload(response: Response): Promise<any> {
   const text = await response.text();
   if (!text) return null;

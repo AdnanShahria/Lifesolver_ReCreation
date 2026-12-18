@@ -317,15 +317,16 @@ accountsRoute.put('/accounts/:id', async (c) => {
     if (parsed.data.isActive !== undefined) updates.isActive = parsed.data.isActive;
     if (parsed.data.excludeFromNetWorth !== undefined) updates.excludeFromNetWorth = parsed.data.excludeFromNetWorth;
 
+    let updated = existing;
     if (Object.keys(updates).length > 0) {
-      await db.update(accountsTable).set(updates).where(eq(accountsTable.id, id));
+      const row = await db
+        .update(accountsTable)
+        .set(updates)
+        .where(and(eq(accountsTable.id, id), eq(accountsTable.userId, userId)))
+        .returning()
+        .get();
+      if (row) updated = row;
     }
-
-    const updated = await db
-      .select()
-      .from(accountsTable)
-      .where(eq(accountsTable.id, id))
-      .get();
 
     return jsonOk(c, { account: updated, message: 'Account updated successfully' });
   } catch (error: any) {
@@ -392,7 +393,7 @@ accountsRoute.post('/accounts/:id/adjust', async (c) => {
       db
         .update(accountsTable)
         .set({ currentBalance: newBalance })
-        .where(eq(accountsTable.id, id))
+        .where(and(eq(accountsTable.id, id), eq(accountsTable.userId, userId)))
     ];
 
     if (parsed.data.logTransaction && diff !== 0) {
@@ -422,7 +423,7 @@ accountsRoute.post('/accounts/:id/adjust', async (c) => {
     const updated = await db
       .select()
       .from(accountsTable)
-      .where(eq(accountsTable.id, id))
+      .where(and(eq(accountsTable.id, id), eq(accountsTable.userId, userId)))
       .get();
 
     return jsonOk(c, {

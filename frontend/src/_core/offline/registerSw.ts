@@ -12,8 +12,11 @@ export function registerServiceWorker(): void {
 
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
+        // Immediately trigger an edge check in case a newer build was just pushed
+        void registration.update().catch(() => {});
+
         if (registration.waiting) {
           notifyUpdateAvailable(registration.waiting);
         }
@@ -27,6 +30,18 @@ export function registerServiceWorker(): void {
             }
           });
         });
+
+        // Re-check for pushed SW updates whenever user returns to installed PWA or reconnects
+        const checkForSwUpdate = () => {
+          if (typeof navigator === 'undefined' || !navigator.onLine) return;
+          void registration.update().catch(() => {});
+        };
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            checkForSwUpdate();
+          }
+        });
+        window.addEventListener('online', checkForSwUpdate);
       })
       .catch(() => {
         // SW registration failed silently (e.g. insecure origin)

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ls-v3.2.1';
+const CACHE_VERSION = 'ls-v3.2.2';
 const SHELL_CACHE = `ls-shell-${CACHE_VERSION}`;
 const ASSETS_CACHE = `ls-assets-${CACHE_VERSION}`;
 const STATIC_CACHE = `ls-static-${CACHE_VERSION}`;
@@ -127,16 +127,34 @@ async function staleWhileRevalidate(request, cacheName) {
   return cached || (await networkPromise) || Response.error();
 }
 
+function hashAuthHeader(authHeader) {
+  const input = authHeader || 'anon';
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function buildUserScopedApiCacheKey(request) {
+  const url = new URL(request.url);
+  const authHash = hashAuthHeader(request.headers.get('Authorization'));
+  url.searchParams.set('__swu', authHash);
+  return new Request(url.toString(), { method: 'GET' });
+}
+
 async function networkFirstApi(request) {
   const cache = await caches.open(API_CACHE);
+  const cacheKey = buildUserScopedApiCacheKey(request);
   try {
     const networkRes = await fetch(request);
     if (networkRes.status === 200) {
-      cache.put(request, networkRes.clone()).catch(() => {});
+      cache.put(cacheKey, networkRes.clone()).catch(() => {});
     }
     return networkRes;
   } catch {
-    const cached = await cache.match(request);
+    const cached = await cache.match(cacheKey);
     if (cached) {
       const headers = new Headers(cached.headers);
       headers.set('X-SW-Offline-Fallback', '1');
@@ -198,11 +216,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. API GETs (network-first with offline cache fallback; skip OAuth & APK downloads)
+  // 4. API GETs (network-first with offline cache fallback; skip OAuth, sync & APK downloads)
   if (url.pathname.startsWith('/api/')) {
     if (
       url.pathname.startsWith('/api/auth/google') ||
-      url.pathname.startsWith('/api/system/download-apk')
+      url.pathname.startsWith('/api/system/download-apk') ||
+      url.pathname.startsWith('/api/sync/')
     ) {
       return;
     }

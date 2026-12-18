@@ -5,6 +5,7 @@ import { getDb } from '../_core/db';
 import { budgetsTable, savingsTransactionsTable, financeTable, accountsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedAccount } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const savingsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -159,6 +160,12 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
     const txId = `stx_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const today = new Date().toISOString().slice(0, 10);
     const accId = parsed.data.accountId || null;
+    if (accId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, accId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const txRecord = {
       id: txId,
       savingsId: id,
@@ -176,7 +183,7 @@ savingsRoute.post('/savings/:id/deposit', async (c) => {
         .set({
           currentAmount: sql`${budgetsTable.currentAmount} + ${parsed.data.amount}`
         })
-        .where(eq(budgetsTable.id, id)),
+        .where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId))),
       db.insert(savingsTransactionsTable).values(txRecord)
     ];
 
@@ -257,6 +264,12 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
     const txId = `stx_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const today = new Date().toISOString().slice(0, 10);
     const accId = parsed.data.accountId || null;
+    if (accId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, accId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const txRecord = {
       id: txId,
       savingsId: id,
@@ -274,7 +287,7 @@ savingsRoute.post('/savings/:id/withdraw', async (c) => {
         .set({
           currentAmount: sql`MAX(0, ${budgetsTable.currentAmount} - ${parsed.data.amount})`
         })
-        .where(eq(budgetsTable.id, id)),
+        .where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId))),
       db.insert(savingsTransactionsTable).values(txRecord)
     ];
 
@@ -356,13 +369,16 @@ savingsRoute.put('/savings/:id', async (c) => {
     if (parsed.data.deadlineDate !== undefined) updates.deadlineDate = parsed.data.deadlineDate;
     if (parsed.data.isSpecial !== undefined) updates.isSpecial = parsed.data.isSpecial;
 
-    await db.update(budgetsTable).set(updates).where(eq(budgetsTable.id, id));
-
-    const updatedPot = await db
-      .select()
-      .from(budgetsTable)
-      .where(eq(budgetsTable.id, id))
-      .get();
+    let updatedPot = pot;
+    if (Object.keys(updates).length > 0) {
+      const row = await db
+        .update(budgetsTable)
+        .set(updates)
+        .where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId)))
+        .returning()
+        .get();
+      if (row) updatedPot = row;
+    }
 
     return jsonOk(c, { pot: updatedPot, message: 'Savings pot updated successfully' });
   } catch (error: any) {
@@ -389,8 +405,10 @@ savingsRoute.delete('/savings/:id', async (c) => {
     }
 
     await db.batch([
-      db.delete(savingsTransactionsTable).where(eq(savingsTransactionsTable.savingsId, id)),
-      db.delete(budgetsTable).where(eq(budgetsTable.id, id))
+      db
+        .delete(savingsTransactionsTable)
+        .where(and(eq(savingsTransactionsTable.savingsId, id), eq(savingsTransactionsTable.userId, userId))),
+      db.delete(budgetsTable).where(and(eq(budgetsTable.id, id), eq(budgetsTable.userId, userId)))
     ]);
 
     return jsonOk(c, { message: 'Savings pot deleted successfully' });

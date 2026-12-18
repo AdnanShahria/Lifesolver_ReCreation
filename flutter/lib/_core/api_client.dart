@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import 'env.dart';
+import 'offline/offline_store.dart';
+import 'offline/sync_engine.dart';
 import 'token_storage.dart';
 
 typedef UnauthorizedCallback = void Function();
@@ -84,6 +86,7 @@ class ApiException implements Exception {
 }
 
 /// Centralized Dio HTTP client with automatic Bearer JWT injection,
+/// disk read-through cache + ETag (304), offline/batched mutation outbox,
 /// 401 auto-logout hook, and `{ok: true, data}` envelope unwrapping.
 class ApiClient {
   ApiClient._();
@@ -128,6 +131,8 @@ class ApiClient {
         baseUrl: Env.apiBaseUrl,
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 15),
+        validateStatus: (status) =>
+            status != null && ((status >= 200 && status < 300) || status == 304),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -144,13 +149,140 @@ class ApiClient {
               options.headers['Authorization'] = 'Bearer $token';
             }
           }
+
+          if (options.extra['bypassOfflineQueue'] == true ||
+              options.extra['bypassOfflineCache'] == true) {
+            return handler.next(options);
+          }
+
+          final method = options.method.toUpperCase();
+          final cacheKey = OfflineStore.buildCacheKey(
+            options.path,
+            options.queryParameters,
+          );
+
+          // 1. Offline-first / ETag conditional GET handling
+          if (method == 'GET' && !_isPublicAuthPath(options.path)) {
+            final domain = SyncEngine.resolveDomain(options.path);
+            final forceNetwork = options.extra['forceNetwork'] == true;
+            final cached = await OfflineStore.loadReadCache(cacheKey);
+
+            // Protect unsynced local edits from being overwritten by stale server GETs
+            if (domain != null &&
+                !forceNetwork &&
+                SyncEngine.instance.hasPendingForDomain(domain) &&
+                cached != null) {
+              return handler.resolve(
+                Response<dynamic>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: cached.envelope,
+                ),
+              );
+            }
+
+            if (cached?.etag != null &&
+                !options.headers.containsKey('If-None-Match')) {
+              options.headers['If-None-Match'] = cached!.etag;
+            }
+            return handler.next(options);
+          }
+
+          // 2. Local-first batched outbox for syncable mutations
+          if (SyncEngine.isSyncableMutation(
+            method,
+            options.path,
+            options.data,
+          )) {
+            final fullPath = OfflineStore.buildFullPath(
+              options.path,
+              options.queryParameters,
+            );
+            final optimisticEnvelope =
+                await SyncEngine.instance.enqueueMutation(
+              method: method,
+              path: fullPath,
+              body: options.data,
+            );
+            return handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: optimisticEnvelope,
+              ),
+            );
+          }
+
           return handler.next(options);
         },
-        onError: (DioException error, handler) {
-          if (error.response?.statusCode == 401 &&
-              !_isPublicAuthPath(error.requestOptions.path)) {
-            onUnauthorized?.call();
+        onResponse: (response, handler) async {
+          final options = response.requestOptions;
+          if (options.extra['bypassOfflineQueue'] != true &&
+              options.extra['bypassOfflineCache'] != true &&
+              options.method.toUpperCase() == 'GET' &&
+              !_isPublicAuthPath(options.path)) {
+            final cacheKey = OfflineStore.buildCacheKey(
+              options.path,
+              options.queryParameters,
+            );
+            if (response.statusCode == 304) {
+              final cached = await OfflineStore.loadReadCache(cacheKey);
+              if (cached != null) {
+                response.data = cached.envelope;
+                response.statusCode = 200;
+              }
+            } else if (response.statusCode == 200 &&
+                response.data is Map &&
+                (response.data as Map)['ok'] == true) {
+              final etag = response.headers.value('etag');
+              await OfflineStore.saveReadCache(
+                cacheKey,
+                Map<String, dynamic>.from(response.data as Map),
+                etag: etag,
+              );
+            }
+            SyncEngine.instance.markOnline();
           }
+          return handler.next(response);
+        },
+        onError: (DioException error, handler) async {
+          final options = error.requestOptions;
+          if (error.response?.statusCode == 401 &&
+              !_isPublicAuthPath(options.path)) {
+            onUnauthorized?.call();
+            return handler.next(error);
+          }
+
+          final isNetworkOrOffline = error.response == null ||
+              error.type == DioExceptionType.connectionError ||
+              error.type == DioExceptionType.connectionTimeout ||
+              error.type == DioExceptionType.receiveTimeout ||
+              error.type == DioExceptionType.sendTimeout;
+
+          if (isNetworkOrOffline) {
+            SyncEngine.instance.markOffline();
+
+            if (options.extra['bypassOfflineQueue'] != true &&
+                options.extra['bypassOfflineCache'] != true &&
+                options.method.toUpperCase() == 'GET' &&
+                !_isPublicAuthPath(options.path)) {
+              final cacheKey = OfflineStore.buildCacheKey(
+                options.path,
+                options.queryParameters,
+              );
+              final cached = await OfflineStore.loadReadCache(cacheKey);
+              if (cached != null) {
+                return handler.resolve(
+                  Response<dynamic>(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: cached.envelope,
+                  ),
+                );
+              }
+            }
+          }
+
           return handler.next(error);
         },
       ),

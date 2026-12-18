@@ -1,6 +1,6 @@
 {
   "name": "lifesolver-monorepo",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "private": true,
   "type": "module",
   "description": "LifeSolver — Omniscient Personal Life OS Monorepo",
@@ -22,6 +22,8 @@
     "build:backend": "pnpm --filter @lifesolver/backend build",
     "build:extension": "pnpm --filter @lifesolver/extension build",
     "check": "turbo run check",
+    "check:isolation": "node scripts/check-tenant-isolation.mjs",
+    "version:bump": "node scripts/version-bump.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "db:generate": "pnpm --filter @lifesolver/database generate",

@@ -1,9 +1,29 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api, clearApiEtagCache } from './api';
+import { queryClient } from './queryClient';
 import { broadcastCrossTab, subscribeCrossTab } from './offline/crossTabSync';
 import { clearOfflineQueryCache } from './offline/idbPersister';
-import { clearOfflineSyncQueue, flushOfflineQueue } from './offline/syncQueue';
+import { clearOfflineSyncQueue, flushOfflineQueue, resetRemoteSyncVersions } from './offline/syncQueue';
 import { clearSwApiCache } from './offline/registerSw';
+
+const CACHE_OWNER_KEY = 'ls_cache_owner_id';
+
+function ensureWebCacheOwner(nextUserId: string): void {
+  try {
+    const prevOwner = localStorage.getItem(CACHE_OWNER_KEY);
+    if (prevOwner && prevOwner !== nextUserId) {
+      queryClient.clear();
+      clearApiEtagCache();
+      clearSwApiCache();
+      void clearOfflineQueryCache();
+      void clearOfflineSyncQueue();
+      resetRemoteSyncVersions();
+    }
+    localStorage.setItem(CACHE_OWNER_KEY, nextUserId);
+  } catch {
+    // Ignore storage errors in restricted browsing contexts
+  }
+}
 
 export interface User {
   id: string;
@@ -193,14 +213,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('ls_user');
     localStorage.removeItem('ls_settings');
     localStorage.removeItem('ls_subscription');
+    localStorage.removeItem(CACHE_OWNER_KEY);
+    queryClient.clear();
     clearApiEtagCache();
     clearSwApiCache();
+    resetRemoteSyncVersions();
     void clearOfflineQueryCache();
     void clearOfflineSyncQueue();
     broadcastCrossTab({ type: 'AUTH_LOGOUT' });
   }, []);
 
   const login = useCallback((newToken: string, newUser: User) => {
+    ensureWebCacheOwner(newUser.id);
     setToken(newToken);
     setUser(newUser);
     localStorage.setItem('ls_token', newToken);
@@ -229,6 +253,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const data = await api.get<MeResponse>('/api/auth/me');
       if (data?.user) {
+        ensureWebCacheOwner(data.user.id);
         setUser(data.user);
         localStorage.setItem('ls_user', JSON.stringify(data.user));
         if (data.settings) {
@@ -289,8 +314,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [logout]);
 
-  // Synchronize profile in the background on mount
+  // Synchronize profile & enforce cache ownership guard on mount
   useEffect(() => {
+    if (user?.id) {
+      ensureWebCacheOwner(user.id);
+    }
     if (token) {
       refreshUser().catch(() => {});
     }

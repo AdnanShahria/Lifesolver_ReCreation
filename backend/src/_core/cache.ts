@@ -3,6 +3,10 @@ import type { AppVariables, Env } from '../types';
 
 export type CacheDomain = 'planner' | 'finance' | 'mind' | 'profile';
 
+export const ALL_CACHE_DOMAINS: readonly CacheDomain[] = ['planner', 'mind', 'finance', 'profile'];
+export const INTERNAL_BATCH_HEADER = 'X-LS-Internal-Batch';
+export const INTERNAL_BATCH_TOKEN = crypto.randomUUID();
+
 interface CachedPayload {
   body: string;
   etag: string;
@@ -16,7 +20,7 @@ interface CachedEpoch {
 
 const L1_MAX_ENTRIES = 250;
 const L1_PAYLOAD_TTL_MS = 15_000;
-const L1_EPOCH_TTL_MS = 10_000;
+const L1_EPOCH_TTL_MS = 5_000;
 
 const l1PayloadCache = new Map<string, CachedPayload>();
 const l1EpochCache = new Map<string, CachedEpoch>();
@@ -26,6 +30,16 @@ function pruneL1IfNeeded<T>(map: Map<string, T>, maxEntries: number) {
   const oldestKey = map.keys().next().value;
   if (oldestKey !== undefined) {
     map.delete(oldestKey);
+  }
+}
+
+function getEdgeCache(): Cache | null {
+  try {
+    if (typeof caches === 'undefined') return null;
+    const cfCaches = caches as unknown as { default?: Cache };
+    return cfCaches?.default ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -49,12 +63,7 @@ function l1Prefix(userId: string, domain: CacheDomain): string {
   return `rc:${domain}:${userId}:`;
 }
 
-function buildNormalizedCacheKey(
-  userId: string,
-  domain: CacheDomain,
-  version: string,
-  urlStr: string
-): string {
+function buildNormalizedParts(urlStr: string): { pathname: string; query: string } {
   const url = new URL(urlStr);
   const sortedParams = Array.from(url.searchParams.entries())
     .sort(([aKey, aVal], [bKey, bVal]) =>
@@ -62,7 +71,21 @@ function buildNormalizedCacheKey(
     )
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
     .join('&');
-  return `${l1Prefix(userId, domain)}v${version}:${url.pathname}${sortedParams ? `?${sortedParams}` : ''}`;
+  return { pathname: url.pathname, query: sortedParams };
+}
+
+function buildNormalizedCacheKey(
+  userId: string,
+  domain: CacheDomain,
+  version: string,
+  urlStr: string
+): { l1Key: string; edgeUrl: string } {
+  const { pathname, query } = buildNormalizedParts(urlStr);
+  const qs = query ? `?${query}` : '';
+  const l1Key = `${l1Prefix(userId, domain)}v${version}:${pathname}${qs}`;
+  // Synthetic private Cache API key — scoped strictly by userId + domain + epoch version
+  const edgeUrl = `https://ls-internal-cache.local/v1/${encodeURIComponent(userId)}/${domain}/${encodeURIComponent(version)}${pathname}${qs}`;
+  return { l1Key, edgeUrl };
 }
 
 function waitUntilSafe(c: Context, promise: Promise<unknown>) {
@@ -73,16 +96,28 @@ function waitUntilSafe(c: Context, promise: Promise<unknown>) {
   }
 }
 
+export function clearIsolateDomainCache(userId: string, domain: CacheDomain): void {
+  const prefix = l1Prefix(userId, domain);
+  for (const existingKey of l1PayloadCache.keys()) {
+    if (existingKey.startsWith(prefix)) {
+      l1PayloadCache.delete(existingKey);
+    }
+  }
+}
+
 export async function getDomainVersion(
   env: Env,
   userId: string,
-  domain: CacheDomain
+  domain: CacheDomain,
+  opts?: { bypassL1?: boolean }
 ): Promise<string> {
   const key = epochStorageKey(userId, domain);
   const now = Date.now();
-  const l1 = l1EpochCache.get(key);
-  if (l1 && l1.expiresAt > now) {
-    return l1.version;
+  if (!opts?.bypassL1) {
+    const l1 = l1EpochCache.get(key);
+    if (l1 && l1.expiresAt > now) {
+      return l1.version;
+    }
   }
 
   let version = '1';
@@ -100,21 +135,30 @@ export async function getDomainVersion(
   return version;
 }
 
+export async function getAllDomainVersions(
+  env: Env,
+  userId: string,
+  opts?: { bypassL1?: boolean }
+): Promise<Record<CacheDomain, string>> {
+  const [planner, mind, finance, profile] = await Promise.all([
+    getDomainVersion(env, userId, 'planner', opts),
+    getDomainVersion(env, userId, 'mind', opts),
+    getDomainVersion(env, userId, 'finance', opts),
+    getDomainVersion(env, userId, 'profile', opts)
+  ]);
+  return { planner, mind, finance, profile };
+}
+
 export async function bumpDomainVersion(
   env: Env,
   userId: string,
-  domain: CacheDomain
-): Promise<void> {
+  domain: CacheDomain,
+  opts?: { skipKvWrite?: boolean }
+): Promise<string> {
   const key = epochStorageKey(userId, domain);
   const nextVersion = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-  // Immediately invalidate warm isolate L1 entries for this user/domain
-  const prefix = l1Prefix(userId, domain);
-  for (const existingKey of l1PayloadCache.keys()) {
-    if (existingKey.startsWith(prefix)) {
-      l1PayloadCache.delete(existingKey);
-    }
-  }
+  clearIsolateDomainCache(userId, domain);
 
   pruneL1IfNeeded(l1EpochCache, L1_MAX_ENTRIES);
   l1EpochCache.set(key, {
@@ -122,13 +166,17 @@ export async function bumpDomainVersion(
     expiresAt: Date.now() + L1_EPOCH_TTL_MS
   });
 
-  try {
-    if (env.KV) {
-      await env.KV.put(key, nextVersion, { expirationTtl: 86400 * 7 });
+  if (!opts?.skipKvWrite) {
+    try {
+      if (env.KV) {
+        await env.KV.put(key, nextVersion, { expirationTtl: 86400 * 7 });
+      }
+    } catch {
+      // Fail open on KV write quota/error; L1 in current isolate + batch still fresh
     }
-  } catch {
-    // Ignore KV write failure; L1 in current isolate is still fresh
   }
+
+  return nextVersion;
 }
 
 export interface DomainCacheOptions {
@@ -137,8 +185,9 @@ export interface DomainCacheOptions {
 }
 
 /**
- * 2-tier read-through cache (In-isolate L1 Map + Cloudflare KV L2) with ETag / 304 support
- * and automatic domain epoch invalidation on mutating requests.
+ * 2-tier read-through cache (In-isolate L1 Map + Cloudflare Edge Cache API `caches.default`)
+ * with ETag / 304 support and automatic domain epoch invalidation on mutating requests.
+ * Zero KV writes are used for GET responses so Free Plan's 1,000 KV writes/day limit is preserved.
  */
 export function createDomainCacheMiddleware(
   domain: CacheDomain,
@@ -159,7 +208,8 @@ export function createDomainCacheMiddleware(
       await next();
       const userId = c.get('userId');
       if (userId && c.res && c.res.status < 400) {
-        await bumpDomainVersion(c.env, userId, domain);
+        const isInternalBatch = c.req.header(INTERNAL_BATCH_HEADER) === INTERNAL_BATCH_TOKEN;
+        await bumpDomainVersion(c.env, userId, domain, { skipKvWrite: isInternalBatch });
       }
       return;
     }
@@ -168,8 +218,6 @@ export function createDomainCacheMiddleware(
       return next();
     }
 
-    // Auth middleware usually populates userId downstream; if not yet set, skip pre-lookup
-    // Note: mount domain cache AFTER authMiddleware or in router after auth runs.
     const userId = c.get('userId');
     if (!userId) {
       await next();
@@ -177,35 +225,42 @@ export function createDomainCacheMiddleware(
     }
 
     const version = await getDomainVersion(c.env, userId, domain);
-    const cacheKey = buildNormalizedCacheKey(userId, domain, version, c.req.url);
+    const { l1Key, edgeUrl } = buildNormalizedCacheKey(userId, domain, version, c.req.url);
     const ifNoneMatch = c.req.header('If-None-Match');
     const now = Date.now();
 
     // 1. Check L1 Isolate Cache
-    let cached = l1PayloadCache.get(cacheKey);
+    let cached = l1PayloadCache.get(l1Key);
     if (cached && cached.expiresAt <= now) {
-      l1PayloadCache.delete(cacheKey);
+      l1PayloadCache.delete(l1Key);
       cached = undefined;
     }
 
-    let source: 'L1' | 'L2' | null = cached ? 'L1' : null;
+    let source: 'L1' | 'EDGE' | null = cached ? 'L1' : null;
 
-    // 2. Check L2 Cloudflare KV Cache
-    if (!cached && c.env.KV) {
-      try {
-        const kvVal = await c.env.KV.get<{ body: string; etag: string }>(cacheKey, 'json');
-        if (kvVal?.body && kvVal?.etag) {
-          cached = {
-            body: kvVal.body,
-            etag: kvVal.etag,
-            expiresAt: now + L1_PAYLOAD_TTL_MS
-          };
-          pruneL1IfNeeded(l1PayloadCache, L1_MAX_ENTRIES);
-          l1PayloadCache.set(cacheKey, cached);
-          source = 'L2';
+    // 2. Check Tier 2: Cloudflare Edge Cache API (`caches.default`, 0 KV reads/writes)
+    if (!cached) {
+      const edgeCache = getEdgeCache();
+      if (edgeCache) {
+        try {
+          const matched = await edgeCache.match(edgeUrl);
+          if (matched) {
+            const bodyText = await matched.text();
+            const matchedEtag = matched.headers.get('ETag') || computeWeakEtag(bodyText);
+            if (bodyText) {
+              cached = {
+                body: bodyText,
+                etag: matchedEtag,
+                expiresAt: now + L1_PAYLOAD_TTL_MS
+              };
+              pruneL1IfNeeded(l1PayloadCache, L1_MAX_ENTRIES);
+              l1PayloadCache.set(l1Key, cached);
+              source = 'EDGE';
+            }
+          }
+        } catch {
+          // Ignore Edge Cache read error and fall through to D1
         }
-      } catch {
-        // Ignore KV error and fall through to D1
       }
     }
 
@@ -260,15 +315,19 @@ export function createDomainCacheMiddleware(
       };
 
       pruneL1IfNeeded(l1PayloadCache, L1_MAX_ENTRIES);
-      l1PayloadCache.set(cacheKey, entry);
+      l1PayloadCache.set(l1Key, entry);
 
-      if (c.env.KV) {
-        waitUntilSafe(
-          c,
-          c.env.KV.put(cacheKey, JSON.stringify({ body: bodyText, etag }), {
-            expirationTtl: ttlSeconds
-          })
-        );
+      const edgeCache = getEdgeCache();
+      if (edgeCache) {
+        const edgeResponse = new Response(bodyText, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=UTF-8',
+            ETag: etag,
+            'Cache-Control': `public, max-age=${ttlSeconds}`
+          }
+        });
+        waitUntilSafe(c, edgeCache.put(edgeUrl, edgeResponse));
       }
 
       if (ifNoneMatch && ifNoneMatch === etag) {

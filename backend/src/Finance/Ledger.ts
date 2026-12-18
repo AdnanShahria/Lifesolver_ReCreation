@@ -5,6 +5,7 @@ import { getDb } from '../_core/db';
 import { financeTable, budgetsTable, accountsTable, billsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedAccount, assertOwnedBudget } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const ledgerRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -150,7 +151,10 @@ export async function fetchLedgerData(
         createdAt: financeTable.createdAt
       })
       .from(financeTable)
-      .leftJoin(accountsTable, eq(financeTable.accountId, accountsTable.id))
+      .leftJoin(
+        accountsTable,
+        and(eq(financeTable.accountId, accountsTable.id), eq(accountsTable.userId, userId))
+      )
       .where(and(...filters))
       .orderBy(desc(financeTable.date), desc(financeTable.createdAt))
       .limit(limit + 1)
@@ -247,14 +251,16 @@ const handleCreateTransaction = async (c: any) => {
     let linkedAccount: typeof accountsTable.$inferSelect | undefined;
 
     if (parsed.data.accountId) {
-      linkedAccount = await db
-        .select()
-        .from(accountsTable)
-        .where(and(eq(accountsTable.id, parsed.data.accountId), eq(accountsTable.userId, userId)))
-        .get();
-
+      linkedAccount = await assertOwnedAccount(db, userId, parsed.data.accountId);
       if (!linkedAccount) {
         return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
+
+    if (parsed.data.budgetId) {
+      const ownedBudget = await assertOwnedBudget(db, userId, parsed.data.budgetId);
+      if (!ownedBudget) {
+        return jsonError(c, 'Budget not found', 'NOT_FOUND', 404);
       }
     }
 
@@ -298,7 +304,7 @@ const handleCreateTransaction = async (c: any) => {
           .set({
             currentBalance: sql`${accountsTable.currentBalance} + ${balanceDelta}`
           })
-          .where(eq(accountsTable.id, parsed.data.accountId))
+          .where(and(eq(accountsTable.id, parsed.data.accountId), eq(accountsTable.userId, userId)))
       );
     }
 
@@ -309,7 +315,7 @@ const handleCreateTransaction = async (c: any) => {
           .set({
             currentAmount: sql`${budgetsTable.currentAmount} + ${parsed.data.amount}`
           })
-          .where(eq(budgetsTable.id, parsed.data.budgetId))
+          .where(and(eq(budgetsTable.id, parsed.data.budgetId), eq(budgetsTable.userId, userId)))
       );
     }
 
@@ -355,32 +361,41 @@ const handleUpdateTransaction = async (c: any) => {
       return jsonError(c, 'Transaction not found', 'NOT_FOUND', 404);
     }
 
+    if (parsed.data.budgetId) {
+      const ownedBudget = await assertOwnedBudget(db, userId, parsed.data.budgetId);
+      if (!ownedBudget) {
+        return jsonError(c, 'Budget not found', 'NOT_FOUND', 404);
+      }
+    }
+
     const batchOperations: any[] = [];
 
     if (existing.accountId) {
       const oldAcc = await db
         .select({ type: accountsTable.type })
         .from(accountsTable)
-        .where(eq(accountsTable.id, existing.accountId))
+        .where(and(eq(accountsTable.id, existing.accountId), eq(accountsTable.userId, userId)))
         .get();
 
-      const oldRevertDelta =
-        oldAcc?.type === 'credit_card'
-          ? existing.type === 'expense'
-            ? -existing.amount
-            : existing.amount
-          : existing.type === 'income'
-            ? -existing.amount
-            : existing.amount;
+      if (oldAcc) {
+        const oldRevertDelta =
+          oldAcc.type === 'credit_card'
+            ? existing.type === 'expense'
+              ? -existing.amount
+              : existing.amount
+            : existing.type === 'income'
+              ? -existing.amount
+              : existing.amount;
 
-      batchOperations.push(
-        db
-          .update(accountsTable)
-          .set({
-            currentBalance: sql`${accountsTable.currentBalance} + ${oldRevertDelta}`
-          })
-          .where(eq(accountsTable.id, existing.accountId))
-      );
+        batchOperations.push(
+          db
+            .update(accountsTable)
+            .set({
+              currentBalance: sql`${accountsTable.currentBalance} + ${oldRevertDelta}`
+            })
+            .where(and(eq(accountsTable.id, existing.accountId), eq(accountsTable.userId, userId)))
+        );
+      }
     }
 
     const finalAccountId = parsed.data.accountId !== undefined ? parsed.data.accountId : existing.accountId;
@@ -413,7 +428,7 @@ const handleUpdateTransaction = async (c: any) => {
           .set({
             currentBalance: sql`${accountsTable.currentBalance} + ${newDelta}`
           })
-          .where(eq(accountsTable.id, finalAccountId))
+          .where(and(eq(accountsTable.id, finalAccountId), eq(accountsTable.userId, userId)))
       );
     }
 
@@ -432,7 +447,7 @@ const handleUpdateTransaction = async (c: any) => {
 
     if (Object.keys(updates).length > 0) {
       batchOperations.push(
-        db.update(financeTable).set(updates).where(eq(financeTable.id, id))
+        db.update(financeTable).set(updates).where(and(eq(financeTable.id, id), eq(financeTable.userId, userId)))
       );
     }
 
@@ -463,8 +478,11 @@ const handleUpdateTransaction = async (c: any) => {
         createdAt: financeTable.createdAt
       })
       .from(financeTable)
-      .leftJoin(accountsTable, eq(financeTable.accountId, accountsTable.id))
-      .where(eq(financeTable.id, id))
+      .leftJoin(
+        accountsTable,
+        and(eq(financeTable.accountId, accountsTable.id), eq(accountsTable.userId, userId))
+      )
+      .where(and(eq(financeTable.id, id), eq(financeTable.userId, userId)))
       .get();
 
     return jsonOk(c, {
@@ -498,33 +516,35 @@ const handleDeleteTransaction = async (c: any) => {
     }
 
     const batchOperations: [any, ...any[]] = [
-      db.delete(financeTable).where(eq(financeTable.id, id))
+      db.delete(financeTable).where(and(eq(financeTable.id, id), eq(financeTable.userId, userId)))
     ];
 
     if (existing.accountId) {
       const acc = await db
         .select({ type: accountsTable.type })
         .from(accountsTable)
-        .where(eq(accountsTable.id, existing.accountId))
+        .where(and(eq(accountsTable.id, existing.accountId), eq(accountsTable.userId, userId)))
         .get();
 
-      const revertDelta =
-        acc?.type === 'credit_card'
-          ? existing.type === 'expense'
-            ? -existing.amount
-            : existing.amount
-          : existing.type === 'income'
-            ? -existing.amount
-            : existing.amount;
+      if (acc) {
+        const revertDelta =
+          acc.type === 'credit_card'
+            ? existing.type === 'expense'
+              ? -existing.amount
+              : existing.amount
+            : existing.type === 'income'
+              ? -existing.amount
+              : existing.amount;
 
-      batchOperations.push(
-        db
-          .update(accountsTable)
-          .set({
-            currentBalance: sql`${accountsTable.currentBalance} + ${revertDelta}`
-          })
-          .where(eq(accountsTable.id, existing.accountId))
-      );
+        batchOperations.push(
+          db
+            .update(accountsTable)
+            .set({
+              currentBalance: sql`${accountsTable.currentBalance} + ${revertDelta}`
+            })
+            .where(and(eq(accountsTable.id, existing.accountId), eq(accountsTable.userId, userId)))
+        );
+      }
     }
 
     await db.batch(batchOperations);

@@ -5,6 +5,7 @@ import { getDb } from '../_core/db';
 import { flashcardsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedNote } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const mindFlashcardsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -77,6 +78,12 @@ mindFlashcardsRoute.post('/', async (c) => {
     }
 
     const db = getDb(c.env);
+    if (parsed.data.noteId) {
+      const ownedNote = await assertOwnedNote(db, userId, parsed.data.noteId);
+      if (!ownedNote) {
+        return jsonError(c, 'Linked note not found', 'NOT_FOUND', 404);
+      }
+    }
     const id = crypto.randomUUID();
     const todayIso = new Date().toISOString().slice(0, 10);
     const now = new Date().toISOString();

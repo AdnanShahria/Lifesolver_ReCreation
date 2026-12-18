@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/debug_server_banner.dart';
+import '../_core/offline/offline_store.dart';
+import '../_core/offline/sync_engine.dart';
 import '../_core/ota_updater.dart';
 import '../_core/theme.dart';
 import '../auth/models/app_user.dart';
@@ -19,6 +21,8 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isLoggingOut = false;
   bool _checkingUpdate = false;
+  bool _clearingCache = false;
+  int _cacheSizeBytes = 0;
   String _appVersionLabel = OtaUpdater.fallbackVersion;
 
   @override
@@ -29,6 +33,34 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         setState(() => _appVersionLabel = info.displayLabel);
       }
     });
+    _refreshCacheSize();
+  }
+
+  Future<void> _refreshCacheSize() async {
+    final bytes = await OfflineStore.estimateCacheSizeBytes();
+    if (mounted) {
+      setState(() => _cacheSizeBytes = bytes);
+    }
+  }
+
+  Future<void> _handleClearReadCache() async {
+    if (_clearingCache) return;
+    setState(() => _clearingCache = true);
+    try {
+      await OfflineStore.clearReadCacheOnly();
+      await _refreshCacheSize();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Offline read cache cleared. Pending edits were preserved.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _clearingCache = false);
+    }
   }
 
   Future<void> _handleCheckUpdates() async {
@@ -216,7 +248,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const _InfoRow(
                     icon: LucideIcons.refreshCw,
                     label: 'Data sync',
-                    value: 'Online-first API',
+                    value: 'Offline-first (45s batch)',
                   ),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -246,6 +278,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 16),
+            _OfflineSyncCard(
+              cacheSizeBytes: _cacheSizeBytes,
+              clearingCache: _clearingCache,
+              onClearReadCache: _handleClearReadCache,
             ),
             const SizedBox(height: 24),
             if (!kReleaseMode) ...[
@@ -454,6 +492,147 @@ class _InfoRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _OfflineSyncCard extends ConsumerWidget {
+  const _OfflineSyncCard({
+    required this.cacheSizeBytes,
+    required this.clearingCache,
+    required this.onClearReadCache,
+  });
+
+  final int cacheSizeBytes;
+  final bool clearingCache;
+  final VoidCallback onClearReadCache;
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sync = ref.watch(syncEngineProvider);
+    final statusLabel = sync.isOffline
+        ? 'Offline Mode'
+        : sync.isSyncing
+            ? 'Syncing...'
+            : 'Online';
+    final statusColor = sync.isOffline
+        ? CyberNoirTheme.amberOrange
+        : CyberNoirTheme.emeraldGreen;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: CyberNoirTheme.surfaceCard,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: CyberNoirTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Offline-First & Batched Sync',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: CyberNoirTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _InfoRow(
+            icon: LucideIcons.layers,
+            label: 'Queued offline edits',
+            value: sync.pendingCount == 0
+                ? 'All synced'
+                : '${sync.pendingCount} pending',
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(),
+          ),
+          _InfoRow(
+            icon: LucideIcons.clock,
+            label: 'Batch interval',
+            value: 'Every ~${sync.syncIntervalSeconds}s (idle = 0 calls)',
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(),
+          ),
+          _InfoRow(
+            icon: LucideIcons.hardDrive,
+            label: 'Offline disk cache',
+            value: _formatBytes(cacheSizeBytes),
+          ),
+          if (sync.lastError != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              sync.lastError!,
+              style: const TextStyle(
+                fontSize: 12,
+                color: CyberNoirTheme.amberOrange,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: sync.isSyncing || sync.pendingCount == 0
+                      ? null
+                      : () => SyncEngine.instance.flushBatch(),
+                  icon: sync.isSyncing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(LucideIcons.refreshCw, size: 15),
+                  label: Text(
+                    sync.isSyncing ? 'Syncing...' : 'Sync Now',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: clearingCache ? null : onClearReadCache,
+                  icon: const Icon(LucideIcons.trash2, size: 15),
+                  label: Text(clearingCache ? 'Clearing...' : 'Clear Cache'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

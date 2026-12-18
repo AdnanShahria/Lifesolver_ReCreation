@@ -12,6 +12,7 @@ import { plannerRouter } from './Planner';
 import { financeRouter } from './Finance';
 import { mindRouter } from './Mind';
 import { adminRouter } from './Admin/AdminRouter';
+import { createSyncBatchRouter } from './Sync/BatchRouter';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -84,7 +85,7 @@ app.onError((err, c) => {
 app.get('/api/system/probe', (c) => {
   return jsonOk(c, {
     status: 'online',
-    version: '3.2.0',
+    version: '3.2.1',
     environment: c.env.ENVIRONMENT || 'production',
     timestamp: new Date().toISOString(),
     cloudflareEdge: true,
@@ -105,7 +106,7 @@ app.get('/api/system/probe', (c) => {
 app.get('/api/system/client-config', (c) => {
   c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   return jsonOk(c, {
-    version: '3.2.0',
+    version: '3.2.1',
     environment: c.env.ENVIRONMENT || 'production',
     apiBaseUrl: c.env.FRONTEND_URL || new URL(c.req.url).origin,
     auth: {
@@ -138,7 +139,7 @@ app.get('/api/system/app-version', async (c) => {
   c.header('Cache-Control', 'no-store');
   const origin = new URL(c.req.url).origin;
   const fallback = {
-    version: '3.2.0',
+    version: '3.2.1',
     build: 1,
     downloadUrl: `${origin}/api/system/download-apk`,
     releaseNotes: 'Latest LifeSolver Android APK',
@@ -148,7 +149,9 @@ app.get('/api/system/app-version', async (c) => {
     if (!c.env.R2_BUCKET) return jsonOk(c, fallback);
     const obj = await c.env.R2_BUCKET.get('releases/version.json');
     if (!obj) return jsonOk(c, fallback);
-    const data = await obj.json<Record<string, unknown>>();
+    const rawText = (await obj.text()).replace(/^\uFEFF/, '').trim();
+    if (!rawText) return jsonOk(c, fallback);
+    const data = JSON.parse(rawText) as Record<string, unknown>;
     return jsonOk(c, {
       ...fallback,
       ...data,
@@ -226,6 +229,9 @@ app.get('/api/billing/plans', async (c) => {
   });
 });
 
+// ── Offline Batched Sync Endpoint ─────────────────
+app.route('/api/sync', createSyncBatchRouter(app.fetch));
+
 // ── SysAdmin Monitoring & Governance Matrix ──────
 app.route('/api/admin', adminRouter);
 app.route('/adm/api', adminRouter);
@@ -233,7 +239,13 @@ app.route('/adm/api', adminRouter);
 // ── R2 Public Media CDN Serving ───────────────────
 app.get('/cdn/:key{.*}', async (c) => {
   const rawKey = c.req.param('key');
-  if (!rawKey || rawKey.includes('..')) {
+  if (
+    !rawKey ||
+    rawKey.startsWith('/') ||
+    rawKey.includes('..') ||
+    rawKey.includes('\\') ||
+    rawKey.includes('\0')
+  ) {
     return c.notFound();
   }
   if (!c.env.R2_BUCKET) {

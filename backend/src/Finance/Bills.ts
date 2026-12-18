@@ -10,6 +10,7 @@ import {
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
+import { assertOwnedAccount } from '../_core/ownership';
 import type { Env, AppVariables } from '../types';
 
 export const billsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -148,6 +149,12 @@ billsRoute.post('/bills', async (c) => {
     }
 
     const db = getDb(c.env);
+    if (parsed.data.accountId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, parsed.data.accountId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
     const id = `bil_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const autoPayVal = typeof parsed.data.autoPay === 'boolean'
       ? (parsed.data.autoPay ? 1 : 0)
@@ -241,6 +248,14 @@ billsRoute.post('/bills/:id/pay', async (c) => {
         ? rawBody.accountId.trim()
         : bill.accountId || null;
 
+    let payAcc: typeof accountsTable.$inferSelect | undefined;
+    if (payAccountId) {
+      payAcc = await assertOwnedAccount(db, userId, payAccountId);
+      if (!payAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
+
     const txId = `fin_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const paymentId = `bpy_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
@@ -274,27 +289,22 @@ billsRoute.post('/bills/:id/pay', async (c) => {
     };
 
     const batchOps: [any, ...any[]] = [
-      db.update(billsTable).set({ status: 'paid' }).where(eq(billsTable.id, id)),
+      db
+        .update(billsTable)
+        .set({ status: 'paid' })
+        .where(and(eq(billsTable.id, id), eq(billsTable.userId, userId))),
       db.insert(financeTable).values(newTx),
       db.insert(billPaymentsTable).values(paymentRow)
     ];
 
-    if (payAccountId) {
-      const acc = await db
-        .select({ id: accountsTable.id, type: accountsTable.type })
-        .from(accountsTable)
-        .where(and(eq(accountsTable.id, payAccountId), eq(accountsTable.userId, userId)))
-        .get();
-
-      if (acc) {
-        const delta = acc.type === 'credit_card' ? customAmount : -customAmount;
-        batchOps.push(
-          db
-            .update(accountsTable)
-            .set({ currentBalance: sql`${accountsTable.currentBalance} + ${delta}` })
-            .where(eq(accountsTable.id, payAccountId))
-        );
-      }
+    if (payAccountId && payAcc) {
+      const delta = payAcc.type === 'credit_card' ? customAmount : -customAmount;
+      batchOps.push(
+        db
+          .update(accountsTable)
+          .set({ currentBalance: sql`${accountsTable.currentBalance} + ${delta}` })
+          .where(and(eq(accountsTable.id, payAccountId), eq(accountsTable.userId, userId)))
+      );
     }
 
     await db.batch(batchOps);
@@ -333,6 +343,13 @@ billsRoute.put('/bills/:id', async (c) => {
       return jsonError(c, 'Bill not found', 'NOT_FOUND', 404);
     }
 
+    if (parsed.data.accountId) {
+      const ownedAcc = await assertOwnedAccount(db, userId, parsed.data.accountId);
+      if (!ownedAcc) {
+        return jsonError(c, 'Account not found', 'NOT_FOUND', 404);
+      }
+    }
+
     const updates: Partial<typeof billsTable.$inferInsert> = {};
     if (parsed.data.name !== undefined) updates.name = parsed.data.name;
     if (parsed.data.amount !== undefined) updates.amount = parsed.data.amount;
@@ -354,15 +371,16 @@ billsRoute.put('/bills/:id', async (c) => {
     }
     if (parsed.data.status !== undefined) updates.status = parsed.data.status;
 
+    let updatedBill = bill;
     if (Object.keys(updates).length > 0) {
-      await db.update(billsTable).set(updates).where(eq(billsTable.id, id));
+      const row = await db
+        .update(billsTable)
+        .set(updates)
+        .where(and(eq(billsTable.id, id), eq(billsTable.userId, userId)))
+        .returning()
+        .get();
+      if (row) updatedBill = row;
     }
-
-    const updatedBill = await db
-      .select()
-      .from(billsTable)
-      .where(eq(billsTable.id, id))
-      .get();
 
     return jsonOk(c, {
       bill: updatedBill
@@ -393,7 +411,7 @@ billsRoute.delete('/bills/:id', async (c) => {
       return jsonError(c, 'Bill not found', 'NOT_FOUND', 404);
     }
 
-    await db.delete(billsTable).where(eq(billsTable.id, id));
+    await db.delete(billsTable).where(and(eq(billsTable.id, id), eq(billsTable.userId, userId)));
 
     return jsonOk(c, { message: 'Bill deleted successfully' });
   } catch (error: any) {

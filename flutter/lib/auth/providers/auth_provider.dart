@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../_core/api_client.dart';
 import '../../_core/client_config.dart';
+import '../../_core/offline/offline_store.dart';
+import '../../_core/offline/sync_engine.dart';
 import '../../_core/token_storage.dart';
+import '../models/app_user.dart';
 import '../models/auth_state.dart';
 import '../services/auth_api_service.dart';
 
@@ -53,18 +57,83 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 
     try {
       final me = await api.getMe();
+      await OfflineStore.ensureOwner(me.user.id);
+      await OfflineStore.saveCachedUser(me.user.toJson());
       return AuthState(
         status: AuthStatus.authenticated,
         user: me.user,
         onboardingSeen: onboardingSeen,
       );
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        await storage.deleteToken();
+        return AuthState(
+          status: AuthStatus.unauthenticated,
+          onboardingSeen: onboardingSeen,
+        );
+      }
+      final fallbackUser = await _restoreOfflineUser(token);
+      if (fallbackUser != null) {
+        await OfflineStore.ensureOwner(fallbackUser.id);
+        SyncEngine.instance.markOffline();
+        return AuthState(
+          status: AuthStatus.authenticated,
+          user: fallbackUser,
+          onboardingSeen: onboardingSeen,
+        );
+      }
+      return AuthState(
+        status: AuthStatus.unauthenticated,
+        onboardingSeen: onboardingSeen,
+      );
     } catch (_) {
+      final fallbackUser = await _restoreOfflineUser(token);
+      if (fallbackUser != null) {
+        await OfflineStore.ensureOwner(fallbackUser.id);
+        SyncEngine.instance.markOffline();
+        return AuthState(
+          status: AuthStatus.authenticated,
+          user: fallbackUser,
+          onboardingSeen: onboardingSeen,
+        );
+      }
       await storage.deleteToken();
       return AuthState(
         status: AuthStatus.unauthenticated,
         onboardingSeen: onboardingSeen,
       );
     }
+  }
+
+  Future<AppUser?> _restoreOfflineUser(String token) async {
+    final cached = await OfflineStore.loadCachedUser();
+    if (cached != null) {
+      final u = AppUser.fromJson(cached);
+      if (u.id.isNotEmpty) return u;
+    }
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return null;
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (decoded is Map) {
+        final sub = decoded['sub']?.toString() ?? '';
+        final email = decoded['email']?.toString() ?? '';
+        final exp = (decoded['exp'] as num?)?.toInt();
+        if (exp != null && exp * 1000 <= DateTime.now().millisecondsSinceEpoch) {
+          return null;
+        }
+        if (sub.isNotEmpty) {
+          return AppUser(
+            id: sub,
+            name: email.contains('@') ? email.split('@').first : 'Member',
+            email: email,
+            isVerified: true,
+          );
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<bool> _currentOnboardingSeen() async {
@@ -90,7 +159,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 
     try {
       final result = await api.login(email: email, password: password);
+      await OfflineStore.ensureOwner(result.user.id);
       await storage.writeToken(result.token);
+      await OfflineStore.saveCachedUser(result.user.toJson());
       state = AsyncValue.data(
         AuthState(
           status: AuthStatus.authenticated,
@@ -130,7 +201,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       if (session != null &&
           !result.requiresVerification &&
           !result.pendingRegistration) {
+        await OfflineStore.ensureOwner(session.user.id);
         await storage.writeToken(session.token);
+        await OfflineStore.saveCachedUser(session.user.toJson());
         state = AsyncValue.data(
           AuthState(
             status: AuthStatus.authenticated,
@@ -171,7 +244,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 
     if (purpose == 'verification') {
       if (session != null) {
+        await OfflineStore.ensureOwner(session.user.id);
         await storage.writeToken(session.token);
+        await OfflineStore.saveCachedUser(session.user.toJson());
         state = AsyncValue.data(
           AuthState(
             status: AuthStatus.authenticated,
@@ -232,7 +307,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       if (result == null) {
         return null;
       }
+      await OfflineStore.ensureOwner(result.user.id);
       await storage.writeToken(result.token);
+      await OfflineStore.saveCachedUser(result.user.toJson());
       state = AsyncValue.data(
         AuthState(
           status: AuthStatus.authenticated,
@@ -264,6 +341,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     try {
       await storage.deleteToken();
     } catch (_) {}
+    await SyncEngine.instance.resetOnLogout();
     final onboardingSeen = await _currentOnboardingSeen();
     if (currentStatus != AuthStatus.unauthenticated || state.valueOrNull?.user != null) {
       state = AsyncValue.data(

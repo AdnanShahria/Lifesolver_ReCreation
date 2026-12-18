@@ -47,6 +47,7 @@ class MindApiService {
   }) {
     final params = <String, dynamic>{
       'view': view.apiValue,
+      'lite': '1',
     };
     if (folderId != null && folderId.isNotEmpty) {
       params['folderId'] = folderId;
@@ -79,6 +80,16 @@ class MindApiService {
             .where((s) => s.isNotEmpty)
             .toList();
         return MindNotesBundle(notes: notes, counts: counts, subjects: subjects);
+      },
+    );
+  }
+
+  Future<NoteItem> getNote(String id) {
+    return ApiClient.request(
+      () => _dio.get('/api/mind/notes/$id'),
+      (data) {
+        final map = _asMap(data);
+        return NoteItem.fromJson(_asMap(map['note']));
       },
     );
   }
