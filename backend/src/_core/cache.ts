@@ -5,7 +5,13 @@ export type CacheDomain = 'planner' | 'finance' | 'mind' | 'profile';
 
 export const ALL_CACHE_DOMAINS: readonly CacheDomain[] = ['planner', 'mind', 'finance', 'profile'];
 export const INTERNAL_BATCH_HEADER = 'X-LS-Internal-Batch';
-export const INTERNAL_BATCH_TOKEN = crypto.randomUUID();
+let internalBatchToken: string | null = null;
+export function getInternalBatchToken(): string {
+  if (!internalBatchToken) {
+    internalBatchToken = crypto.randomUUID();
+  }
+  return internalBatchToken;
+}
 
 interface CachedPayload {
   body: string;
@@ -208,7 +214,7 @@ export function createDomainCacheMiddleware(
       await next();
       const userId = c.get('userId');
       if (userId && c.res && c.res.status < 400) {
-        const isInternalBatch = c.req.header(INTERNAL_BATCH_HEADER) === INTERNAL_BATCH_TOKEN;
+        const isInternalBatch = c.req.header(INTERNAL_BATCH_HEADER) === getInternalBatchToken();
         await bumpDomainVersion(c.env, userId, domain, { skipKvWrite: isInternalBatch });
       }
       return;

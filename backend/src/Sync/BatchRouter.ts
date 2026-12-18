@@ -6,7 +6,7 @@ import {
   bumpDomainVersion,
   getAllDomainVersions,
   INTERNAL_BATCH_HEADER,
-  INTERNAL_BATCH_TOKEN,
+  getInternalBatchToken,
   type CacheDomain
 } from '../_core/cache';
 import type { AppVariables, Env } from '../types';
@@ -212,7 +212,7 @@ export function createSyncBatchRouter(dispatchRequest: AppFetchDispatcher) {
         if (authHeader) {
           headers.set('Authorization', authHeader);
         }
-        headers.set(INTERNAL_BATCH_HEADER, INTERNAL_BATCH_TOKEN);
+        headers.set(INTERNAL_BATCH_HEADER, getInternalBatchToken());
         if (resolvedBody !== undefined && op.method !== 'DELETE') {
           headers.set('Content-Type', 'application/json');
         }
