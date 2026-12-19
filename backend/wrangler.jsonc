@@ -38,6 +38,7 @@
     "TURSO_URL": "libsql://lifesolver-recreation-adnanshahria2006.aws-ap-south-1.turso.io",
     "AI_PROVIDER": "groq",
     "AI_FALLBACK": "workers-ai",
+    "GROQ_MODEL": "openai/gpt-oss-20b",
     "IMAGE_PROVIDER": "r2",
     "EMAIL_PROVIDER": "orbitmail",
     "ORBITMAIL_URL": "https://mail.orbitsaas.cloud/api/v1/send",

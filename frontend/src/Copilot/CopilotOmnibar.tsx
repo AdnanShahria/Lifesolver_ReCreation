@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Mic, MicOff, Send, Sparkles, X } from 'lucide-react';
 import { useAI } from '../_core/AIContext';
 import { AgentThinking } from '@/components/application/agent-thinking/agent-thinking';
 import { ActionPreviewCard } from './ActionPreviewCard';
@@ -11,7 +11,54 @@ export const CopilotOmnibar: React.FC = () => {
   const { isOmnibarOpen, closeOmnibar, toggleOmnibar, currentPageContext } = useAI();
   const { activeThread, sendMessage, executeAction, dismissAction, isSending } = useCopilot();
   const [input, setInput] = useState('');
+  const [isListening, setIsListening] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const toggleVoice = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setInput('');
+        void sendMessage(transcript, currentPageContext);
+      }
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+    recognitionRef.current = rec;
+    setIsListening(true);
+    rec.start();
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -69,6 +116,18 @@ export const CopilotOmnibar: React.FC = () => {
             className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-tertiary outline-none"
           />
           <button
+            type="button"
+            onClick={toggleVoice}
+            title="Voice command (free, on-device)"
+            className={
+              isListening
+                ? 'inline-flex size-8 items-center justify-center rounded-xl bg-rose-500 text-white animate-pulse cursor-pointer'
+                : 'inline-flex size-8 items-center justify-center rounded-xl border border-border-button-default text-text-secondary hover:text-indigo-500 cursor-pointer'
+            }
+          >
+            {isListening ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
+          </button>
+          <button
             type="submit"
             disabled={!input.trim() || isSending}
             className="inline-flex size-8 items-center justify-center rounded-xl bg-indigo-600 text-white disabled:opacity-40 hover:bg-indigo-500 cursor-pointer"
@@ -119,6 +178,11 @@ export const CopilotOmnibar: React.FC = () => {
                 >
                   {msg.content}
                 </div>
+                {msg.generatedBy === 'local' && (
+                  <div className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 px-1">
+                    Local · 0 AI API cost
+                  </div>
+                )}
                 {msg.actions && msg.actions.length > 0 && (
                   <div className="space-y-2 pl-1">
                     {msg.actions.map((act) => (
@@ -152,7 +216,7 @@ export const CopilotOmnibar: React.FC = () => {
             }}
             className="inline-flex items-center gap-1 font-semibold text-indigo-500 hover:text-indigo-400 cursor-pointer"
           >
-            <span>Open Copilot Studio</span>
+            <span>Open Orbit AI</span>
             <ArrowUpRight className="size-3.5" />
           </button>
         </div>

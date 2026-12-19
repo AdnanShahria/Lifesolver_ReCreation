@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Menu,
   MessageSquare,
+  Mic,
+  MicOff,
   PanelRight,
   Plus,
   Send,
@@ -45,11 +47,65 @@ export const CopilotPage: React.FC = () => {
   const [input, setInput] = useState('');
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [showBriefingDrawer, setShowBriefingDrawer] = useState(true);
+  const [voiceLang, setVoiceLang] = useState<'en-US' | 'bn-BD'>('en-US');
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setCurrentPageContext('Copilot Studio');
+    setCurrentPageContext('Orbit AI');
+    return () => {
+      recognitionRef.current?.stop();
+    };
   }, [setCurrentPageContext]);
+
+  const toggleVoiceInput = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    const rec = new SpeechRec();
+    rec.lang = voiceLang;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setInput('');
+        void sendMessage(transcript, 'Orbit AI');
+      }
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+    recognitionRef.current = rec;
+    setIsListening(true);
+    rec.start();
+  };
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -91,7 +147,7 @@ export const CopilotPage: React.FC = () => {
         <div className="flex items-center justify-between border-b border-separator-border px-3.5 py-3">
           <div className="flex items-center gap-2">
             <Sparkles className="size-4 text-indigo-500" />
-            <span className="text-sm font-bold text-text-primary">Orbit Copilot</span>
+            <span className="text-sm font-bold text-text-primary">Orbit AI</span>
           </div>
           <button
             type="button"
@@ -171,10 +227,10 @@ export const CopilotPage: React.FC = () => {
             </button>
             <div className="min-w-0">
               <h1 className="text-sm font-bold text-text-primary truncate">
-                {activeThread?.title || 'Orbit AI Engine'}
+                {activeThread?.title || 'Orbit AI'}
               </h1>
               <p className="text-[11px] text-text-tertiary truncate">
-                English &amp; বাংলা multi-intent commands · Zero auto-writes
+                Voice &amp; text commands (English &amp; বাংলা) · Zero-API local parser
               </p>
             </div>
           </div>
@@ -249,6 +305,11 @@ export const CopilotPage: React.FC = () => {
                       >
                         {msg.content}
                       </div>
+                      {msg.generatedBy === 'local' && (
+                        <span className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 px-1">
+                          Local · 0 AI API cost
+                        </span>
+                      )}
 
                       {msg.actions && msg.actions.length > 0 && (
                         <div className="w-full max-w-[92%] space-y-2">
@@ -294,6 +355,27 @@ export const CopilotPage: React.FC = () => {
                   placeholder="Ask anything or type a command (English / বাংলা)..."
                   className="flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-text-primary placeholder:text-text-tertiary outline-none max-h-32"
                 />
+                <button
+                  type="button"
+                  title="Switch voice language"
+                  onClick={() => setVoiceLang((l) => (l === 'en-US' ? 'bn-BD' : 'en-US'))}
+                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-border-button-default px-2 text-[10.5px] font-mono font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  {voiceLang === 'en-US' ? 'EN' : 'BN'}
+                </button>
+                <button
+                  type="button"
+                  title={isListening ? 'Stop listening' : 'Voice command (on-device, free)'}
+                  onClick={toggleVoiceInput}
+                  className={cx(
+                    'inline-flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer',
+                    isListening
+                      ? 'bg-rose-500 text-white animate-pulse'
+                      : 'border border-border-button-default text-text-secondary hover:text-indigo-500',
+                  )}
+                >
+                  {isListening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                </button>
                 <button
                   type="submit"
                   disabled={!input.trim() || isSending}

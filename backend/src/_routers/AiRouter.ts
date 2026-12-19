@@ -40,7 +40,7 @@ async function _callProvider(provider: AiProvider, opts: AiOptions, env: Env) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: env.GROQ_MODEL || 'openai/gpt-oss-20b',
           messages: opts.messages,
           stream: opts.stream ?? true,
           max_tokens: opts.maxTokens ?? 2048

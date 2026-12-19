@@ -85,7 +85,7 @@ class _DesktopSidebarState extends ConsumerState<DesktopSidebar> {
       ),
       (
         key: 'copilot',
-        label: 'Copilot',
+        label: 'Orbit AI',
         route: '/copilot',
         icon: LucideIcons.sparkles,
         accent: c.indigo,

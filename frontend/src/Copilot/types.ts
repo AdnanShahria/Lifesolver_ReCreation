@@ -62,7 +62,7 @@ export interface CopilotMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt: number;
-  generatedBy?: 'ai' | 'deterministic' | 'offline';
+  generatedBy?: 'ai' | 'deterministic' | 'local' | 'offline';
   actions?: CopilotActionState[];
 }
 

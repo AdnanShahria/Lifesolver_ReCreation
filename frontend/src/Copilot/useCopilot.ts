@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../_core/api';
 import { toast } from '@/components/base/toast/toast';
+import { parseLocalCommand } from './localParser';
 import type {
   CopilotAction,
   CopilotBriefing,
@@ -154,6 +155,34 @@ export function useCopilot() {
             : t,
         ),
       );
+
+      // Zero-LLM-cost fast path: parse structured commands locally before calling API
+      const localMatch = parseLocalCommand(trimmed);
+      if (localMatch) {
+        const localMsg: CopilotMessage = {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: localMatch.reply,
+          createdAt: Date.now(),
+          generatedBy: 'local',
+          actions: localMatch.actions.map((action) => ({
+            action,
+            status: 'pending' as const,
+          })),
+        };
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === targetThreadId
+              ? {
+                  ...t,
+                  updatedAt: Date.now(),
+                  messages: [...t.messages, localMsg],
+                }
+              : t,
+          ),
+        );
+        return;
+      }
 
       setIsSending(true);
       try {

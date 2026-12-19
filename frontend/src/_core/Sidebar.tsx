@@ -270,8 +270,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'copilot',
-      label: 'Copilot',
-      subtitle: 'Orbit AI Engine',
+      label: 'Orbit AI',
+      subtitle: 'Orbit Assistant',
       icon: Sparkles,
       path: '/copilot',
       badge: 'AI',
@@ -812,7 +812,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { id: 'dashboard', label: 'Home', icon: LayoutGrid, path: '/dashboard' },
             { id: 'planner', label: 'Planner', icon: CalendarClock, path: '/planner' },
             { id: 'finance', label: 'Finance', icon: WalletCards, path: '/finance' },
-            { id: 'copilot', label: 'Copilot', icon: Sparkles, path: '/copilot' }
+            { id: 'copilot', label: 'Orbit AI', icon: Sparkles, path: '/copilot' }
           ].map((item) => {
             const Icon = item.icon;
             const active = isItemActive(item.id, item.path);

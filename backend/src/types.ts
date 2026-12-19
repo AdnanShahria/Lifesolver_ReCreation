@@ -5,6 +5,7 @@ export interface Env extends CloudflareEnv {
   JWT_SECRET: string;
   ADMIN_SESSION_SECRET: string;
   GROQ_API_KEY?: string;
+  GROQ_MODEL?: string;
   OPENAI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   HUGGINGFACE_API_KEY?: string;

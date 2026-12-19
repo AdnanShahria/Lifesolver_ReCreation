@@ -528,10 +528,10 @@ class HomeHubScreen extends ConsumerWidget {
                           c: c,
                           icon: LucideIcons.sparkles,
                           accent: c.indigo,
-                          name: 'Copilot',
+                          name: 'Orbit AI',
                           badge: 'AI',
-                          headline: 'Orbit AI',
-                          subtitle: 'Briefings · Commands',
+                          headline: 'Assistant',
+                          subtitle: 'Voice · Briefings',
                           onTap: () => context.go('/copilot'),
                         ),
                       ];

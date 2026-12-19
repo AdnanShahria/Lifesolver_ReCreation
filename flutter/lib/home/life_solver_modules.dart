@@ -124,8 +124,8 @@ const List<LifeSolverModule> kLifeSolverModules = [
   ),
   LifeSolverModule(
     key: 'copilot',
-    name: 'Copilot',
-    subtitle: 'AI life assistant',
+    name: 'Orbit AI',
+    subtitle: 'Smart assistant',
     description:
         'Cross-vertical daily planning briefings and natural-language capture across LifeSolver.',
     icon: LucideIcons.sparkles,

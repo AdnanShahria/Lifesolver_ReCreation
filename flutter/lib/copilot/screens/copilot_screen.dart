@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../_core/responsive.dart';
 import '../../finance/providers/finance_providers.dart';
@@ -19,6 +20,7 @@ import '../../mind/providers/mind_providers.dart';
 import '../../planner/providers/planner_providers.dart';
 import '../models/copilot_models.dart';
 import '../services/copilot_api_service.dart';
+import '../services/local_command_parser.dart';
 
 /// Vertical 8: Orbit AI Copilot Studio (English & Bengali, Zero Auto-Writes).
 class CopilotScreen extends ConsumerStatefulWidget {
@@ -37,6 +39,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
   ];
 
   final CopilotApiService _api = CopilotApiService();
+  final SpeechToText _speech = SpeechToText();
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
 
@@ -44,6 +47,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
   CopilotBriefing? _briefing;
   bool _loadingBriefing = false;
   bool _sending = false;
+  bool _isListening = false;
 
   @override
   void initState() {
@@ -54,9 +58,47 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
 
   @override
   void dispose() {
+    _speech.stop();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleVoice() async {
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+    try {
+      final ok = await _speech.initialize(
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') && mounted) {
+            setState(() => _isListening = false);
+          }
+        },
+        onError: (_) {
+          if (mounted) setState(() => _isListening = false);
+        },
+      );
+      if (!ok || !mounted) return;
+      setState(() => _isListening = true);
+      await _speech.listen(
+        listenOptions: SpeechListenOptions(listenMode: ListenMode.dictation),
+        onResult: (res) {
+          if (!mounted) return;
+          final words = res.recognizedWords.trim();
+          if (words.isEmpty) return;
+          _inputCtrl.text = words;
+          if (res.finalResult) {
+            setState(() => _isListening = false);
+            unawaited(_send(words));
+          }
+        },
+      );
+    } catch (_) {
+      if (mounted) setState(() => _isListening = false);
+    }
   }
 
   Future<File?> _historyFile() async {
@@ -144,10 +186,32 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
 
     setState(() {
       _messages = [..._messages, userMsg];
-      _sending = true;
     });
     _scrollToBottom();
     unawaited(_saveHistory());
+
+    // Zero-LLM-cost fast path: parse structured English/Bengali commands on-device
+    final localMatch = LocalCommandParser.parse(text);
+    if (localMatch != null) {
+      final localMsg = CopilotMessage(
+        id: 'a_${DateTime.now().microsecondsSinceEpoch}',
+        role: 'assistant',
+        content: localMatch.reply,
+        createdAtMs: DateTime.now().millisecondsSinceEpoch,
+        generatedBy: 'local',
+        actions: localMatch.actions
+            .map((a) => CopilotActionItem(action: a))
+            .toList(),
+      );
+      if (mounted) {
+        setState(() => _messages = [..._messages, localMsg]);
+      }
+      _scrollToBottom();
+      unawaited(_saveHistory());
+      return;
+    }
+
+    setState(() => _sending = true);
 
     try {
       final res = await _api.chat(message: text, history: history);
@@ -338,7 +402,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Orbit Copilot',
+                        'Orbit AI',
                         style: FinanceTypography.display(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -346,7 +410,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                         ),
                       ),
                       Text(
-                        'English & বাংলা commands · Approval required',
+                        'Voice & text (EN / বাংলা) · Zero-API local parser',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: c.textSecondary),
@@ -516,6 +580,18 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                                   ),
                                 ),
                               ),
+                              if (msg.generatedBy == 'local')
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3, left: 4),
+                                  child: Text(
+                                    'Local · 0 AI API cost',
+                                    style: FinanceTypography.mono(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.emerald,
+                                    ),
+                                  ),
+                                ),
                               for (final act in msg.actions)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 8),
@@ -588,6 +664,26 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: _isListening
+                        ? 'Stop listening'
+                        : 'Voice command (on-device, free)',
+                    style: IconButton.styleFrom(
+                      backgroundColor: _isListening
+                          ? c.rose
+                          : (c.isDark
+                              ? const Color(0xFF1A1F30)
+                              : const Color(0xFFE2E8F0)),
+                      foregroundColor: _isListening ? Colors.white : c.indigo,
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: _toggleVoice,
+                    icon: Icon(
+                      _isListening ? LucideIcons.micOff : LucideIcons.mic,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   IconButton.filled(
                     style: IconButton.styleFrom(
                       backgroundColor: c.indigo,

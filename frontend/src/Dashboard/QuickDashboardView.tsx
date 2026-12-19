@@ -248,7 +248,7 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             onClick={() => navigate('/copilot')}
             className="px-3.5 py-1.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-500 border border-indigo-500/25 font-semibold transition-colors cursor-pointer"
           >
-            Open Orbit Copilot (Ctrl+K) &rarr;
+            Open Orbit AI (Ctrl+K) &rarr;
           </button>
         </div>
 
