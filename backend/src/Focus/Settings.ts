@@ -139,79 +139,88 @@ const detoxUnlockSchema = z.object({
 
 // GET /api/focus/settings
 settingsRoute.get('/settings', async (c) => {
-  const userId = c.get('userId')!;
-  const db = getDb(c.env);
-  const row = await db
-    .select()
-    .from(focusSettingsTable)
-    .where(eq(focusSettingsTable.userId, userId))
-    .get();
+  try {
+    const userId = c.get('userId')!;
+    const db = getDb(c.env);
+    const row = await db
+      .select()
+      .from(focusSettingsTable)
+      .where(eq(focusSettingsTable.userId, userId))
+      .get();
 
-  return jsonOk(c, { settings: serializeSettings(row) });
+    return jsonOk(c, { settings: serializeSettings(row) });
+  } catch (err) {
+    console.error('GET /api/focus/settings error:', err);
+    return jsonError(c, 'Failed to load focus settings', 'FOCUS_SETTINGS_LOAD_ERROR', 500);
+  }
 });
 
 // PUT /api/focus/settings
 settingsRoute.put('/settings', async (c) => {
-  const userId = c.get('userId')!;
-  const body = await c.req.json().catch(() => null);
-  const parsed = updateSettingsSchema.safeParse(body);
-  if (!parsed.success) {
-    return jsonError(c, parsed.error.issues[0]?.message || 'Invalid settings payload', 'VALIDATION_ERROR', 400);
-  }
+  try {
+    const userId = c.get('userId')!;
+    const body = await c.req.json().catch(() => null);
+    const parsed = updateSettingsSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid settings payload', 'VALIDATION_ERROR', 400);
+    }
 
-  const db = getDb(c.env);
-  const existing = await db
-    .select()
-    .from(focusSettingsTable)
-    .where(eq(focusSettingsTable.userId, userId))
-    .get();
-
-  const current = serializeSettings(existing);
-  const d = parsed.data;
-  const now = new Date().toISOString();
-
-  const merged = {
-    userId,
-    pomoMinutes: d.pomoMinutes ?? current.pomoMinutes,
-    shortBreakMinutes: d.shortBreakMinutes ?? current.shortBreakMinutes,
-    longBreakMinutes: d.longBreakMinutes ?? current.longBreakMinutes,
-    longBreakInterval: d.longBreakInterval ?? current.longBreakInterval,
-    autoStartBreak: (d.autoStartBreak ?? current.autoStartBreak) ? 1 : 0,
-    autoStartNextPomo: (d.autoStartNextPomo ?? current.autoStartNextPomo) ? 1 : 0,
-    quickPresetsJson: JSON.stringify(d.quickPresets ?? current.quickPresets),
-    dailyGoalMinutes: d.dailyGoalMinutes ?? current.dailyGoalMinutes,
-    strictMode: (d.strictMode ?? current.strictMode) ? 1 : 0,
-    allowlistJson: JSON.stringify(d.allowlist ?? current.allowlist),
-    blocklistJson: JSON.stringify(d.blocklist ?? current.blocklist),
-    antiBurnIn: (d.antiBurnIn ?? current.antiBurnIn) ? 1 : 0,
-    syncAcrossDevices: (d.syncAcrossDevices ?? current.syncAcrossDevices) ? 1 : 0,
-    autoFullscreen: (d.autoFullscreen ?? current.autoFullscreen) ? 1 : 0,
-    floatingWindowStyle: d.floatingWindowStyle ?? current.floatingWindowStyle,
-    autoFloatingWindow: (d.autoFloatingWindow ?? current.autoFloatingWindow) ? 1 : 0,
-    flipStartEnabled: (d.flipStartEnabled ?? current.flipStartEnabled) ? 1 : 0,
-    uiSfxEnabled: (d.uiSfxEnabled ?? current.uiSfxEnabled) ? 1 : 0,
-    chimeSound: d.chimeSound ?? current.chimeSound,
-    soundscapeMixJson: JSON.stringify(d.soundscapeMix ?? current.soundscapeMix),
-    updatedAt: now,
-  };
-
-  if (existing) {
-    await db
-      .update(focusSettingsTable)
-      .set(merged)
+    const db = getDb(c.env);
+    const existing = await db
+      .select()
+      .from(focusSettingsTable)
       .where(eq(focusSettingsTable.userId, userId))
-      .run();
-  } else {
-    await db.insert(focusSettingsTable).values(merged).run();
+      .get();
+
+    const current = serializeSettings(existing);
+    const d = parsed.data;
+    const now = new Date().toISOString();
+
+    const updateFields = {
+      pomoMinutes: d.pomoMinutes ?? current.pomoMinutes,
+      shortBreakMinutes: d.shortBreakMinutes ?? current.shortBreakMinutes,
+      longBreakMinutes: d.longBreakMinutes ?? current.longBreakMinutes,
+      longBreakInterval: d.longBreakInterval ?? current.longBreakInterval,
+      autoStartBreak: (d.autoStartBreak ?? current.autoStartBreak) ? 1 : 0,
+      autoStartNextPomo: (d.autoStartNextPomo ?? current.autoStartNextPomo) ? 1 : 0,
+      quickPresetsJson: JSON.stringify(d.quickPresets ?? current.quickPresets),
+      dailyGoalMinutes: d.dailyGoalMinutes ?? current.dailyGoalMinutes,
+      strictMode: (d.strictMode ?? current.strictMode) ? 1 : 0,
+      allowlistJson: JSON.stringify(d.allowlist ?? current.allowlist),
+      blocklistJson: JSON.stringify(d.blocklist ?? current.blocklist),
+      antiBurnIn: (d.antiBurnIn ?? current.antiBurnIn) ? 1 : 0,
+      syncAcrossDevices: (d.syncAcrossDevices ?? current.syncAcrossDevices) ? 1 : 0,
+      autoFullscreen: (d.autoFullscreen ?? current.autoFullscreen) ? 1 : 0,
+      floatingWindowStyle: d.floatingWindowStyle ?? current.floatingWindowStyle,
+      autoFloatingWindow: (d.autoFloatingWindow ?? current.autoFloatingWindow) ? 1 : 0,
+      flipStartEnabled: (d.flipStartEnabled ?? current.flipStartEnabled) ? 1 : 0,
+      uiSfxEnabled: (d.uiSfxEnabled ?? current.uiSfxEnabled) ? 1 : 0,
+      chimeSound: d.chimeSound ?? current.chimeSound,
+      soundscapeMixJson: JSON.stringify(d.soundscapeMix ?? current.soundscapeMix),
+      updatedAt: now,
+    };
+
+    if (existing) {
+      await db
+        .update(focusSettingsTable)
+        .set(updateFields)
+        .where(eq(focusSettingsTable.userId, userId))
+        .run();
+    } else {
+      await db.insert(focusSettingsTable).values({ userId, ...updateFields }).run();
+    }
+
+    const saved = await db
+      .select()
+      .from(focusSettingsTable)
+      .where(eq(focusSettingsTable.userId, userId))
+      .get();
+
+    return jsonOk(c, { settings: serializeSettings(saved) });
+  } catch (err) {
+    console.error('PUT /api/focus/settings error:', err);
+    return jsonError(c, 'Failed to save focus settings', 'FOCUS_SETTINGS_SAVE_ERROR', 500);
   }
-
-  const saved = await db
-    .select()
-    .from(focusSettingsTable)
-    .where(eq(focusSettingsTable.userId, userId))
-    .get();
-
-  return jsonOk(c, { settings: serializeSettings(saved) });
 });
 
 // GET /api/focus/active-state

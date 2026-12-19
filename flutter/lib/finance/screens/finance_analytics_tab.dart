@@ -414,45 +414,47 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
         ),
         const SizedBox(height: 14),
 
-        // ── Spending Distribution (Donut or Stacked Bar when <= 2) ──
-        FinanceGlassCard(
-          borderRadius: 24,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // ── Spending Distribution + Top Categories (5/7 split on tablet/desktop) ──
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final spendingCard = FinanceGlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(LucideIcons.pieChart, size: 16, color: c.accent),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Spending Distribution',
-                        style: FinanceTypography.display(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
+                      Row(
+                        children: [
+                          Icon(LucideIcons.pieChart, size: 16, color: c.accent),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Spending Distribution',
+                            style: FinanceTypography.display(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: c.bgSecondary,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: c.separator),
                         ),
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: c.bgSecondary,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: c.separator),
-                    ),
-                    child: Text(
-                      categoryCountLabel,
-                      style: FinanceTypography.mono(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: c.textSecondary,
-                      ),
-                    ),
+                        child: Text(
+                          categoryCountLabel,
+                          style: FinanceTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: c.textSecondary,
+                          ),
+                        ),
                   ),
                 ],
               ),
@@ -703,11 +705,9 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
               ],
             ],
           ),
-        ),
-        const SizedBox(height: 14),
+        );
 
-        // ── Collapsible Top Categories Card ──
-        FinanceGlassCard(
+        final topCategoriesCard = FinanceGlassCard(
           borderRadius: 24,
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -941,7 +941,28 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
               ),
             ],
           ),
-        ),
+        );
+
+        if (constraints.maxWidth >= 640) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: spendingCard),
+              const SizedBox(width: 14),
+              Expanded(flex: 7, child: topCategoriesCard),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            spendingCard,
+            const SizedBox(height: 14),
+            topCategoriesCard,
+          ],
+        );
+      },
+    ),
         const SizedBox(height: 14),
 
         // ── Monthly Cashflow Grouped Bar Chart ──

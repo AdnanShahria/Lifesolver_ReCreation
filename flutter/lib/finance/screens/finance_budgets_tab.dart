@@ -209,11 +209,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
         ? (monthlyBudget.targetAmount - categoryAllocated)
         : 0.0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // ── Master Monthly Budget + Radial Ring Card ──
-        SpotlightCard(
+    final masterBudgetCard = SpotlightCard(
           spotlightColor: c.amber.withValues(alpha: 0.14),
           borderRadius: 24,
           padding: const EdgeInsets.all(16),
@@ -483,9 +479,11 @@ class FinanceBudgetsTab extends ConsumerWidget {
               ],
             ],
           ),
-        ),
-        const SizedBox(height: 16),
+        );
 
+    final activeBudgetsSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         // ── Active Budgets ──
         if (isLoading)
           FinanceGlassCard(
@@ -617,7 +615,7 @@ class FinanceBudgetsTab extends ConsumerWidget {
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (ctx, constraints) {
-              final twoCol = constraints.maxWidth >= 680;
+              final twoCol = constraints.maxWidth >= 420;
               final spacing = 12.0;
               final itemW = twoCol
                   ? (constraints.maxWidth - spacing) / 2
@@ -644,6 +642,29 @@ class FinanceBudgetsTab extends ConsumerWidget {
           ),
         ],
       ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 640) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: masterBudgetCard),
+              const SizedBox(width: 16),
+              Expanded(flex: 7, child: activeBudgetsSection),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            masterBudgetCard,
+            const SizedBox(height: 16),
+            activeBudgetsSection,
+          ],
+        );
+      },
     );
   }
 

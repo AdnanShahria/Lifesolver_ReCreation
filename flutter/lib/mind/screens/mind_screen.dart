@@ -22,6 +22,9 @@ import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../../focus/widgets/study_focus_corner_prompt.dart';
 import '../../home/widgets/desktop_sidebar.dart';
+import '../canvas/study_canvas_thumbnail.dart';
+import '../models/flashcard.dart';
+import '../models/mcq_item.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
@@ -67,6 +70,8 @@ class _MindScreenState extends ConsumerState<MindScreen>
   bool _isSearchOpen = false;
   bool _isTabletSidebarVisible = true;
   bool _restoredOpenNote = false;
+  String _folderSubTab = 'all'; // 'all' | 'notes' | 'mcqs'
+  String _pinnedFilter = 'all'; // 'all' | 'pdf' | 'study' | 'notes' | 'checklists'
 
   late final AnimationController _menuCtrl;
   late final Animation<double> _menuAnim;
@@ -220,6 +225,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
     }
     FocusManager.instance.primaryFocus?.unfocus();
     ref.read(mindActiveNoteIdProvider.notifier).state = note.id;
+    ref.read(mindNotesProvider.notifier).recordNoteOpened(note);
     if (note.isStudyCanvas) {
       var resolved = note;
       if (note.canvasData?['deferred'] == true) {
@@ -370,8 +376,16 @@ class _MindScreenState extends ConsumerState<MindScreen>
       case 'pdf':
         await _uploadPdfAndStudy();
       case 'mcq':
-        ref.read(mindSelectedFolderIdProvider.notifier).state = null;
-        ref.read(mindActiveViewProvider.notifier).state = MindView.mcq;
+        final activeFolderId = ref.read(mindSelectedFolderIdProvider);
+        if (activeFolderId != null) {
+          await McqVaultView.showCreateMcqSheet(
+            context,
+            defaultFolderId: activeFolderId,
+          );
+          setState(() => _folderSubTab = 'mcqs');
+        } else {
+          ref.read(mindActiveViewProvider.notifier).state = MindView.mcq;
+        }
       case 'flashcard':
         await _promptQuickFlashcard();
     }
@@ -741,12 +755,28 @@ class _MindScreenState extends ConsumerState<MindScreen>
             .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
             .trim();
 
+        String? inlineThumbDataUri;
+        if (firstPageThumbBytes != null && firstPageThumbBytes.isNotEmpty) {
+          if (firstPageThumbBytes.length <= 28000) {
+            inlineThumbDataUri =
+                'data:image/jpeg;base64,${base64Encode(firstPageThumbBytes)}';
+          } else {
+            final compressed =
+                await MindLocalCache.generateThumbnail(firstPageThumbBytes);
+            if (compressed.isNotEmpty && compressed.length <= 28000) {
+              inlineThumbDataUri =
+                  'data:image/jpeg;base64,${base64Encode(compressed)}';
+            }
+          }
+        }
+
         final localDoc = StudyDocument(
           version: 1,
           activePageIndex: 0,
           pages: pages,
           darkPaper: false,
           sourcePdfName: file.name,
+          thumbnailUrl: inlineThumbDataUri,
         );
         final cloudDoc = StudyDocument(
           version: 1,
@@ -754,6 +784,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
           pages: cloudPages,
           darkPaper: false,
           sourcePdfName: file.name,
+          thumbnailUrl: inlineThumbDataUri,
         );
 
         progressText.value = 'Saving locally...';
@@ -780,7 +811,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
           pendingCloudSync: true,
         );
 
-        // Save page-1 card preview thumbnail immediately
+        // Save page-1 card preview thumbnail immediately & notify mounted cards
         String? thumbPath;
         if (firstPageThumbBytes != null && firstPageThumbBytes.isNotEmpty) {
           final savedThumb = await MindLocalCache.saveThumbnail(
@@ -788,6 +819,10 @@ class _MindScreenState extends ConsumerState<MindScreen>
             firstPageThumbBytes,
           );
           thumbPath = savedThumb?.path;
+          MindThumbnailRegistry.notifyUpdated(
+            noteId: created.id,
+            bytes: firstPageThumbBytes,
+          );
         }
 
         // Save raw PDF locally and queue all media for background cloud upload
@@ -921,9 +956,9 @@ class _MindScreenState extends ConsumerState<MindScreen>
     final screenWidth = mq.size.width;
     final isWideLandscape = isTabletOrDesktop(context);
     final isFullDesktop = isWideDesktop(context);
-    final desktopRailWidth = isWideLandscape ? (isFullDesktop ? 204.0 : 64.0) : 0.0;
+    final desktopRailWidth = isWideLandscape ? (isFullDesktop ? 176.0 : 58.0) : 0.0;
     final sidebarWidth = (isWideLandscape && _isTabletSidebarVisible)
-        ? (isFullDesktop ? 256.0 : 216.0)
+        ? (isFullDesktop ? 276.0 : 228.0)
         : 0.0;
     final workspaceWidth =
         math.max(320.0, screenWidth - desktopRailWidth - sidebarWidth);
@@ -941,10 +976,26 @@ class _MindScreenState extends ConsumerState<MindScreen>
         ? floatingBottomOffset + 82.0
         : bottomNavHeight + floatingBottomOffset + 78.0;
 
-    final recentStudy = notes
-        .where((n) => n.isStudyCanvas && !n.isTrashed && !n.isArchived)
-        .take(5)
-        .toList();
+    final activeItems = notes.where((n) => !n.isTrashed && !n.isArchived).toList();
+    final recentlyOpened = List<NoteItem>.from(activeItems)
+      ..sort((a, b) {
+        final aKey = a.lastOpenedAt ?? a.updatedAt ?? '';
+        final bKey = b.lastOpenedAt ?? b.updatedAt ?? '';
+        return bKey.compareTo(aKey);
+      });
+    final recentTop = recentlyOpened.take(6).toList();
+
+    final mostUsed = activeItems.where((n) => n.openCount > 0).toList()
+      ..sort((a, b) => b.openCount.compareTo(a.openCount));
+    final mostUsedTop = mostUsed.take(6).toList();
+
+    final allStudyAndPdfs = activeItems.where((n) => n.isStudyCanvas).toList();
+    final allQuickNotesAndChecks =
+        activeItems.where((n) => !n.isStudyCanvas).toList();
+    final flashcardsPreview =
+        ref.watch(mindFlashcardsProvider).valueOrNull ?? const <FlashcardItem>[];
+    final mcqsPreview =
+        ref.watch(mindMcqsProvider).valueOrNull?.mcqs ?? const <McqItem>[];
 
     final pinnedNotes = notes.where((n) => n.isPinned).toList();
     final otherNotes = notes.where((n) => !n.isPinned).toList();
@@ -955,7 +1006,20 @@ class _MindScreenState extends ConsumerState<MindScreen>
             activeView == MindView.important);
 
     final Widget mainContent;
-    if (selectedFolderId == null && activeView == MindView.flashcards) {
+    if (selectedFolderId != null && _folderSubTab == 'mcqs') {
+      mainContent = Column(
+        children: [
+          _buildFolderSubTabBar(c, activeFolder?.name),
+          Expanded(
+            child: McqVaultView(
+              bottomClearance: bottomClearance,
+              scopedFolderId: selectedFolderId,
+              scopedFolderName: activeFolder?.name,
+            ),
+          ),
+        ],
+      );
+    } else if (selectedFolderId == null && activeView == MindView.flashcards) {
       mainContent = FlashcardsView(bottomClearance: bottomClearance);
     } else if (selectedFolderId == null && activeView == MindView.mcq) {
       mainContent = McqVaultView(bottomClearance: bottomClearance);
@@ -1016,8 +1080,58 @@ class _MindScreenState extends ConsumerState<MindScreen>
             ],
           ),
           data: (_) {
+            if (notes.isEmpty && selectedFolderId == null && activeView == MindView.pinned) {
+              return ListView(
+                primary: false,
+                padding: EdgeInsets.fromLTRB(20, 36, 20, bottomClearance),
+                children: [
+                  FinanceGlassCard(
+                    borderRadius: 22,
+                    borderColor: c.emerald.withValues(alpha: 0.4),
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: c.emeraldSoft,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(LucideIcons.pin, size: 22, color: c.emerald),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No pinned items yet',
+                          style: FinanceTypography.display(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Pin your favorite study notebooks, PDFs, or quick notes for instant access here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, color: c.textSecondary),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          onPressed: () {
+                            ref.read(mindActiveViewProvider.notifier).state = MindView.all;
+                          },
+                          icon: const Icon(LucideIcons.layers, size: 15),
+                          label: const Text('Browse All Items'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
             if (notes.isEmpty) {
               return ListView(
+                primary: false,
                 padding: EdgeInsets.fromLTRB(
                   20,
                   32,
@@ -1101,47 +1215,197 @@ class _MindScreenState extends ConsumerState<MindScreen>
               );
             }
 
+            // Dedicated Pinned Workspace
+            if (selectedFolderId == null && activeView == MindView.pinned) {
+              final filteredPinned = switch (_pinnedFilter) {
+                'pdf' => pinnedNotes.where((n) => n.isPdf).toList(),
+                'study' => pinnedNotes.where((n) => n.isStudyCanvas && !n.isPdf).toList(),
+                'notes' => pinnedNotes.where((n) => n.noteType == NoteType.note).toList(),
+                'checklists' => pinnedNotes.where((n) => n.noteType == NoteType.checklist).toList(),
+                _ => pinnedNotes,
+              };
+              return CustomScrollView(
+                primary: false,
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          FinanceGlassCard(
+                            borderRadius: 18,
+                            borderColor: c.emerald.withValues(alpha: 0.42),
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: c.emeraldSoft,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: c.emerald.withValues(alpha: 0.45),
+                                    ),
+                                  ),
+                                  child: Icon(LucideIcons.pin, size: 19, color: c.emerald),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Pinned Workspace',
+                                        style: FinanceTypography.display(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                          color: c.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Tap pin icon on any card to unpin in 1 tap',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: c.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                ObsidianFlipCounter(
+                                  value: pinnedNotes.length,
+                                  label: ' pinned',
+                                  color: c.emerald,
+                                  style: FinanceTypography.mono(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.emerald,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          BoardPillTabs(
+                            items: [
+                              BoardPillTabItem(
+                                id: 'all',
+                                label: 'All',
+                                badge: pinnedNotes.length,
+                                activeColor: c.emerald,
+                              ),
+                              BoardPillTabItem(
+                                id: 'pdf',
+                                label: 'PDFs',
+                                badge: pinnedNotes.where((n) => n.isPdf).length,
+                                activeColor: c.rose,
+                              ),
+                              BoardPillTabItem(
+                                id: 'study',
+                                label: 'Study',
+                                badge: pinnedNotes.where((n) => n.isStudyCanvas && !n.isPdf).length,
+                                activeColor: c.accent,
+                              ),
+                              BoardPillTabItem(
+                                id: 'notes',
+                                label: 'Notes',
+                                badge: pinnedNotes.where((n) => n.noteType == NoteType.note).length,
+                                activeColor: c.sky,
+                              ),
+                              BoardPillTabItem(
+                                id: 'checklists',
+                                label: 'Checklists',
+                                badge: pinnedNotes.where((n) => n.noteType == NoteType.checklist).length,
+                                activeColor: c.emerald,
+                              ),
+                            ],
+                            activeId: _pinnedFilter,
+                            onSelected: (id) => setState(() => _pinnedFilter = id),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (filteredPinned.isNotEmpty)
+                    _buildNotesSliver(
+                      filteredPinned,
+                      layoutMode,
+                      selectedIds,
+                      smartInvert,
+                      workspaceWidth,
+                      highlightPinned: true,
+                    ),
+                  SliverToBoxAdapter(child: SizedBox(height: bottomClearance)),
+                ],
+              );
+            }
+
             return CustomScrollView(
+              primary: false,
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
               slivers: [
-                // Recent Study Notebooks Strip (Saber signature)
-                if (recentStudy.isNotEmpty &&
-                    activeView == MindView.all &&
-                    selectedFolderId == null) ...[
+                if (selectedFolderId != null)
                   SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'RECENT STUDY NOTEBOOKS',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.85,
-                              color: c.textTertiary,
+                    child: _buildFolderSubTabBar(c, activeFolder?.name),
+                  ),
+
+                // Restructured ALL View: Recently Opened -> Most Used -> Category-Wise
+                if (activeView == MindView.all && selectedFolderId == null) ...[
+                  if (recentTop.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _inlineGroupLabel('RECENTLY OPENED', LucideIcons.clock, c.sky, c),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              height: 152,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: recentTop.length,
+                                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                                itemBuilder: (_, idx) => _buildMiniCarouselCard(
+                                  recentTop[idx],
+                                  c,
+                                  smartInvert,
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            height: 74,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: recentStudy.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(width: 8),
-                              itemBuilder: (_, idx) {
-                                final n = recentStudy[idx];
-                                return Center(
-                                  child: TdPressable(
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  if (mostUsedTop.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _inlineGroupLabel('MOST USED', LucideIcons.flame, c.amber, c),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              height: 76,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: mostUsedTop.length,
+                                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                                itemBuilder: (_, idx) {
+                                  final n = mostUsedTop[idx];
+                                  return TdPressable(
                                     onTap: () => _openNote(n),
                                     child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 230,
-                                      ),
+                                      constraints: const BoxConstraints(maxWidth: 230),
                                       child: FinanceGlassPill(
                                         borderRadius: 14,
                                         padding: const EdgeInsets.symmetric(
@@ -1152,40 +1416,37 @@ class _MindScreenState extends ConsumerState<MindScreen>
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Icon(
-                                              LucideIcons.penTool,
-                                              size: 14,
-                                              color: c.accent,
+                                              n.isPdf
+                                                  ? LucideIcons.fileText
+                                                  : (n.isStudyCanvas
+                                                      ? LucideIcons.penTool
+                                                      : LucideIcons.stickyNote),
+                                              size: 15,
+                                              color: n.isPdf ? c.rose : c.amber,
                                             ),
                                             const SizedBox(width: 8),
                                             Flexible(
                                               child: Column(
                                                 mainAxisSize: MainAxisSize.min,
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
+                                                crossAxisAlignment: CrossAxisAlignment.start,
                                                 children: [
                                                   Text(
-                                                    n.title.isEmpty
-                                                        ? 'Notebook'
-                                                        : n.title,
+                                                    n.title.isEmpty ? 'Untitled' : n.title,
                                                     maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
+                                                    overflow: TextOverflow.ellipsis,
                                                     style: TextStyle(
                                                       fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w700,
+                                                      fontWeight: FontWeight.w700,
                                                       color: c.textPrimary,
                                                     ),
                                                   ),
                                                   const SizedBox(height: 2),
                                                   Text(
-                                                    '${n.paperPattern.label} · ${n.pageCount}p',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
+                                                    '${n.openCount}× opened',
+                                                    style: FinanceTypography.mono(
                                                       fontSize: 10.5,
-                                                      color: c.textTertiary,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: c.amber,
                                                     ),
                                                   ),
                                                 ],
@@ -1195,37 +1456,147 @@ class _MindScreenState extends ConsumerState<MindScreen>
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
 
-                if (pinnedNotes.isNotEmpty) ...[
-                  _sectionHeader('PINNED', c),
-                  _buildNotesSliver(
-                    pinnedNotes,
-                    layoutMode,
-                    selectedIds,
-                    smartInvert,
-                    workspaceWidth,
-                  ),
-                  if (otherNotes.isNotEmpty) _sectionHeader('OTHERS', c),
-                ],
+                  if (allStudyAndPdfs.isNotEmpty) ...[
+                    _sectionHeader('STUDY NOTEBOOKS & PDFs (${allStudyAndPdfs.length})', c),
+                    _buildNotesSliver(
+                      allStudyAndPdfs,
+                      layoutMode,
+                      selectedIds,
+                      smartInvert,
+                      workspaceWidth,
+                    ),
+                  ],
 
-                if (otherNotes.isNotEmpty)
-                  _buildNotesSliver(
-                    otherNotes,
-                    layoutMode,
-                    selectedIds,
-                    smartInvert,
-                    workspaceWidth,
-                  ),
+                  if (allQuickNotesAndChecks.isNotEmpty) ...[
+                    _sectionHeader('NOTES & CHECKLISTS (${allQuickNotesAndChecks.length})', c),
+                    _buildNotesSliver(
+                      allQuickNotesAndChecks,
+                      layoutMode,
+                      selectedIds,
+                      smartInvert,
+                      workspaceWidth,
+                    ),
+                  ],
+
+                  if (flashcardsPreview.isNotEmpty || mcqsPreview.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+                        child: Row(
+                          children: [
+                            if (flashcardsPreview.isNotEmpty)
+                              Expanded(
+                                child: TdPressable(
+                                  onTap: () => ref.read(mindActiveViewProvider.notifier).state =
+                                      MindView.flashcards,
+                                  child: FinanceGlassCard(
+                                    borderRadius: 16,
+                                    borderColor: c.sky.withValues(alpha: 0.35),
+                                    padding: const EdgeInsets.all(14),
+                                    child: Row(
+                                      children: [
+                                        Icon(LucideIcons.sparkles, size: 18, color: c.sky),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Flashcards',
+                                                style: FinanceTypography.display(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: c.textPrimary,
+                                                ),
+                                              ),
+                                              Text(
+                                                '${flashcardsPreview.length} cards ready',
+                                                style: TextStyle(fontSize: 11, color: c.textSecondary),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(LucideIcons.chevronRight, size: 15, color: c.textTertiary),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (flashcardsPreview.isNotEmpty && mcqsPreview.isNotEmpty)
+                              const SizedBox(width: 10),
+                            if (mcqsPreview.isNotEmpty)
+                              Expanded(
+                                child: TdPressable(
+                                  onTap: () => ref.read(mindActiveViewProvider.notifier).state =
+                                      MindView.mcq,
+                                  child: FinanceGlassCard(
+                                    borderRadius: 16,
+                                    borderColor: c.indigo.withValues(alpha: 0.35),
+                                    padding: const EdgeInsets.all(14),
+                                    child: Row(
+                                      children: [
+                                        Icon(LucideIcons.circleCheckBig, size: 18, color: c.indigo),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'MCQ Vault',
+                                                style: FinanceTypography.display(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: c.textPrimary,
+                                                ),
+                                              ),
+                                              Text(
+                                                '${mcqsPreview.length} questions',
+                                                style: TextStyle(fontSize: 11, color: c.textSecondary),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(LucideIcons.chevronRight, size: 15, color: c.textTertiary),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ] else ...[
+                  if (pinnedNotes.isNotEmpty) ...[
+                    _sectionHeader('PINNED', c),
+                    _buildNotesSliver(
+                      pinnedNotes,
+                      layoutMode,
+                      selectedIds,
+                      smartInvert,
+                      workspaceWidth,
+                    ),
+                    if (otherNotes.isNotEmpty) _sectionHeader('OTHERS', c),
+                  ],
+
+                  if (otherNotes.isNotEmpty)
+                    _buildNotesSliver(
+                      otherNotes,
+                      layoutMode,
+                      selectedIds,
+                      smartInvert,
+                      workspaceWidth,
+                    ),
+                ],
 
                 SliverToBoxAdapter(
                   child: SizedBox(height: bottomClearance),
@@ -1382,6 +1753,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
           bottom: actionDockBottom,
           child: MindActionDock(
             layoutMode: layoutMode,
+            showFoldersButton: !isWideLandscape,
             onToggleLayout: () {
               ref.read(mindLayoutModeProvider.notifier).state =
                   layoutMode == MindLayoutMode.grid
@@ -1440,7 +1812,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
               const DesktopSidebar(currentVertical: 'mind'),
               if (_isTabletSidebarVisible)
                 SizedBox(
-                  width: isFullDesktop ? 256 : 216,
+                  width: isFullDesktop ? 276 : 228,
                   child: MindFoldersDrawer(
                     onClose: null,
                     isEmbeddedSidebar: true,
@@ -1449,6 +1821,14 @@ class _MindScreenState extends ConsumerState<MindScreen>
                     onOpenNote: _openNote,
                     onUploadPdfToFolder: (f) =>
                         _uploadPdfAndStudy(targetFolder: f),
+                    onAddMcqToFolder: (f) async {
+                      ref.read(mindSelectedFolderIdProvider.notifier).state = f.id;
+                      setState(() => _folderSubTab = 'mcqs');
+                      await McqVaultView.showCreateMcqSheet(
+                        context,
+                        defaultFolderId: f.id,
+                      );
+                    },
                   ),
                 ),
               Expanded(child: canvasBody),
@@ -1640,13 +2020,157 @@ class _MindScreenState extends ConsumerState<MindScreen>
     );
   }
 
+  Widget _inlineGroupLabel(
+    String label,
+    IconData icon,
+    Color color,
+    FinanceColors c,
+  ) {
+    return Row(
+      children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.85,
+            color: c.textTertiary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFolderSubTabBar(FinanceColors c, String? folderName) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: BoardPillTabs(
+              items: [
+                BoardPillTabItem(
+                  id: 'all',
+                  label: 'Notes & PDFs',
+                  icon: LucideIcons.fileText,
+                  activeColor: c.accent,
+                ),
+                BoardPillTabItem(
+                  id: 'mcqs',
+                  label: 'Folder MCQs',
+                  icon: LucideIcons.circleCheckBig,
+                  activeColor: c.indigo,
+                ),
+              ],
+              activeId: _folderSubTab == 'mcqs' ? 'mcqs' : 'all',
+              onSelected: (id) => setState(() => _folderSubTab = id),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ObsidianInteractiveButton(
+            label: '+ MCQ',
+            icon: LucideIcons.plus,
+            accentColor: c.indigo,
+            compact: true,
+            onPressed: () async {
+              final fid = ref.read(mindSelectedFolderIdProvider);
+              await McqVaultView.showCreateMcqSheet(
+                context,
+                defaultFolderId: fid,
+              );
+              setState(() => _folderSubTab = 'mcqs');
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMiniCarouselCard(
+    NoteItem n,
+    FinanceColors c,
+    bool smartInvert,
+  ) {
+    return TdPressable(
+      onTap: () => _openNote(n),
+      child: SizedBox(
+        width: 158,
+        child: FinanceGlassCard(
+          borderRadius: 14,
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (n.isStudyCanvas)
+                StudyCanvasThumbnail(
+                  document: n.parseStudyDocument(),
+                  invert: smartInvert && c.isDark,
+                  accentColor: c.accent,
+                  height: 84,
+                  noteId: n.id,
+                  thumbnailUrl: n.canvasData?['thumbnailUrl']?.toString(),
+                  isPdf: n.isPdf,
+                  pageCount: n.pageCount,
+                  title: n.title,
+                )
+              else
+                Container(
+                  height: 84,
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: c.bgSecondary,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.borderButton),
+                  ),
+                  child: Text(
+                    n.noteType == NoteType.checklist
+                        ? n.checklist.map((e) => '• ${e.text}').take(3).join('\n')
+                        : (n.content.trim().isEmpty ? 'Quick note' : n.content.trim()),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: c.textSecondary),
+                  ),
+                ),
+              const SizedBox(height: 7),
+              Text(
+                n.title.isEmpty ? 'Untitled' : n.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                n.isPdf
+                    ? 'PDF · ${n.pageCount}p'
+                    : (n.isStudyCanvas
+                        ? 'Canvas · ${n.pageCount}p'
+                        : (n.noteType == NoteType.checklist ? 'Checklist' : 'Note')),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, color: c.textTertiary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNotesSliver(
     List<NoteItem> items,
     MindLayoutMode layoutMode,
     Set<String> selectedIds,
     bool smartInvert,
-    double workspaceWidth,
-  ) {
+    double workspaceWidth, {
+    bool highlightPinned = false,
+  }) {
     if (layoutMode == MindLayoutMode.list) {
       return SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1660,8 +2184,21 @@ class _MindScreenState extends ConsumerState<MindScreen>
               note: note,
               isSelected: selectedIds.contains(note.id),
               smartInvert: smartInvert,
+              highlightPinned: highlightPinned,
               onTap: () => _openNote(note),
               onLongPress: () => _toggleSelectNote(note.id),
+              onTogglePin: highlightPinned
+                  ? () => ref.read(mindNotesProvider.notifier).updateNote(
+                        note.id,
+                        isPinned: !note.isPinned,
+                      )
+                  : null,
+              onToggleImportant: highlightPinned
+                  ? () => ref.read(mindNotesProvider.notifier).updateNote(
+                        note.id,
+                        isImportant: !note.isImportant,
+                      )
+                  : null,
             );
           },
         ),
@@ -1684,8 +2221,21 @@ class _MindScreenState extends ConsumerState<MindScreen>
             note: note,
             isSelected: selectedIds.contains(note.id),
             smartInvert: smartInvert,
+            highlightPinned: highlightPinned,
             onTap: () => _openNote(note),
             onLongPress: () => _toggleSelectNote(note.id),
+            onTogglePin: highlightPinned
+                ? () => ref.read(mindNotesProvider.notifier).updateNote(
+                      note.id,
+                      isPinned: !note.isPinned,
+                    )
+                : null,
+            onToggleImportant: highlightPinned
+                ? () => ref.read(mindNotesProvider.notifier).updateNote(
+                      note.id,
+                      isImportant: !note.isImportant,
+                    )
+                : null,
           );
         },
       ),

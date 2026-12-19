@@ -11,6 +11,7 @@ class NoteFolder {
     this.orderIndex = 0,
     this.isCollapsed = false,
     this.noteCount = 0,
+    this.mcqCount = 0,
     this.createdAt,
   });
 
@@ -22,6 +23,7 @@ class NoteFolder {
   final int orderIndex;
   final bool isCollapsed;
   final int noteCount;
+  final int mcqCount;
   final String? createdAt;
 
   factory NoteFolder.fromJson(Map<String, dynamic> json) {
@@ -36,6 +38,7 @@ class NoteFolder {
       orderIndex: mindParseInt(json['orderIndex']),
       isCollapsed: mindParseBool(json['isCollapsed']),
       noteCount: mindParseInt(json['noteCount']),
+      mcqCount: mindParseInt(json['mcqCount']),
       createdAt: json['createdAt']?.toString(),
     );
   }
@@ -50,6 +53,7 @@ class NoteFolder {
     int? orderIndex,
     bool? isCollapsed,
     int? noteCount,
+    int? mcqCount,
     String? createdAt,
   }) {
     return NoteFolder(
@@ -61,6 +65,7 @@ class NoteFolder {
       orderIndex: orderIndex ?? this.orderIndex,
       isCollapsed: isCollapsed ?? this.isCollapsed,
       noteCount: noteCount ?? this.noteCount,
+      mcqCount: mcqCount ?? this.mcqCount,
       createdAt: createdAt ?? this.createdAt,
     );
   }

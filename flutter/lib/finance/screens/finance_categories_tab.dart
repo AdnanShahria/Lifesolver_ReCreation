@@ -6,6 +6,7 @@ import '../models/transaction.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
 import '../utils/finance_categories.dart';
+import '../widgets/finance_responsive_grid.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 class _CategoryStatsRow {
@@ -607,14 +608,14 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
             ),
           )
         else
-          ...filteredRows.map((row) {
-            final style = FinanceCategoryUtils.getCategoryStyle(row.item.name);
-            final int sharePercent = row.volume > 0
-                ? math.max(4, ((row.volume / maxVolume) * 100).round())
-                : 0;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: FinanceGlassCard(
+          FinanceResponsiveGrid(
+            spacing: 10,
+            children: filteredRows.map((row) {
+              final style = FinanceCategoryUtils.getCategoryStyle(row.item.name);
+              final int sharePercent = row.volume > 0
+                  ? math.max(4, ((row.volume / maxVolume) * 100).round())
+                  : 0;
+              return FinanceGlassCard(
                 borderRadius: 16,
                 padding: const EdgeInsets.all(14),
                 child: Column(
@@ -749,9 +750,9 @@ class _FinanceCategoriesTabState extends ConsumerState<FinanceCategoriesTab> {
                     ),
                   ],
                 ),
-              ),
-            );
-          }),
+              );
+            }).toList(),
+          ),
       ],
     );
   }

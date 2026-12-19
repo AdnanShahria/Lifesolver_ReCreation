@@ -25,6 +25,7 @@ import '../canvas/saber_color_utils.dart';
 import '../canvas/shape_detector.dart';
 import '../canvas/study_canvas_history.dart';
 import '../canvas/study_canvas_painter.dart';
+import '../canvas/study_canvas_thumbnail.dart';
 import '../models/mind_enums.dart';
 import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
@@ -155,7 +156,47 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         _jumpToPage(_activePageIndex, animate: false);
       }
       unawaited(_restoreLocalDraftIfNewer());
+      unawaited(_backfillPdfThumbnailIfMissing());
     });
+  }
+
+  Future<void> _backfillPdfThumbnailIfMissing() async {
+    try {
+      if (_doc.pages.isEmpty || _doc.pages.first.images.isEmpty) return;
+      final existingThumb = _doc.thumbnailUrl?.trim();
+      final localThumb = await MindLocalCache.loadThumbnailFile(_note.id);
+      if (localThumb != null && existingThumb != null && existingThumb.isNotEmpty) {
+        return;
+      }
+      final firstSrc = _doc.pages.first.images.first.urlOrBase64.trim();
+      if (firstSrc.isEmpty) return;
+
+      Uint8List? rawBytes;
+      if (firstSrc.startsWith(MindLocalCache.localMediaPrefix)) {
+        final mediaId = firstSrc.substring(MindLocalCache.localMediaPrefix.length);
+        final resolved = await MindLocalCache.loadMedia(mediaId);
+        if (resolved != null && resolved.startsWith('data:')) {
+          final comma = resolved.indexOf(',');
+          if (comma > 0) rawBytes = base64Decode(resolved.substring(comma + 1));
+        }
+      } else if (firstSrc.startsWith('data:')) {
+        final comma = firstSrc.indexOf(',');
+        if (comma > 0) rawBytes = base64Decode(firstSrc.substring(comma + 1));
+      }
+
+      if (rawBytes != null && rawBytes.isNotEmpty) {
+        final thumbBytes = await MindLocalCache.generateThumbnail(rawBytes);
+        final saved = thumbBytes.isNotEmpty ? thumbBytes : rawBytes;
+        await MindLocalCache.saveThumbnail(_note.id, saved);
+        MindThumbnailRegistry.notifyUpdated(noteId: _note.id, bytes: saved);
+        if (existingThumb == null || existingThumb.isEmpty) {
+          if (saved.length <= 28000) {
+            final dataUri = 'data:image/jpeg;base64,${base64Encode(saved)}';
+            _doc.thumbnailUrl = dataUri;
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _restoreLocalDraftIfNewer() async {
@@ -390,7 +431,21 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         _note = _note.copyWith(id: resolvedId);
       }
       await _saveLocalNow(pendingCloudSync: true);
+      final prevThumb = _doc.thumbnailUrl;
+      final prevPdfUrl = _doc.sourcePdfUrl;
       final rawCanvas = _doc.toJson();
+      if ((rawCanvas['thumbnailUrl'] == null ||
+              rawCanvas['thumbnailUrl'].toString().isEmpty) &&
+          prevThumb != null &&
+          prevThumb.isNotEmpty) {
+        rawCanvas['thumbnailUrl'] = prevThumb;
+      }
+      if ((rawCanvas['sourcePdfUrl'] == null ||
+              rawCanvas['sourcePdfUrl'].toString().isEmpty) &&
+          prevPdfUrl != null &&
+          prevPdfUrl.isNotEmpty) {
+        rawCanvas['sourcePdfUrl'] = prevPdfUrl;
+      }
       final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(
         rawCanvas,
         uploadMedia: SyncEngine.instance.isOffline

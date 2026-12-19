@@ -51,6 +51,7 @@ class MindFoldersDrawer extends ConsumerStatefulWidget {
     required this.onClose,
     this.onOpenNote,
     this.onUploadPdfToFolder,
+    this.onAddMcqToFolder,
     this.isEmbeddedSidebar = false,
     this.presetSubjects = const [],
     this.onCustomSubject,
@@ -59,6 +60,7 @@ class MindFoldersDrawer extends ConsumerStatefulWidget {
   final VoidCallback? onClose;
   final ValueChanged<NoteItem>? onOpenNote;
   final ValueChanged<NoteFolder>? onUploadPdfToFolder;
+  final ValueChanged<NoteFolder>? onAddMcqToFolder;
   final bool isEmbeddedSidebar;
   final List<String> presetSubjects;
   final VoidCallback? onCustomSubject;
@@ -69,10 +71,12 @@ class MindFoldersDrawer extends ConsumerStatefulWidget {
 
 class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
   final TextEditingController _filterCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
 
   @override
   void dispose() {
     _filterCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -531,9 +535,17 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
             ),
 
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-                children: [
+              child: Scrollbar(
+                controller: _scrollCtrl,
+                thumbVisibility: false,
+                child: ListView(
+                  controller: _scrollCtrl,
+                  primary: false,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 14),
+                  children: [
                   // ── All Mind Items Hero Pill (#1D63FF active) ─────
                   TdPressable(
                     onTap: () {
@@ -807,9 +819,9 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
                           child: Text(
                             'FOLDERS & FILES',
                             style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.8,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.75,
                               color: isDark
                                   ? const Color(0xFF94A3B8)
                                   : c.textTertiary,
@@ -912,6 +924,14 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
                               }
                               widget.onUploadPdfToFolder!(f);
                             },
+                      onAddMcq: widget.onAddMcqToFolder == null
+                          ? null
+                          : (f) {
+                              if (!widget.isEmbeddedSidebar) {
+                                widget.onClose?.call();
+                              }
+                              widget.onAddMcqToFolder!(f);
+                            },
                       onDeleteFolder: (f) => _confirmDeleteFolder(context, f),
                     ),
 
@@ -934,108 +954,111 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
                       ),
                     ),
 
-                  const SizedBox(height: 14),
-                  Divider(
-                    height: 1,
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : c.separator,
-                  ),
-                  const SizedBox(height: 10),
-
-                  Text(
-                    'APPEARANCE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
+                  if (!widget.isEmbeddedSidebar) ...[
+                    const SizedBox(height: 14),
+                    Divider(
+                      height: 1,
                       color: isDark
-                          ? const Color(0xFF94A3B8)
-                          : c.textTertiary,
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : c.separator,
                     ),
-                  ),
-                  const SizedBox(height: 7),
-                  BoardSegmentedControl<ThemeMode>(
-                    value: themeMode,
-                    items: const [
-                      (
-                        value: ThemeMode.light,
-                        label: 'Light',
-                        icon: LucideIcons.sun,
-                        activeColor: null,
-                      ),
-                      (
-                        value: ThemeMode.dark,
-                        label: 'Dark',
-                        icon: LucideIcons.moon,
-                        activeColor: null,
-                      ),
-                    ],
-                    onChanged: (m) =>
-                        ref.read(financeThemeModeProvider.notifier).setMode(m),
-                  ),
-                ],
-              ),
-            ),
+                    const SizedBox(height: 10),
 
-            Divider(
-              height: 1,
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : c.separator,
-            ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: TdPressable(
-                onTap: () {
-                  if (!widget.isEmbeddedSidebar) widget.onClose?.call();
-                  context.go('/home');
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : c.bgSecondary,
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.10)
-                          : c.borderButton,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
-                        size: 14,
-                        color: isDark ? Colors.white : c.textPrimary,
+                    Text(
+                      'APPEARANCE',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : c.textTertiary,
                       ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          widget.isEmbeddedSidebar
-                              ? 'LifeSolver Hub'
-                              : 'Back to LifeSolver Hub',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.white : c.textPrimary,
-                          ),
+                    ),
+                    const SizedBox(height: 7),
+                    BoardSegmentedControl<ThemeMode>(
+                      value: themeMode,
+                      items: const [
+                        (
+                          value: ThemeMode.light,
+                          label: 'Light',
+                          icon: LucideIcons.sun,
+                          activeColor: null,
                         ),
-                      ),
-                    ],
-                  ),
+                        (
+                          value: ThemeMode.dark,
+                          label: 'Dark',
+                          icon: LucideIcons.moon,
+                          activeColor: null,
+                        ),
+                      ],
+                      onChanged: (m) =>
+                          ref.read(financeThemeModeProvider.notifier).setMode(m),
+                    ),
+                  ],
+                ],
                 ),
               ),
             ),
+
+            if (!widget.isEmbeddedSidebar) ...[
+              Divider(
+                height: 1,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : c.separator,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: TdPressable(
+                  onTap: () {
+                    widget.onClose?.call();
+                    context.go('/home');
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : c.bgSecondary,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : c.borderButton,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
+                          size: 14,
+                          color: isDark ? Colors.white : c.textPrimary,
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            'Back to LifeSolver Hub',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white : c.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1180,7 +1203,8 @@ class _TreeFolderNode extends StatelessWidget {
     required this.onSelectNote,
     required this.onToggleCollapse,
     required this.onAddSubfolder,
-    required this.onUploadPdf,
+    this.onUploadPdf,
+    this.onAddMcq,
     required this.onDeleteFolder,
   });
 
@@ -1204,6 +1228,7 @@ class _TreeFolderNode extends StatelessWidget {
   final ValueChanged<NoteFolder> onToggleCollapse;
   final ValueChanged<NoteFolder> onAddSubfolder;
   final ValueChanged<NoteFolder>? onUploadPdf;
+  final ValueChanged<NoteFolder>? onAddMcq;
   final ValueChanged<NoteFolder> onDeleteFolder;
 
   @override
@@ -1248,10 +1273,10 @@ class _TreeFolderNode extends StatelessWidget {
               onTap: () => onSelectFolder(folder),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
-                padding: const EdgeInsets.fromLTRB(5, 6, 4, 6),
+                padding: const EdgeInsets.fromLTRB(6, 7.5, 4, 7.5),
                 decoration: BoxDecoration(
                   color: isActive ? _kExplorerActiveBlue : Colors.transparent,
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(10),
                   boxShadow: isActive
                       ? [
                           BoxShadow(
@@ -1274,7 +1299,7 @@ class _TreeFolderNode extends StatelessWidget {
                           isExpanded
                               ? LucideIcons.chevronDown
                               : LucideIcons.chevronRight,
-                          size: 13,
+                          size: 15,
                           color: isActive
                               ? Colors.white
                               : (hasChildren
@@ -1287,11 +1312,11 @@ class _TreeFolderNode extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 3),
+                    const SizedBox(width: 4),
                     // Colored status dot (●)
                     Container(
-                      width: 7,
-                      height: 7,
+                      width: 8,
+                      height: 8,
                       decoration: BoxDecoration(
                         color: isActive ? Colors.white : statusDotColor,
                         shape: BoxShape.circle,
@@ -1305,20 +1330,20 @@ class _TreeFolderNode extends StatelessWidget {
                               ],
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 7),
                     // Folder icon
                     Icon(
                       isExpanded && hasChildren
                           ? LucideIcons.folderOpen
                           : LucideIcons.folder,
-                      size: 14,
+                      size: 17.5,
                       color: isActive
                           ? Colors.white
                           : (isDark
                               ? const Color(0xFFCBD5E1)
                               : c.textSecondary),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 7),
                     // Folder label
                     Expanded(
                       child: Text(
@@ -1326,7 +1351,7 @@ class _TreeFolderNode extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 14,
                           fontWeight:
                               isActive ? FontWeight.w700 : FontWeight.w600,
                           color: isActive
@@ -1335,11 +1360,33 @@ class _TreeFolderNode extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (displayCount > 0)
+                    if (folder.mcqCount > 0)
                       Container(
-                        margin: const EdgeInsets.only(right: 3),
+                        margin: const EdgeInsets.only(right: 4),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 5.5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? Colors.white.withValues(alpha: 0.22)
+                              : c.indigo.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${folder.mcqCount}Q',
+                          style: FinanceTypography.mono(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: isActive ? Colors.white : c.indigo,
+                          ),
+                        ),
+                      ),
+                    if (displayCount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(right: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
                           vertical: 1.5,
                         ),
                         decoration: BoxDecoration(
@@ -1353,7 +1400,7 @@ class _TreeFolderNode extends StatelessWidget {
                         child: Text(
                           '$displayCount',
                           style: FinanceTypography.mono(
-                            fontSize: 9.5,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             color: isActive
                                 ? Colors.white
@@ -1363,66 +1410,81 @@ class _TreeFolderNode extends StatelessWidget {
                           ),
                         ),
                       ),
-                    // Quick + Subfolder / Subject
-                    Tooltip(
-                      message: 'Add Subfolder / Subject',
-                      child: GestureDetector(
-                        onTap: () => onAddSubfolder(folder),
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.all(3),
-                          child: Icon(
-                            LucideIcons.folderPlus,
-                            size: 12.5,
-                            color: isActive
-                                ? Colors.white.withValues(alpha: 0.92)
-                                : (isDark
-                                    ? const Color(0xFF94A3B8)
-                                    : c.textTertiary),
+                    PopupMenuButton<String>(
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Folder actions',
+                      color: isDark ? const Color(0xFF121826) : Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: c.borderButton),
+                      ),
+                      icon: Icon(
+                        LucideIcons.ellipsisVertical,
+                        size: 15,
+                        color: isActive
+                            ? Colors.white.withValues(alpha: 0.9)
+                            : (isDark
+                                ? const Color(0xFF94A3B8)
+                                : c.textTertiary),
+                      ),
+                      onSelected: (action) {
+                        if (action == 'subfolder') {
+                          onAddSubfolder(folder);
+                        } else if (action == 'pdf') {
+                          onUploadPdf?.call(folder);
+                        } else if (action == 'mcq') {
+                          onAddMcq?.call(folder);
+                        } else if (action == 'delete') {
+                          onDeleteFolder(folder);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'subfolder',
+                          child: Row(
+                            children: [
+                              Icon(LucideIcons.folderPlus, size: 14),
+                              SizedBox(width: 8),
+                              Text('New Subfolder', style: TextStyle(fontSize: 13)),
+                            ],
                           ),
                         ),
-                      ),
-                    ),
-                    // Quick + Upload PDF
-                    if (onUploadPdf != null)
-                      Tooltip(
-                        message: 'Upload PDF to folder',
-                        child: GestureDetector(
-                          onTap: () => onUploadPdf!(folder),
-                          behavior: HitTestBehavior.opaque,
-                          child: Padding(
-                            padding: const EdgeInsets.all(3),
-                            child: Icon(
-                              LucideIcons.fileUp,
-                              size: 12.5,
-                              color: isActive
-                                  ? Colors.white.withValues(alpha: 0.92)
-                                  : (isDark
-                                      ? const Color(0xFFFDA4AF)
-                                      : c.rose),
+                        if (onUploadPdf != null)
+                          const PopupMenuItem(
+                            value: 'pdf',
+                            child: Row(
+                              children: [
+                                Icon(LucideIcons.fileUp, size: 14),
+                                SizedBox(width: 8),
+                                Text('Import PDF', style: TextStyle(fontSize: 13)),
+                              ],
                             ),
                           ),
-                        ),
-                      ),
-                    // Delete folder
-                    Tooltip(
-                      message: 'Delete folder',
-                      child: GestureDetector(
-                        onTap: () => onDeleteFolder(folder),
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.all(3),
-                          child: Icon(
-                            LucideIcons.trash2,
-                            size: 12,
-                            color: isActive
-                                ? Colors.white.withValues(alpha: 0.85)
-                                : (isDark
-                                    ? const Color(0xFF64748B)
-                                    : c.textTertiary),
+                        if (onAddMcq != null)
+                          const PopupMenuItem(
+                            value: 'mcq',
+                            child: Row(
+                              children: [
+                                Icon(LucideIcons.checkCircle2, size: 14),
+                                SizedBox(width: 8),
+                                Text('Add MCQ Here', style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(LucideIcons.trash2, size: 14, color: c.rose),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Delete Folder',
+                                style: TextStyle(fontSize: 13, color: c.rose),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),
@@ -1465,6 +1527,7 @@ class _TreeFolderNode extends StatelessWidget {
                     onToggleCollapse: onToggleCollapse,
                     onAddSubfolder: onAddSubfolder,
                     onUploadPdf: onUploadPdf,
+                    onAddMcq: onAddMcq,
                     onDeleteFolder: onDeleteFolder,
                   ),
                 for (final note in directNotes)
@@ -1526,10 +1589,10 @@ class _TreeFileRow extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5.5),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
           decoration: BoxDecoration(
             color: isActive ? _kExplorerActiveBlue : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(9),
             boxShadow: isActive
                 ? [
                     BoxShadow(
@@ -1544,17 +1607,17 @@ class _TreeFileRow extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 13.5,
+                size: 16,
                 color: isActive ? Colors.white : iconColor,
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   note.title.trim().isEmpty ? 'Untitled' : note.title.trim(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 13.5,
                     fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                     color: isActive
                         ? Colors.white
@@ -1566,8 +1629,8 @@ class _TreeFileRow extends StatelessWidget {
                 Container(
                   margin: const EdgeInsets.only(left: 5),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1.5,
+                    horizontal: 5.5,
+                    vertical: 2,
                   ),
                   decoration: BoxDecoration(
                     color: isActive
@@ -1583,7 +1646,7 @@ class _TreeFileRow extends StatelessWidget {
                   child: Text(
                     'PDF',
                     style: FinanceTypography.mono(
-                      fontSize: 8.5,
+                      fontSize: 9.5,
                       fontWeight: FontWeight.w800,
                       color: isActive
                           ? Colors.white

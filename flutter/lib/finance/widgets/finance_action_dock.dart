@@ -30,6 +30,7 @@ class FinanceActionDock extends StatelessWidget {
   final FocusNode? searchFocusNode;
   final VoidCallback? onCloseSearch;
   final ValueChanged<String>? onSearchChanged;
+  final bool showMenuButton;
 
   const FinanceActionDock({
     super.key,
@@ -53,6 +54,7 @@ class FinanceActionDock extends StatelessWidget {
     this.searchFocusNode,
     this.onCloseSearch,
     this.onSearchChanged,
+    this.showMenuButton = true,
   });
 
   @override
@@ -142,40 +144,43 @@ class FinanceActionDock extends StatelessWidget {
     }
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: showMenuButton
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.center,
       children: [
-        // Left circular drawer trigger (`size-10 rounded-full`)
-        TdPressable(
-          onTap: onOpenMobileSidebar,
-          child: ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: c.pillSurfaceGradient,
-                  border: Border.all(
-                    color: c.isDark
-                        ? c.glassCardBorder
-                        : Colors.white.withValues(alpha: 0.78),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
+        if (showMenuButton)
+          // Left circular drawer trigger (`size-10 rounded-full`)
+          TdPressable(
+            onTap: onOpenMobileSidebar,
+            child: ClipOval(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: c.pillSurfaceGradient,
+                    border: Border.all(
                       color: c.isDark
-                          ? Colors.black.withValues(alpha: 0.55)
-                          : const Color(0x240F172A),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
+                          ? c.glassCardBorder
+                          : Colors.white.withValues(alpha: 0.78),
                     ),
-                  ],
+                    boxShadow: [
+                      BoxShadow(
+                        color: c.isDark
+                            ? Colors.black.withValues(alpha: 0.55)
+                            : const Color(0x240F172A),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Icon(LucideIcons.menu, size: 18, color: c.textPrimary),
                 ),
-                child: Icon(LucideIcons.menu, size: 18, color: c.textPrimary),
               ),
             ),
           ),
-        ),
 
         // Right contextual glass toolbar with animated tab switch
         Flexible(

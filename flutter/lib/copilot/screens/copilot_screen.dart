@@ -7,22 +7,41 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../../_core/offline/offline_store.dart';
 import '../../_core/responsive.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
+import '../../finance/widgets/finance_ui_primitives.dart';
+import '../../focus/models/focus_enums.dart';
+import '../../focus/providers/focus_providers.dart';
 import '../../home/widgets/desktop_sidebar.dart';
 import '../../mind/providers/mind_providers.dart';
 import '../../planner/providers/planner_providers.dart';
 import '../models/copilot_models.dart';
 import '../services/copilot_api_service.dart';
 import '../services/local_command_parser.dart';
+import '../widgets/orbit_action_card.dart';
+import '../widgets/orbit_agent_thinking.dart';
+import '../widgets/orbit_briefing_panel.dart';
+import '../widgets/orbit_prompt_composer.dart';
+import '../widgets/orbit_threads_sidebar.dart';
 
-/// Vertical 8: Orbit AI Copilot Studio (English & Bengali, Zero Auto-Writes).
+class _BriefingLiveState {
+  const _BriefingLiveState({
+    this.briefing,
+    this.loading = false,
+    this.error,
+  });
+
+  final CopilotBriefing? briefing;
+  final bool loading;
+  final String? error;
+}
+
 class CopilotScreen extends ConsumerStatefulWidget {
   const CopilotScreen({super.key});
 
@@ -31,29 +50,51 @@ class CopilotScreen extends ConsumerStatefulWidget {
 }
 
 class _CopilotScreenState extends ConsumerState<CopilotScreen> {
-  static const _starters = <String>[
-    'Spent 120 BDT on snacks and remind me tomorrow to finish assignment',
-    'Give me my daily priorities and upcoming bills',
-    'Start a 25 minute focus session for studying',
-    'আজকের সামারি দাও',
-  ];
+  static CopilotBriefing? _cachedBriefing;
+  static const int _maxThreads = 30;
+  static const int _maxMessagesPerThread = 60;
 
   final CopilotApiService _api = CopilotApiService();
-  final SpeechToText _speech = SpeechToText();
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
+  final SpeechToText _speech = SpeechToText();
 
-  List<CopilotMessage> _messages = [];
-  CopilotBriefing? _briefing;
-  bool _loadingBriefing = false;
+  final ValueNotifier<_BriefingLiveState> _briefingNotifier =
+      ValueNotifier<_BriefingLiveState>(
+    _BriefingLiveState(briefing: _cachedBriefing, loading: false),
+  );
+
+  List<OrbitThread> _threads = [];
+  String _activeThreadId = '';
   bool _sending = false;
-  bool _isListening = false;
+  bool _listening = false;
+  bool _showBriefingRail = true;
+  bool _showThreadsRail = false;
+  String _scope = 'Auto';
+  String _voiceLocale = 'en_US';
+
+  OrbitThread get _activeThread {
+    for (final t in _threads) {
+      if (t.id == _activeThreadId) return t;
+    }
+    return _threads.first;
+  }
+
+  List<CopilotMessage> get _messages =>
+      _threads.isEmpty ? const [] : _activeThread.messages;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadHistory());
-    unawaited(_loadBriefing());
+    final initial = OrbitThread(
+      id: 'thr_${DateTime.now().microsecondsSinceEpoch}',
+      title: 'New Chat',
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _threads = [initial];
+    _activeThreadId = initial.id;
+    _loadThreads();
+    _loadBriefing();
   }
 
   @override
@@ -61,98 +102,123 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     _speech.stop();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
+    _briefingNotifier.dispose();
     super.dispose();
   }
 
-  Future<void> _toggleVoice() async {
-    if (_isListening) {
-      await _speech.stop();
-      if (mounted) setState(() => _isListening = false);
-      return;
-    }
-    try {
-      final ok = await _speech.initialize(
-        onStatus: (status) {
-          if ((status == 'done' || status == 'notListening') && mounted) {
-            setState(() => _isListening = false);
-          }
-        },
-        onError: (_) {
-          if (mounted) setState(() => _isListening = false);
-        },
-      );
-      if (!ok || !mounted) return;
-      setState(() => _isListening = true);
-      await _speech.listen(
-        listenOptions: SpeechListenOptions(listenMode: ListenMode.dictation),
-        onResult: (res) {
-          if (!mounted) return;
-          final words = res.recognizedWords.trim();
-          if (words.isEmpty) return;
-          _inputCtrl.text = words;
-          if (res.finalResult) {
-            setState(() => _isListening = false);
-            unawaited(_send(words));
-          }
-        },
-      );
-    } catch (_) {
-      if (mounted) setState(() => _isListening = false);
-    }
-  }
-
-  Future<File?> _historyFile() async {
+  Future<File?> _threadsFile() async {
     if (kIsWeb) return null;
     try {
-      final docs = await getApplicationDocumentsDirectory();
-      final dir = Directory('${docs.path}/lifesolver_offline_v1');
-      if (!await dir.exists()) await dir.create(recursive: true);
-      return File('${dir.path}/copilot_history.json');
+      final dir = await getApplicationDocumentsDirectory();
+      return File('${dir.path}/copilot_threads.json');
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> _loadHistory() async {
+  Future<void> _loadThreads() async {
+    final file = await _threadsFile();
+    if (file == null || !await file.exists()) return;
     try {
-      final f = await _historyFile();
-      if (f == null || !await f.exists()) return;
-      final decoded = jsonDecode(await f.readAsString());
-      if (decoded is List && mounted) {
-        setState(() {
-          _messages = decoded
-              .whereType<Map>()
-              .map((e) => CopilotMessage.fromJson(Map<String, dynamic>.from(e)))
-              .toList();
-        });
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List && decoded.isNotEmpty) {
+        final loaded = decoded
+            .whereType<Map>()
+            .map((e) => OrbitThread.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        if (loaded.isNotEmpty && mounted) {
+          setState(() {
+            _threads = loaded;
+            _activeThreadId = loaded.first.id;
+          });
+        }
       }
     } catch (_) {}
   }
 
-  Future<void> _saveHistory() async {
+  Future<void> _saveThreads() async {
+    final file = await _threadsFile();
+    if (file == null) return;
     try {
-      final f = await _historyFile();
-      if (f == null) return;
-      final bounded = _messages.length > 60
-          ? _messages.sublist(_messages.length - 60)
-          : _messages;
-      await f.writeAsString(
-        jsonEncode(bounded.map((m) => m.toJson()).toList()),
-        flush: true,
-      );
+      final trimmed = _threads.take(_maxThreads).map((t) {
+        final msgs = t.messages.length > _maxMessagesPerThread
+            ? t.messages.sublist(t.messages.length - _maxMessagesPerThread)
+            : t.messages;
+        return t.copyWith(messages: msgs).toJson();
+      }).toList();
+      await file.writeAsString(jsonEncode(trimmed));
     } catch (_) {}
   }
 
+  void _updateActiveMessages(
+    List<CopilotMessage> nextMessages, {
+    String? newTitle,
+  }) {
+    final idx = _threads.indexWhere((t) => t.id == _activeThreadId);
+    if (idx < 0) return;
+    final current = _threads[idx];
+    final updated = current.copyWith(
+      title: newTitle ?? current.title,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      messages: nextMessages,
+    );
+    final nextList = List<OrbitThread>.from(_threads);
+    nextList[idx] = updated;
+    nextList.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+    setState(() => _threads = nextList);
+    _saveThreads();
+  }
+
+  void _createNewThread() {
+    HapticFeedback.selectionClick();
+    final t = OrbitThread(
+      id: 'thr_${DateTime.now().microsecondsSinceEpoch}',
+      title: 'New Chat',
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    setState(() {
+      _threads = [t, ..._threads].take(_maxThreads).toList();
+      _activeThreadId = t.id;
+    });
+    _saveThreads();
+  }
+
+  void _deleteThread(String id) {
+    HapticFeedback.selectionClick();
+    if (_threads.length <= 1) {
+      _updateActiveMessages(const [], newTitle: 'New Chat');
+      return;
+    }
+    final next = _threads.where((t) => t.id != id).toList();
+    setState(() {
+      _threads = next;
+      if (_activeThreadId == id) _activeThreadId = next.first.id;
+    });
+    _saveThreads();
+  }
+
   Future<void> _loadBriefing() async {
-    if (_loadingBriefing) return;
-    setState(() => _loadingBriefing = true);
+    _briefingNotifier.value = _BriefingLiveState(
+      briefing: _briefingNotifier.value.briefing ?? _cachedBriefing,
+      loading: true,
+      error: null,
+    );
     try {
       final b = await _api.getBriefing();
-      if (mounted) setState(() => _briefing = b);
-    } catch (_) {
-      // Offline — keep existing briefing snapshot
-    } finally {
-      if (mounted) setState(() => _loadingBriefing = false);
+      _cachedBriefing = b;
+      if (!mounted) return;
+      _briefingNotifier.value = _BriefingLiveState(
+        briefing: b,
+        loading: false,
+        error: null,
+      );
+    } catch (err) {
+      if (!mounted) return;
+      _briefingNotifier.value = _BriefingLiveState(
+        briefing: _briefingNotifier.value.briefing ?? _cachedBriefing,
+        loading: false,
+        error: err.toString(),
+      );
     }
   }
 
@@ -160,163 +226,228 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollCtrl.hasClients) return;
       _scrollCtrl.animateTo(
-        _scrollCtrl.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
+        _scrollCtrl.position.maxScrollExtent + 120,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
       );
     });
   }
 
-  Future<void> _send(String rawText) async {
-    final text = rawText.trim();
-    if (text.isEmpty || _sending) return;
-    _inputCtrl.clear();
+  Future<void> _toggleVoice() async {
     HapticFeedback.selectionClick();
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    try {
+      final available = await _speech.initialize(
+        onStatus: (s) {
+          if ((s == 'done' || s == 'notListening') && mounted) {
+            setState(() => _listening = false);
+          }
+        },
+        onError: (e) {
+          if (mounted) {
+            setState(() => _listening = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Voice input error: ${e.errorMsg}')),
+            );
+          }
+        },
+      );
+      if (!available) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Speech recognition unavailable or microphone permission denied.'),
+            ),
+          );
+        }
+        return;
+      }
+      if (mounted) setState(() => _listening = true);
+      final baseText = _inputCtrl.text.trim();
+      await _speech.listen(
+        localeId: _voiceLocale,
+        listenFor: const Duration(seconds: 30),
+        pauseFor: const Duration(seconds: 3),
+        onResult: (res) {
+          if (!mounted) return;
+          final words = res.recognizedWords.trim();
+          final merged = baseText.isEmpty ? words : '$baseText $words';
+          _inputCtrl.text = merged;
+          _inputCtrl.selection =
+              TextSelection.fromPosition(TextPosition(offset: merged.length));
+          // Insert into input for review instead of auto-sending blindly
+          if (res.finalResult) {
+            setState(() => _listening = false);
+          }
+        },
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _listening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start voice input: $e')),
+        );
+      }
+    }
+  }
 
-    final history = _messages
-        .take(8)
-        .map((m) => {'role': m.role, 'content': m.content})
-        .toList();
+  Future<void> _send(String rawPrompt) async {
+    final prompt = rawPrompt.trim();
+    if (prompt.isEmpty || _sending) return;
+    _inputCtrl.clear();
+    if (_listening) {
+      await _speech.stop();
+      _listening = false;
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final userMsg = CopilotMessage(
-      id: 'u_${DateTime.now().microsecondsSinceEpoch}',
+      id: 'u_$nowMs',
       role: 'user',
-      content: text,
-      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      content: prompt,
+      createdAtMs: nowMs,
     );
 
-    setState(() {
-      _messages = [..._messages, userMsg];
-    });
-    _scrollToBottom();
-    unawaited(_saveHistory());
+    final nextTitle = (_activeThread.messages.isEmpty ||
+            _activeThread.title == 'New Chat')
+        ? (prompt.length > 34 ? '${prompt.substring(0, 34)}…' : prompt)
+        : null;
 
-    // Zero-LLM-cost fast path: parse structured English/Bengali commands on-device
-    final localMatch = LocalCommandParser.parse(text);
-    if (localMatch != null) {
-      final localMsg = CopilotMessage(
-        id: 'a_${DateTime.now().microsecondsSinceEpoch}',
+    _updateActiveMessages([..._messages, userMsg], newTitle: nextTitle);
+    setState(() => _sending = true);
+    _scrollToBottom();
+
+    // 1. Try zero-API local parser first for structured EN/BN commands
+    final localHit = LocalCommandParser.parse(prompt);
+    if (localHit != null) {
+      final botMsg = CopilotMessage(
+        id: 'a_${DateTime.now().millisecondsSinceEpoch}',
         role: 'assistant',
-        content: localMatch.reply,
+        content: localHit.reply,
         createdAtMs: DateTime.now().millisecondsSinceEpoch,
         generatedBy: 'local',
-        actions: localMatch.actions
+        actions: localHit.actions
             .map((a) => CopilotActionItem(action: a))
             .toList(),
       );
-      if (mounted) {
-        setState(() => _messages = [..._messages, localMsg]);
-      }
+      _updateActiveMessages([..._messages, botMsg]);
+      setState(() => _sending = false);
       _scrollToBottom();
-      unawaited(_saveHistory());
       return;
     }
 
-    setState(() => _sending = true);
+    // 2. Cloud LLM (/api/copilot/chat) — send the LATEST 8 messages (bug fixed!)
+    final historySource = _messages;
+    final recentSlice = historySource.length > 8
+        ? historySource.sublist(historySource.length - 8)
+        : historySource;
+    final historyPayload = recentSlice
+        .map((m) => {'role': m.role, 'content': m.content})
+        .toList();
 
     try {
-      final res = await _api.chat(message: text, history: history);
-      final assistantMsg = CopilotMessage(
-        id: 'a_${DateTime.now().microsecondsSinceEpoch}',
+      final res = await _api.chat(
+        message: prompt,
+        history: historyPayload,
+        pageContext: _scope == 'Auto' ? 'Copilot Studio' : '$_scope Workspace',
+      );
+      final botMsg = CopilotMessage(
+        id: 'a_${DateTime.now().millisecondsSinceEpoch}',
         role: 'assistant',
-        content: res.reply.isEmpty ? 'Done.' : res.reply,
+        content: res.reply,
         createdAtMs: DateTime.now().millisecondsSinceEpoch,
         generatedBy: res.generatedBy,
-        actions: res.actions
-            .map((a) => CopilotActionItem(action: a))
-            .toList(),
+        actions:
+            res.actions.map((a) => CopilotActionItem(action: a)).toList(),
       );
-      if (mounted) {
-        setState(() => _messages = [..._messages, assistantMsg]);
-      }
-    } catch (_) {
-      final offlineMsg = CopilotMessage(
-        id: 'a_${DateTime.now().microsecondsSinceEpoch}',
+      _updateActiveMessages([..._messages, botMsg]);
+    } catch (err) {
+      final errMsg = CopilotMessage(
+        id: 'a_${DateTime.now().millisecondsSinceEpoch}',
         role: 'assistant',
-        content:
-            'Unable to reach Orbit Copilot right now. Check your internet connection and try again.',
+        content: 'Could not reach Orbit AI right now: $err',
         createdAtMs: DateTime.now().millisecondsSinceEpoch,
-        generatedBy: 'offline',
+        generatedBy: 'deterministic',
       );
-      if (mounted) {
-        setState(() => _messages = [..._messages, offlineMsg]);
-      }
+      _updateActiveMessages([..._messages, errMsg]);
     } finally {
       if (mounted) setState(() => _sending = false);
       _scrollToBottom();
-      unawaited(_saveHistory());
     }
   }
 
-  void _updateAction(
-    String messageId,
+  void _patchActionStatus(
+    String msgId,
     String actionId,
-    CopilotActionItem Function(CopilotActionItem) transform,
+    CopilotActionItem Function(CopilotActionItem) updater,
   ) {
-    setState(() {
-      _messages = _messages.map((m) {
-        if (m.id != messageId) return m;
-        return m.copyWith(
-          actions: m.actions
-              .map((item) => item.action.id == actionId ? transform(item) : item)
-              .toList(),
-        );
-      }).toList();
-    });
-    unawaited(_saveHistory());
+    final next = _messages.map((m) {
+      if (m.id != msgId) return m;
+      return m.copyWith(
+        actions: m.actions
+            .map((a) => a.action.id == actionId ? updater(a) : a)
+            .toList(),
+      );
+    }).toList();
+    _updateActiveMessages(next);
   }
 
-  Future<void> _approveAction(String messageId, CopilotAction action) async {
+  Future<void> _approveAction(String msgId, CopilotAction editedAction) async {
     HapticFeedback.selectionClick();
-    _updateAction(
-      messageId,
-      action.id,
-      (item) => item.copyWith(status: CopilotActionStatus.executing),
+    _patchActionStatus(
+      msgId,
+      editedAction.id,
+      (a) => a.copyWith(status: CopilotActionStatus.executing),
     );
-    try {
-      if (action.type == 'start_focus') {
-        _updateAction(
-          messageId,
-          action.id,
-          (item) => item.copyWith(
-            status: CopilotActionStatus.executed,
-            resultRoute: '/focus',
-          ),
-        );
-        if (mounted) context.go('/focus');
-        return;
-      }
 
-      final res = await _api.executeAction(action);
-      _updateAction(
-        messageId,
-        action.id,
-        (item) => item.copyWith(
+    if (editedAction.type == 'start_focus') {
+      final mins = (editedAction.payload['minutes'] as num?)?.toInt() ?? 25;
+      final label = editedAction.payload['label']?.toString() ?? 'Focus Session';
+      final modeStr = editedAction.payload['mode']?.toString() ?? 'pomodoro';
+      final notifier = ref.read(focusEngineProvider.notifier);
+      notifier.setMode(
+        modeStr == 'stopwatch' ? FocusMode.stopwatch : FocusMode.pomodoro,
+      );
+      notifier.setPlannedMinutes(mins.clamp(1, 180));
+      notifier.startStudyFocus(
+        title: label,
+        minutes: mins.clamp(1, 180),
+        mode: modeStr == 'stopwatch' ? FocusMode.stopwatch : FocusMode.pomodoro,
+      );
+      _patchActionStatus(
+        msgId,
+        editedAction.id,
+        (a) => a.copyWith(
+          status: CopilotActionStatus.executed,
+          resultRoute: '/focus',
+        ),
+      );
+      if (mounted) context.go('/focus');
+      return;
+    }
+
+    try {
+      final res = await _api.executeAction(editedAction);
+      _patchActionStatus(
+        msgId,
+        editedAction.id,
+        (a) => a.copyWith(
           status: CopilotActionStatus.executed,
           resultRoute: res.route,
         ),
       );
-
-      if (action.type == 'create_task') {
-        ref.invalidate(tasksProvider);
-        ref.invalidate(plannerListsProvider);
-      } else if (action.type == 'log_expense' || action.type == 'log_income') {
-        ref.invalidate(accountsProvider);
-        ref.invalidate(ledgerProvider);
-      } else if (action.type == 'create_note' || action.type == 'create_flashcard') {
-        ref.invalidate(mindNotesProvider);
-        ref.invalidate(mindFlashcardsProvider);
-      }
-      unawaited(_loadBriefing());
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${action.displayTitle} saved.')),
-        );
-      }
+      // Full cross-domain provider + OfflineStore read cache invalidation
+      await _invalidateDomainCaches(editedAction.type);
+      _loadBriefing();
     } catch (err) {
-      _updateAction(
-        messageId,
-        action.id,
-        (item) => item.copyWith(
+      _patchActionStatus(
+        msgId,
+        editedAction.id,
+        (a) => a.copyWith(
           status: CopilotActionStatus.error,
           errorMessage: err.toString(),
         ),
@@ -324,30 +455,85 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     }
   }
 
-  void _clearChat() {
-    HapticFeedback.selectionClick();
-    setState(() => _messages = []);
-    unawaited(_saveHistory());
+  Future<void> _invalidateDomainCaches(String actionType) async {
+    switch (actionType) {
+      case 'create_task':
+        await OfflineStore.invalidateDomainReadCache('planner');
+        ref.invalidate(tasksProvider);
+        ref.invalidate(plannerListsProvider);
+      case 'log_expense':
+      case 'log_income':
+        await OfflineStore.invalidateDomainReadCache('finance');
+        ref.invalidate(financeBootstrapProvider);
+        ref.invalidate(accountsProvider);
+        ref.invalidate(ledgerProvider);
+        ref.invalidate(financeAnalyticsProvider);
+      case 'create_note':
+        await OfflineStore.invalidateDomainReadCache('mind');
+        ref.invalidate(mindNotesProvider);
+        ref.invalidate(mindTreeNotesProvider);
+      case 'create_flashcard':
+        await OfflineStore.invalidateDomainReadCache('mind');
+        ref.invalidate(mindFlashcardsProvider);
+    }
   }
 
-  void _showBriefingSheet(BuildContext context, FinanceColors c) {
+  void _showBriefingSheet(BuildContext context) {
+    final c = FinanceColors.of(context);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: c.bgPrimary,
       isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: c.isDark ? const Color(0xFF0C101C) : Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: _BriefingPanel(
-              c: c,
-              briefing: _briefing,
-              loading: _loadingBriefing,
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        builder: (sheetCtx, scrollCtrl) => SingleChildScrollView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.all(18),
+          child: ValueListenableBuilder<_BriefingLiveState>(
+            valueListenable: _briefingNotifier,
+            builder: (_, state, __) => OrbitBriefingPanel(
+              briefing: state.briefing,
+              loading: state.loading,
+              error: state.error,
               onRefresh: _loadBriefing,
+              onClose: () => Navigator.of(sheetCtx).pop(),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showThreadsSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => SizedBox(
+        height: MediaQuery.sizeOf(sheetCtx).height * 0.75,
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: OrbitThreadsSidebar(
+            threads: _threads,
+            activeThreadId: _activeThreadId,
+            onNewChat: () {
+              _createNewThread();
+              Navigator.of(sheetCtx).pop();
+            },
+            onSelectThread: (id) {
+              setState(() => _activeThreadId = id);
+              Navigator.of(sheetCtx).pop();
+            },
+            onDeleteThread: _deleteThread,
+            onClose: () => Navigator.of(sheetCtx).pop(),
           ),
         ),
       ),
@@ -360,108 +546,164 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     final tablet = isTabletOrDesktop(context);
     final wide = isWideDesktop(context);
 
+    final suggestions = [
+      'Spent 120 BDT on snacks and remind me tomorrow to finish assignment',
+      'Give me my daily priorities and upcoming bills',
+      'Start a 25 minute focus session for studying',
+      'আজকের সামারি দাও',
+    ];
+
     final chatWorkspace = Column(
       children: [
-        // Header
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: c.isDark ? const Color(0xFF0D1019) : Colors.white,
-            border: Border(bottom: BorderSide(color: c.separator)),
-          ),
-          child: SafeArea(
-            bottom: false,
+        // Top Header
+        SafeArea(
+          bottom: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: c.separator)),
+            ),
             child: Row(
               children: [
-                if (!tablet) ...[
+                if (!tablet)
                   IconButton(
+                    tooltip: 'Back to Home',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(LucideIcons.arrowLeft, size: 19),
-                    onPressed: () {
-                      if (context.canPop()) {
-                        context.pop();
-                      } else {
-                        context.go('/home');
-                      }
-                    },
+                    onPressed: () => context.go('/home'),
+                    icon: Icon(LucideIcons.arrowLeft, size: 18, color: c.textPrimary),
                   ),
-                  const SizedBox(width: 4),
-                ],
+                IconButton(
+                  tooltip: 'Conversations',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: wide
+                      ? () => setState(() => _showThreadsRail = !_showThreadsRail)
+                      : () => _showThreadsSheet(context),
+                  icon: Icon(
+                    LucideIcons.panelLeft,
+                    size: 18,
+                    color: _showThreadsRail && wide ? c.indigo : c.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 4),
                 Container(
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: c.indigo.withValues(alpha: 0.14),
+                    gradient: LinearGradient(
+                      colors: [
+                        c.indigo.withValues(alpha: 0.25),
+                        c.sky.withValues(alpha: 0.18),
+                      ],
+                    ),
                     borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.indigo.withValues(alpha: 0.35)),
                   ),
-                  child: Icon(LucideIcons.sparkles, size: 17, color: c.indigo),
+                  child: Icon(LucideIcons.sparkles, size: 16, color: c.indigo),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Orbit AI',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: FinanceTypography.display(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
                           color: c.textPrimary,
                         ),
                       ),
                       Text(
-                        'Voice & text (EN / বাংলা) · Zero-API local parser',
+                        'Voice & text (EN / বাংলা) · Action approval mode',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: c.textSecondary),
+                        style: TextStyle(fontSize: 11, color: c.textTertiary),
                       ),
                     ],
                   ),
                 ),
-                if (!wide)
-                  IconButton(
-                    tooltip: 'Daily Briefing',
-                    icon: Icon(LucideIcons.layoutDashboard, size: 18, color: c.indigo),
-                    onPressed: () => _showBriefingSheet(context, c),
-                  ),
                 IconButton(
-                  tooltip: 'Clear chat',
-                  icon: Icon(LucideIcons.trash2, size: 18, color: c.textSecondary),
-                  onPressed: _messages.isEmpty ? null : _clearChat,
+                  tooltip: 'New chat',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _createNewThread,
+                  icon: Icon(LucideIcons.squarePen, size: 17, color: c.textSecondary),
+                ),
+                TdPressable(
+                  onTap: wide
+                      ? () => setState(() => _showBriefingRail = !_showBriefingRail)
+                      : () => _showBriefingSheet(context),
+                  child: Container(
+                    margin: const EdgeInsets.only(left: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (wide && _showBriefingRail)
+                          ? c.indigo.withValues(alpha: 0.16)
+                          : c.bgSecondary,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: (wide && _showBriefingRail)
+                            ? c.indigo.withValues(alpha: 0.4)
+                            : c.borderButton,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.layoutPanelLeft,
+                          size: 13.5,
+                          color: (wide && _showBriefingRail)
+                              ? c.indigo
+                              : c.textSecondary,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Briefing',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: (wide && _showBriefingRail)
+                                ? c.indigo
+                                : c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
         ),
 
-        // Message list
+        // Chat Body
         Expanded(
           child: _messages.isEmpty
-              ? SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Center(
+              ? Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 680),
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (!wide) ...[
-                            _BriefingPanel(
-                              c: c,
-                              briefing: _briefing,
-                              loading: _loadingBriefing,
-                              onRefresh: _loadBriefing,
-                            ),
-                            const SizedBox(height: 18),
-                          ],
-                          const SizedBox(height: 16),
                           Container(
-                            width: 48,
-                            height: 48,
+                            width: 52,
+                            height: 52,
                             decoration: BoxDecoration(
-                              color: c.indigo.withValues(alpha: 0.14),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  c.indigo.withValues(alpha: 0.24),
+                                  c.sky.withValues(alpha: 0.18),
+                                ],
+                              ),
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: c.indigo.withValues(alpha: 0.28),
+                                color: c.indigo.withValues(alpha: 0.35),
                               ),
                             ),
                             child: Icon(
@@ -470,11 +712,12 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                               color: c.indigo,
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 16),
                           Text(
                             'How can Orbit help today?',
+                            textAlign: TextAlign.center,
                             style: FinanceTypography.display(
-                              fontSize: 19,
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
                               color: c.textPrimary,
                             ),
@@ -483,28 +726,41 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                           Text(
                             'Enter natural commands across Planner, Finance, Mind, and Focus. Every action waits for your approval.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: c.textSecondary,
+                            ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 22),
                           Wrap(
+                            alignment: WrapAlignment.center,
                             spacing: 8,
                             runSpacing: 8,
-                            alignment: WrapAlignment.center,
                             children: [
-                              for (final prompt in _starters)
-                                ActionChip(
-                                  label: Text(
-                                    prompt,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: c.textPrimary,
+                              for (final s in suggestions)
+                                TdPressable(
+                                  onTap: () => _send(s),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 13,
+                                      vertical: 9,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.isDark
+                                          ? const Color(0xFF101626)
+                                          : Colors.white,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: c.borderButton),
+                                    ),
+                                    child: Text(
+                                      s,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.textPrimary,
+                                      ),
                                     ),
                                   ),
-                                  backgroundColor: c.isDark
-                                      ? const Color(0xFF141826)
-                                      : Colors.white,
-                                  side: BorderSide(color: c.borderButton),
-                                  onPressed: () => unawaited(_send(prompt)),
                                 ),
                             ],
                           ),
@@ -515,105 +771,104 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                 )
               : ListView.builder(
                   controller: _scrollCtrl,
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                  primary: false,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
                   itemCount: _messages.length + (_sending ? 1 : 0),
-                  itemBuilder: (ctx, i) {
-                    if (i >= _messages.length) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: c.indigo,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Orbit AI is thinking...',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: c.textSecondary,
-                              ),
-                            ),
-                          ],
+                  itemBuilder: (_, idx) {
+                    if (_sending && idx == _messages.length) {
+                      return const Padding(
+                        padding: EdgeInsets.only(top: 8, bottom: 12),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OrbitAgentThinking(),
                         ),
                       );
                     }
-                    final msg = _messages[i];
+                    final msg = _messages[idx];
                     final isUser = msg.role == 'user';
                     return Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Column(
-                            crossAxisAlignment: isUser
-                                ? CrossAxisAlignment.end
-                                : CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isUser
-                                      ? c.indigo
-                                      : (c.isDark
-                                          ? const Color(0xFF121625)
-                                          : Colors.white),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: isUser
-                                      ? null
-                                      : Border.all(color: c.borderButton),
-                                ),
-                                child: Text(
+                        constraints: const BoxConstraints(maxWidth: 780),
+                        child: Align(
+                          alignment: isUser
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(13),
+                            constraints: BoxConstraints(
+                              maxWidth: isUser ? 520 : 720,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isUser
+                                  ? c.indigo.withValues(alpha: 0.18)
+                                  : (c.isDark
+                                      ? const Color(0xFF101522)
+                                      : Colors.white),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isUser
+                                    ? c.indigo.withValues(alpha: 0.35)
+                                    : c.borderButton,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (!isUser && msg.generatedBy != null) ...[
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: msg.generatedBy == 'ai'
+                                          ? c.indigoSoft
+                                          : c.bgSecondary,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      msg.generatedBy == 'ai'
+                                          ? 'AI'
+                                          : (msg.generatedBy == 'local'
+                                              ? 'Instant Local'
+                                              : 'Smart Fallback'),
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: msg.generatedBy == 'ai'
+                                            ? c.indigo
+                                            : c.textTertiary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                SelectableText(
                                   msg.content,
                                   style: TextStyle(
                                     fontSize: 13.5,
                                     height: 1.45,
-                                    color: isUser ? Colors.white : c.textPrimary,
+                                    color: c.textPrimary,
                                   ),
                                 ),
-                              ),
-                              if (msg.generatedBy == 'local')
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 3, left: 4),
-                                  child: Text(
-                                    'Local · 0 AI API cost',
-                                    style: FinanceTypography.mono(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: c.emerald,
-                                    ),
-                                  ),
-                                ),
-                              for (final act in msg.actions)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: _ActionApprovalCard(
-                                    c: c,
-                                    item: act,
-                                    onApprove: () => unawaited(
-                                      _approveAction(msg.id, act.action),
-                                    ),
-                                    onDismiss: () => _updateAction(
+                                for (final a in msg.actions)
+                                  OrbitActionCard(
+                                    key: ValueKey('${msg.id}_${a.action.id}'),
+                                    item: a,
+                                    onApprove: (edited) =>
+                                        _approveAction(msg.id, edited),
+                                    onDismiss: () => _patchActionStatus(
                                       msg.id,
-                                      act.action.id,
+                                      a.action.id,
                                       (it) => it.copyWith(
                                         status: CopilotActionStatus.dismissed,
                                       ),
                                     ),
-                                    onOpenRoute: act.resultRoute == null
-                                        ? null
-                                        : () => context.go(act.resultRoute!),
+                                    onOpenRoute: (route) => context.go(route),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -622,79 +877,25 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                 ),
         ),
 
-        // Composer
-        Container(
-          padding: EdgeInsets.fromLTRB(
-            14,
-            10,
-            14,
-            MediaQuery.paddingOf(context).bottom + 10,
-          ),
-          decoration: BoxDecoration(
-            color: c.isDark ? const Color(0xFF0D1019) : Colors.white,
-            border: Border(top: BorderSide(color: c.separator)),
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _inputCtrl,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: _send,
-                      decoration: InputDecoration(
-                        hintText: 'Ask Orbit or type a command...',
-                        filled: true,
-                        fillColor: c.isDark
-                            ? const Color(0xFF151926)
-                            : const Color(0xFFF1F5F9),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filledTonal(
-                    tooltip: _isListening
-                        ? 'Stop listening'
-                        : 'Voice command (on-device, free)',
-                    style: IconButton.styleFrom(
-                      backgroundColor: _isListening
-                          ? c.rose
-                          : (c.isDark
-                              ? const Color(0xFF1A1F30)
-                              : const Color(0xFFE2E8F0)),
-                      foregroundColor: _isListening ? Colors.white : c.indigo,
-                      minimumSize: const Size(44, 44),
-                    ),
-                    onPressed: _toggleVoice,
-                    icon: Icon(
-                      _isListening ? LucideIcons.micOff : LucideIcons.mic,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filled(
-                    style: IconButton.styleFrom(
-                      backgroundColor: c.indigo,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(44, 44),
-                    ),
-                    onPressed: _sending ? null : () => _send(_inputCtrl.text),
-                    icon: const Icon(LucideIcons.send, size: 18),
-                  ),
-                ],
-              ),
+        // Modern Elevated Prompt Composer
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+            child: OrbitPromptComposer(
+              controller: _inputCtrl,
+              sending: _sending,
+              listening: _listening,
+              scope: _scope,
+              voiceLocale: _voiceLocale,
+              onScopeChanged: (s) => setState(() => _scope = s),
+              onVoiceLocaleToggle: () {
+                setState(() {
+                  _voiceLocale = _voiceLocale == 'en_US' ? 'bn_BD' : 'en_US';
+                });
+              },
+              onToggleMic: _toggleVoice,
+              onSubmit: () => _send(_inputCtrl.text),
             ),
           ),
         ),
@@ -702,28 +903,48 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     );
 
     return Scaffold(
-      backgroundColor: c.isDark ? const Color(0xFF08080A) : const Color(0xFFF4F7FB),
+      backgroundColor: c.canvasBg,
       body: tablet
           ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const DesktopSidebar(currentVertical: 'copilot'),
+                if (wide && _showThreadsRail)
+                  SizedBox(
+                    width: 228,
+                    child: OrbitThreadsSidebar(
+                      threads: _threads,
+                      activeThreadId: _activeThreadId,
+                      onNewChat: _createNewThread,
+                      onSelectThread: (id) =>
+                          setState(() => _activeThreadId = id),
+                      onDeleteThread: _deleteThread,
+                    ),
+                  ),
                 Expanded(child: chatWorkspace),
-                if (wide)
+                if (wide && _showBriefingRail)
                   Container(
                     width: 288,
+                    height: double.infinity,
                     decoration: BoxDecoration(
-                      border: Border(left: BorderSide(color: c.separator)),
                       color: c.isDark ? const Color(0xFF0B0E17) : Colors.white,
+                      border: Border(left: BorderSide(color: c.separator)),
                     ),
                     child: SafeArea(
                       left: false,
                       child: SingleChildScrollView(
+                        primary: false,
                         padding: const EdgeInsets.all(16),
-                        child: _BriefingPanel(
-                          c: c,
-                          briefing: _briefing,
-                          loading: _loadingBriefing,
-                          onRefresh: _loadBriefing,
+                        child: ValueListenableBuilder<_BriefingLiveState>(
+                          valueListenable: _briefingNotifier,
+                          builder: (_, state, __) => OrbitBriefingPanel(
+                            briefing: state.briefing,
+                            loading: state.loading,
+                            error: state.error,
+                            onRefresh: _loadBriefing,
+                            onClose: () =>
+                                setState(() => _showBriefingRail = false),
+                          ),
                         ),
                       ),
                     ),
@@ -731,288 +952,6 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
               ],
             )
           : chatWorkspace,
-    );
-  }
-}
-
-class _BriefingPanel extends StatelessWidget {
-  const _BriefingPanel({
-    required this.c,
-    required this.briefing,
-    required this.loading,
-    required this.onRefresh,
-  });
-
-  final FinanceColors c;
-  final CopilotBriefing? briefing;
-  final bool loading;
-  final VoidCallback onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = briefing?.metrics;
-    final numFmt = NumberFormat('#,##0.##');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(LucideIcons.sparkles, size: 16, color: c.indigo),
-            const SizedBox(width: 7),
-            Text(
-              'Daily Briefing',
-              style: FinanceTypography.display(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
-                color: c.textPrimary,
-              ),
-            ),
-            const Spacer(),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              onPressed: loading ? null : onRefresh,
-              icon: Icon(LucideIcons.refreshCw, size: 15, color: c.textSecondary),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (loading && briefing == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: LinearProgressIndicator(),
-          )
-        else
-          Text(
-            briefing?.summary ?? 'Connect to load your live daily summary.',
-            style: TextStyle(fontSize: 12.5, height: 1.45, color: c.textSecondary),
-          ),
-        if (m != null) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _MiniKpi(c: c, label: 'Open Tasks', value: '${m.openTasks}', color: c.accent),
-              _MiniKpi(
-                c: c,
-                label: 'Net Balance',
-                value: numFmt.format(m.netBalance),
-                color: c.emerald,
-              ),
-              _MiniKpi(
-                c: c,
-                label: 'Due Cards',
-                value: '${m.dueFlashcards}',
-                color: c.cyan,
-              ),
-              _MiniKpi(
-                c: c,
-                label: 'Focus Today',
-                value: '${m.todayFocusMinutes}m',
-                color: c.amber,
-              ),
-            ],
-          ),
-        ],
-        if (briefing != null && briefing!.topTaskTitles.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Text(
-            'Top Priorities',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: c.textTertiary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          for (final title in briefing!.topTaskTitles.take(3))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 5),
-              child: Row(
-                children: [
-                  Icon(LucideIcons.circleDot, size: 12, color: c.accent),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ],
-    );
-  }
-}
-
-class _MiniKpi extends StatelessWidget {
-  const _MiniKpi({
-    required this.c,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final FinanceColors c;
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 118,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(fontSize: 10, color: c.textSecondary)),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: FinanceTypography.mono(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActionApprovalCard extends StatelessWidget {
-  const _ActionApprovalCard({
-    required this.c,
-    required this.item,
-    required this.onApprove,
-    required this.onDismiss,
-    this.onOpenRoute,
-  });
-
-  final FinanceColors c;
-  final CopilotActionItem item;
-  final VoidCallback onApprove;
-  final VoidCallback onDismiss;
-  final VoidCallback? onOpenRoute;
-
-  @override
-  Widget build(BuildContext context) {
-    final action = item.action;
-    final done = item.status == CopilotActionStatus.executed;
-    final dismissed = item.status == CopilotActionStatus.dismissed;
-    final executing = item.status == CopilotActionStatus.executing;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: done
-            ? c.emerald.withValues(alpha: 0.08)
-            : (c.isDark ? const Color(0xFF121627) : Colors.white),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: done
-              ? c.emerald.withValues(alpha: 0.4)
-              : c.indigo.withValues(alpha: 0.30),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(action.icon, size: 15, color: done ? c.emerald : c.indigo),
-              const SizedBox(width: 6),
-              Text(
-                action.displayTitle,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: done ? c.emerald : c.indigo,
-                ),
-              ),
-              const Spacer(),
-              if (done)
-                Text(
-                  'Done',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: c.emerald,
-                  ),
-                )
-              else if (dismissed)
-                Text(
-                  'Dismissed',
-                  style: TextStyle(fontSize: 11, color: c.textTertiary),
-                ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            action.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: dismissed ? c.textTertiary : c.textPrimary,
-            ),
-          ),
-          if (item.errorMessage != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              item.errorMessage!,
-              style: TextStyle(fontSize: 11.5, color: c.rose),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (done && onOpenRoute != null)
-                TextButton.icon(
-                  onPressed: onOpenRoute,
-                  icon: const Text('Open'),
-                  label: const Icon(LucideIcons.arrowRight, size: 14),
-                )
-              else if (executing)
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: c.indigo),
-                )
-              else if (!done && !dismissed) ...[
-                TextButton(
-                  onPressed: onDismiss,
-                  child: const Text('Dismiss'),
-                ),
-                const SizedBox(width: 6),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: c.indigo,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: onApprove,
-                  icon: const Icon(LucideIcons.check, size: 14),
-                  label: const Text('Approve'),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

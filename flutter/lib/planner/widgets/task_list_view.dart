@@ -24,6 +24,9 @@ class TaskListView extends ConsumerStatefulWidget {
     this.activeList,
     this.onQuickAdd,
     this.bottomClearance = 120.0,
+    this.onSelectTask,
+    this.selectedTaskId,
+    this.isDesktopCards = false,
   });
 
   final List<Task> tasks;
@@ -31,6 +34,9 @@ class TaskListView extends ConsumerStatefulWidget {
   final TaskList? activeList;
   final VoidCallback? onQuickAdd;
   final double bottomClearance;
+  final ValueChanged<Task>? onSelectTask;
+  final String? selectedTaskId;
+  final bool isDesktopCards;
 
   @override
   ConsumerState<TaskListView> createState() => _TaskListViewState();
@@ -159,11 +165,39 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
   }
 
   void _openTaskDetail(Task task) {
+    if (widget.onSelectTask != null) {
+      widget.onSelectTask!(task);
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TaskDetailScreen(initialTask: task),
       ),
     );
+  }
+
+  Future<void> _rescheduleAllOverdueToday(List<Task> overdueTasks) async {
+    if (overdueTasks.isEmpty) return;
+    final todayIso = PlannerApiService.formatTodayIso();
+    try {
+      await ref.read(tasksProvider.notifier).batchTasks(
+        taskIds: overdueTasks.map((t) => t.id).toList(),
+        action: 'move',
+        data: {'dueDate': todayIso},
+      );
+      if (!mounted) return;
+      showPlannerInfoSnackBar(
+        context,
+        'Rescheduled ${overdueTasks.length} overdue tasks to Today',
+      );
+    } catch (err) {
+      if (!mounted) return;
+      showPlannerErrorSnackBar(
+        context,
+        err,
+        fallback: 'Could not reschedule overdue tasks.',
+      );
+    }
   }
 
   String _selectedDayGroupTitle(String selectedDate, String todayIso) {
@@ -476,132 +510,344 @@ class _TaskListViewState extends ConsumerState<TaskListView> {
         final isOverdueGroup = group.key == 'overdue';
         final isFinishedGroup = group.key == 'finished';
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: FinanceGlassCard(
-            borderRadius: 18,
-            padding: EdgeInsets.zero,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                InkWell(
-                  onTap: () {
-                    setState(() {
-                      if (isCollapsed) {
-                        _collapsedGroups.remove(group.key);
-                      } else {
-                        _collapsedGroups.add(group.key);
-                      }
-                    });
-                  },
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: isOverdueGroup
-                                  ? c.rose
-                                  : isFinishedGroup
-                                      ? c.emerald
-                                      : c.accent,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              group.title,
-                              style: FinanceTypography.body(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: isOverdueGroup
-                                    ? c.rose
-                                    : isFinishedGroup
-                                        ? c.textSecondary
-                                        : c.textPrimary,
-                              ),
-                            ),
-                          ),
-                          Container(
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: widget.isDesktopCards ? 960 : double.infinity,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: widget.isDesktopCards
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            setState(() {
+                              if (isCollapsed) {
+                                _collapsedGroups.remove(group.key);
+                              } else {
+                                _collapsedGroups.add(group.key);
+                              }
+                            });
+                          },
+                          child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
+                              horizontal: 6,
+                              vertical: 8,
                             ),
-                            decoration: BoxDecoration(
-                              color: c.bgSecondary,
-                              borderRadius: BorderRadius.circular(999),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: isOverdueGroup
+                                        ? c.rose
+                                        : isFinishedGroup
+                                            ? c.emerald
+                                            : c.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  group.title,
+                                  style: FinanceTypography.body(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: isOverdueGroup
+                                        ? c.rose
+                                        : isFinishedGroup
+                                            ? c.textSecondary
+                                            : c.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.bgSecondary,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: c.borderButton),
+                                  ),
+                                  child: Text(
+                                    '${group.tasks.length}',
+                                    style: FinanceTypography.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (isOverdueGroup && group.tasks.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: TdPressable(
+                                      onTap: () =>
+                                          _rescheduleAllOverdueToday(group.tasks),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.accentSoft,
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: c.accent.withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Reschedule All to Today',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: c.accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                Icon(
+                                  isCollapsed
+                                      ? LucideIcons.chevronRight
+                                      : LucideIcons.chevronDown,
+                                  size: 16,
+                                  color: c.textTertiary,
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              '${group.tasks.length}',
-                              style: FinanceTypography.mono(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: c.textTertiary,
+                          ),
+                        ),
+                        if (!isCollapsed)
+                          for (var i = 0; i < group.tasks.length; i++)
+                            Builder(
+                              builder: (context) {
+                                final task = group.tasks[i];
+                                final listObj = task.listId != null
+                                    ? listLookup[task.listId!]
+                                    : null;
+                                final showListName = selectedListId == null &&
+                                    listObj != null &&
+                                    !listObj.isInbox;
+                                final isSelected = selectedIds.contains(task.id) ||
+                                    widget.selectedTaskId == task.id;
+                                final pColor = task.priority == PriorityLevel.none
+                                    ? c.borderButtonHover
+                                    : priorityColor(task.priority);
+
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: TdRowSettleIn(
+                                    delay: Duration(
+                                      milliseconds: (i * 20).clamp(0, 140),
+                                    ),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: c.bgSecondary.withValues(
+                                          alpha: c.isDark ? 0.72 : 0.96,
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? c.accent.withValues(alpha: 0.6)
+                                              : c.borderButton,
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: IntrinsicHeight(
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Container(
+                                              width: 4,
+                                              color: pColor,
+                                            ),
+                                            Expanded(
+                                              child: _MinimalTaskRow(
+                                                task: task,
+                                                listName: showListName
+                                                    ? listObj.name
+                                                    : null,
+                                                palette: palette,
+                                                isSelected: isSelected,
+                                                onTap: selectionMode
+                                                    ? () => toggleSelection(task)
+                                                    : () => _openTaskDetail(task),
+                                                onLongPress: () =>
+                                                    toggleSelection(task),
+                                                onToggleComplete: () =>
+                                                    _handleToggleComplete(task),
+                                                onTrash: () =>
+                                                    _handleTrashTask(task),
+                                              ),
+                                            ),
+                                            if (!selectionMode)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  right: 8,
+                                                ),
+                                                child: Center(
+                                                  child: IconButton(
+                                                    tooltip: 'Move to trash',
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    onPressed: () =>
+                                                        _handleTrashTask(task),
+                                                    icon: Icon(
+                                                      LucideIcons.trash2,
+                                                      size: 14,
+                                                      color: c.textTertiary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                      ],
+                    )
+                  : FinanceGlassCard(
+                      borderRadius: 18,
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                if (isCollapsed) {
+                                  _collapsedGroups.remove(group.key);
+                                } else {
+                                  _collapsedGroups.add(group.key);
+                                }
+                              });
+                            },
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 44),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color: isOverdueGroup
+                                            ? c.rose
+                                            : isFinishedGroup
+                                                ? c.emerald
+                                                : c.accent,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        group.title,
+                                        style: FinanceTypography.body(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isOverdueGroup
+                                              ? c.rose
+                                              : isFinishedGroup
+                                                  ? c.textSecondary
+                                                  : c.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.bgSecondary,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '${group.tasks.length}',
+                                        style: FinanceTypography.mono(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.textTertiary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      isCollapsed
+                                          ? LucideIcons.chevronRight
+                                          : LucideIcons.chevronDown,
+                                      size: 16,
+                                      color: c.textTertiary,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Icon(
-                            isCollapsed
-                                ? LucideIcons.chevronRight
-                                : LucideIcons.chevronDown,
-                            size: 16,
-                            color: c.textTertiary,
-                          ),
+                          if (!isCollapsed) ...[
+                            Divider(height: 1, color: c.glassCardBorder),
+                            for (var i = 0; i < group.tasks.length; i++) ...[
+                              Builder(
+                                builder: (context) {
+                                  final task = group.tasks[i];
+                                  final listObj = task.listId != null
+                                      ? listLookup[task.listId!]
+                                      : null;
+                                  final showListName = selectedListId == null &&
+                                      listObj != null &&
+                                      !listObj.isInbox;
+                                  final isSelected = selectedIds.contains(task.id);
+
+                                  return TdRowSettleIn(
+                                    delay: Duration(
+                                      milliseconds: (i * 22).clamp(0, 160),
+                                    ),
+                                    child: _MinimalTaskRow(
+                                      task: task,
+                                      listName: showListName ? listObj.name : null,
+                                      palette: palette,
+                                      isSelected: isSelected,
+                                      onTap: selectionMode
+                                          ? () => toggleSelection(task)
+                                          : () => _openTaskDetail(task),
+                                      onLongPress: () => toggleSelection(task),
+                                      onToggleComplete: () =>
+                                          _handleToggleComplete(task),
+                                      onTrash: () => _handleTrashTask(task),
+                                    ),
+                                  );
+                                },
+                              ),
+                              if (i < group.tasks.length - 1)
+                                Divider(
+                                  height: 1,
+                                  indent: 50,
+                                  endIndent: 16,
+                                  color: c.glassCardBorder,
+                                ),
+                            ],
+                          ],
                         ],
                       ),
                     ),
-                  ),
-                ),
-                if (!isCollapsed) ...[
-                  Divider(height: 1, color: c.glassCardBorder),
-                  for (var i = 0; i < group.tasks.length; i++) ...[
-                    Builder(
-                      builder: (context) {
-                        final task = group.tasks[i];
-                        final listObj = task.listId != null
-                            ? listLookup[task.listId!]
-                            : null;
-                        final showListName = selectedListId == null &&
-                            listObj != null &&
-                            !listObj.isInbox;
-                        final isSelected = selectedIds.contains(task.id);
-
-                        return TdRowSettleIn(
-                          delay: Duration(milliseconds: (i * 22).clamp(0, 160)),
-                          child: _MinimalTaskRow(
-                            task: task,
-                            listName: showListName ? listObj.name : null,
-                            palette: palette,
-                            isSelected: isSelected,
-                            onTap: selectionMode
-                                ? () => toggleSelection(task)
-                                : () => _openTaskDetail(task),
-                            onLongPress: () => toggleSelection(task),
-                            onToggleComplete: () => _handleToggleComplete(task),
-                            onTrash: () => _handleTrashTask(task),
-                          ),
-                        );
-                      },
-                    ),
-                    if (i < group.tasks.length - 1)
-                      Divider(
-                        height: 1,
-                        indent: 50,
-                        endIndent: 16,
-                        color: c.glassCardBorder,
-                      ),
-                  ],
-                ],
-              ],
             ),
           ),
         );

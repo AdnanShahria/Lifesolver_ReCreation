@@ -404,6 +404,10 @@ class MindApiService {
   Future<McqVaultBundle> getMcqs({
     String? partName,
     String? subject,
+    String? folderId,
+    String? tag,
+    String? difficulty,
+    String? division,
     bool importantOnly = false,
     String? search,
   }) {
@@ -413,6 +417,18 @@ class MindApiService {
     }
     if (subject != null && subject.trim().isNotEmpty) {
       params['subject'] = subject.trim();
+    }
+    if (folderId != null && folderId.trim().isNotEmpty) {
+      params['folderId'] = folderId.trim();
+    }
+    if (tag != null && tag.trim().isNotEmpty) {
+      params['tag'] = tag.trim();
+    }
+    if (difficulty != null && difficulty.trim().isNotEmpty) {
+      params['difficulty'] = difficulty.trim();
+    }
+    if (division != null && division.trim().isNotEmpty) {
+      params['division'] = division.trim();
     }
     if (importantOnly) {
       params['importantOnly'] = '1';
@@ -437,6 +453,9 @@ class MindApiService {
     String explanation = '',
     bool isImportant = false,
     String? noteId,
+    String? folderId,
+    List<String> tags = const [],
+    String difficulty = 'medium',
   }) {
     return ApiClient.request(
       () => _dio.post(
@@ -452,6 +471,9 @@ class MindApiService {
           'explanation': explanation,
           'isImportant': isImportant,
           if (noteId != null) 'noteId': noteId,
+          if (folderId != null) 'folderId': folderId,
+          if (tags.isNotEmpty) 'tags': tags,
+          'difficulty': difficulty,
         },
       ),
       (data) => McqItem.fromJson(_asMap(_asMap(data)['mcq'])),
@@ -482,6 +504,10 @@ class MindApiService {
     String? explanation,
     bool? isImportant,
     String? noteId,
+    String? folderId,
+    bool clearFolderId = false,
+    List<String>? tags,
+    String? difficulty,
   }) {
     final payload = <String, dynamic>{};
     if (partName != null) payload['partName'] = partName;
@@ -492,6 +518,13 @@ class MindApiService {
     if (explanation != null) payload['explanation'] = explanation;
     if (isImportant != null) payload['isImportant'] = isImportant;
     if (noteId != null) payload['noteId'] = noteId;
+    if (clearFolderId) {
+      payload['folderId'] = null;
+    } else if (folderId != null) {
+      payload['folderId'] = folderId;
+    }
+    if (tags != null) payload['tags'] = tags;
+    if (difficulty != null) payload['difficulty'] = difficulty;
 
     return ApiClient.request(
       () => _dio.put(

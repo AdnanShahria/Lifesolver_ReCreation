@@ -35,6 +35,7 @@ async function _callProvider(provider: AiProvider, opts: AiOptions, env: Env) {
       }
       const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
+        signal: AbortSignal.timeout(12_000),
         headers: {
           Authorization: `Bearer ${env.GROQ_API_KEY}`,
           'Content-Type': 'application/json'
@@ -58,7 +59,8 @@ async function _callProvider(provider: AiProvider, opts: AiOptions, env: Env) {
       }
       return env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
         messages: opts.messages,
-        stream: opts.stream
+        stream: opts.stream,
+        max_tokens: opts.maxTokens ?? 768
       });
     }
 
@@ -68,6 +70,7 @@ async function _callProvider(provider: AiProvider, opts: AiOptions, env: Env) {
       }
       const res = await fetch('https://api.openai.com/openai/v1/chat/completions', {
         method: 'POST',
+        signal: AbortSignal.timeout(12_000),
         headers: {
           Authorization: `Bearer ${env.OPENAI_API_KEY}`,
           'Content-Type': 'application/json'

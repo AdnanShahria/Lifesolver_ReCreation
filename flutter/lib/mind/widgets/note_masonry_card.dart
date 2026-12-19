@@ -17,6 +17,9 @@ class NoteMasonryCard extends StatelessWidget {
     required this.smartInvert,
     required this.onTap,
     required this.onLongPress,
+    this.onTogglePin,
+    this.onToggleImportant,
+    this.highlightPinned = false,
   });
 
   final NoteItem note;
@@ -24,6 +27,9 @@ class NoteMasonryCard extends StatelessWidget {
   final bool smartInvert;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback? onTogglePin;
+  final VoidCallback? onToggleImportant;
+  final bool highlightPinned;
 
   @override
   Widget build(BuildContext context) {
@@ -31,15 +37,15 @@ class NoteMasonryCard extends StatelessWidget {
     final accent = note.color.accentFor(c.isDark);
     final isChecklist = note.noteType == NoteType.checklist;
     final checklistAccent = accent ?? c.emerald;
-    final isPdf = note.isStudyCanvas &&
-        (note.canvasData?['sourcePdfName']?.toString().trim().isNotEmpty ??
-            false);
+    final isPdf = note.isPdf;
 
     final cardBorder = isSelected
         ? c.accent
-        : isChecklist
-            ? checklistAccent.withValues(alpha: c.isDark ? 0.36 : 0.28)
-            : (accent?.withValues(alpha: 0.35) ?? c.glassCardBorder);
+        : highlightPinned
+            ? c.emerald.withValues(alpha: c.isDark ? 0.55 : 0.45)
+            : isChecklist
+                ? checklistAccent.withValues(alpha: c.isDark ? 0.36 : 0.28)
+                : (accent?.withValues(alpha: 0.35) ?? c.glassCardBorder);
 
     final Gradient? cardTint = isChecklist
         ? LinearGradient(
@@ -95,6 +101,9 @@ class NoteMasonryCard extends StatelessWidget {
                     height: 132,
                     noteId: note.id,
                     thumbnailUrl: note.canvasData?['thumbnailUrl']?.toString(),
+                    isPdf: isPdf,
+                    pageCount: note.pageCount,
+                    title: note.title,
                   ),
                   if (isPdf)
                     Positioned(
@@ -183,7 +192,20 @@ class NoteMasonryCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (note.isImportant)
+                if (onToggleImportant != null)
+                  GestureDetector(
+                    onTap: onToggleImportant,
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 4, top: 2),
+                      child: Icon(
+                        LucideIcons.star,
+                        size: 14.5,
+                        color: note.isImportant ? c.amber : c.textTertiary,
+                      ),
+                    ),
+                  )
+                else if (note.isImportant)
                   Padding(
                     padding: const EdgeInsets.only(left: 4, top: 2),
                     child: Icon(
@@ -192,13 +214,33 @@ class NoteMasonryCard extends StatelessWidget {
                       color: c.amber,
                     ),
                   ),
-                if (note.isPinned)
+                if (onTogglePin != null)
+                  GestureDetector(
+                    onTap: onTogglePin,
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      margin: const EdgeInsets.only(left: 5),
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: note.isPinned
+                            ? c.emerald.withValues(alpha: 0.16)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Icon(
+                        note.isPinned ? LucideIcons.pinOff : LucideIcons.pin,
+                        size: 13.5,
+                        color: note.isPinned ? c.emerald : c.textTertiary,
+                      ),
+                    ),
+                  )
+                else if (note.isPinned)
                   Padding(
                     padding: const EdgeInsets.only(left: 4, top: 2),
                     child: Icon(
                       LucideIcons.pin,
                       size: 13,
-                      color: accent ?? c.accent,
+                      color: highlightPinned ? c.emerald : (accent ?? c.accent),
                     ),
                   ),
               ],

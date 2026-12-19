@@ -7,6 +7,7 @@ import '../models/transaction.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
 import '../utils/finance_categories.dart';
+import '../widgets/finance_responsive_grid.dart';
 import '../widgets/finance_ui_primitives.dart';
 import '../widgets/rollable_calendar_strip.dart';
 
@@ -967,68 +968,63 @@ class FinanceLedgerTabState extends ConsumerState<FinanceLedgerTab> {
               ),
             )
           else
-            ...List.generate(dailyGroups.length, (gIdx) {
-              final group = dailyGroups[gIdx];
-              return Padding(
-                padding: EdgeInsets.only(
-                  bottom: gIdx == dailyGroups.length - 1 ? 0 : 12,
-                ),
-                child: FinanceGlassCard(
-                  borderRadius: 18,
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Date Header + Daily Totals inside the unified Date Card
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isMultiCol = constraints.maxWidth >= 500;
+                final dayWidgets = List.generate(dailyGroups.length, (gIdx) {
+                  final group = dailyGroups[gIdx];
+                  final groupHeader = Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      isMultiCol ? 4 : 14,
+                      11,
+                      isMultiCol ? 4 : 14,
+                      10,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          group.header,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              group.header,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: c.textSecondary,
+                            if (group.income > 0) ...[
+                              Text(
+                                hideBalances
+                                    ? '••••'
+                                    : '+${formatFinanceCurrency(group.income, currency)}',
+                                style: FinanceTypography.mono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.emerald,
+                                ),
                               ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (group.income > 0) ...[
-                                  Text(
-                                    hideBalances
-                                        ? '••••'
-                                        : '+${formatFinanceCurrency(group.income, currency)}',
-                                    style: FinanceTypography.mono(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: c.emerald,
-                                    ),
-                                  ),
-                                  if (group.expense > 0) const SizedBox(width: 8),
-                                ],
-                                if (group.expense > 0)
-                                  Text(
-                                    hideBalances
-                                        ? '••••'
-                                        : '-${formatFinanceCurrency(group.expense, currency)}',
-                                    style: FinanceTypography.mono(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: c.rose,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                              if (group.expense > 0) const SizedBox(width: 8),
+                            ],
+                            if (group.expense > 0)
+                              Text(
+                                hideBalances
+                                    ? '••••'
+                                    : '-${formatFinanceCurrency(group.expense, currency)}',
+                                style: FinanceTypography.mono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.rose,
+                                ),
+                              ),
                           ],
                         ),
-                      ),
-                      Divider(height: 1, thickness: 0.8, color: c.separator),
+                      ],
+                    ),
+                  );
 
-                      // Transactions separated by hairline dividers
-                      ...List.generate(group.items.length, (tIdx) {
+                  final txWidgets = List.generate(group.items.length, (tIdx) {
                         final tx = group.items[tIdx];
                         final catStyle =
                             FinanceCategoryUtils.getCategoryStyle(tx.category);
@@ -1328,7 +1324,7 @@ class FinanceLedgerTabState extends ConsumerState<FinanceLedgerTab> {
                                 ),
                               ),
                             ),
-                            if (tIdx < group.items.length - 1)
+                            if (!isMultiCol && tIdx < group.items.length - 1)
                               Padding(
                                 padding: const EdgeInsets.only(left: 60, right: 14),
                                 child: Divider(
@@ -1339,12 +1335,59 @@ class FinanceLedgerTabState extends ConsumerState<FinanceLedgerTab> {
                               ),
                           ],
                         );
-                      }),
-                    ],
-                  ),
-                ),
-              );
-            }),
+                      });
+
+                  if (isMultiCol) {
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        bottom: gIdx == dailyGroups.length - 1 ? 0 : 14,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          groupHeader,
+                          FinanceResponsiveGrid(
+                            spacing: 10,
+                            children: txWidgets
+                                .map(
+                                  (w) => FinanceGlassCard(
+                                    borderRadius: 16,
+                                    padding: EdgeInsets.zero,
+                                    child: w,
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      bottom: gIdx == dailyGroups.length - 1 ? 0 : 12,
+                    ),
+                    child: FinanceGlassCard(
+                      borderRadius: 18,
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          groupHeader,
+                          Divider(height: 1, thickness: 0.8, color: c.separator),
+                          ...txWidgets,
+                        ],
+                      ),
+                    ),
+                  );
+                });
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: dayWidgets,
+                );
+              },
+            ),
         ],
     );
   }

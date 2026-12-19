@@ -22,6 +22,7 @@ import '../sheets/quick_add_task_sheet.dart';
 import '../widgets/eisenhower_matrix_view.dart';
 import '../widgets/planner_action_dock.dart';
 import '../widgets/planner_bottom_nav_dock.dart';
+import '../widgets/planner_desktop_header.dart';
 import '../widgets/planner_library_primitives.dart';
 import '../widgets/planner_rollable_calendar.dart';
 import '../widgets/planner_top_nav.dart';
@@ -52,6 +53,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
   bool _isSearchOpen = false;
   bool _isEmptyingTrash = false;
   bool _isBatchBusy = false;
+  String? _selectedTaskId;
 
   late final AnimationController _menuCtrl;
   late final Animation<double> _menuAnim;
@@ -298,12 +300,46 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
     }
   }
 
-  void _openTaskDetail(Task task) {
+  void _openTaskDetail(Task task, {bool splitPanel = false}) {
+    if (splitPanel) {
+      setState(() {
+        _selectedTaskId = _selectedTaskId == task.id ? null : task.id;
+      });
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TaskDetailScreen(initialTask: task),
       ),
     );
+  }
+
+  Future<void> _inlineQuickAdd(String title) async {
+    final selectedListId = ref.read(selectedListIdProvider);
+    final smartView = ref.read(selectedSmartViewProvider);
+    final selectedDate = ref.read(selectedPlannerDateProvider);
+    final dueDate = selectedDate ??
+        (selectedListId == null && smartView == SmartView.today
+            ? PlannerApiService.formatTodayIso()
+            : selectedListId == null && smartView == SmartView.tomorrow
+                ? DateFormat('yyyy-MM-dd').format(
+                    DateTime.now().add(const Duration(days: 1)),
+                  )
+                : null);
+    try {
+      await ref.read(tasksProvider.notifier).createTask(
+            CreateTaskInput(
+              title: title,
+              listId: selectedListId,
+              dueDate: dueDate,
+              priority: PriorityLevel.none,
+            ),
+          );
+    } catch (err) {
+      if (mounted) {
+        showPlannerErrorSnackBar(context, err, fallback: 'Could not create task.');
+      }
+    }
   }
 
   @override
@@ -366,13 +402,30 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
         : (isTablet
             ? floatingBottomOffset + 6.0
             : bottomNavHeight + floatingBottomOffset + 10.0);
-    final bottomClearance = isTablet
-        ? floatingBottomOffset + (selectedTaskIds.isNotEmpty ? 132.0 : 76.0)
-        : bottomNavHeight +
-            floatingBottomOffset +
-            (selectedTaskIds.isNotEmpty ? 132.0 : 76.0);
+    final bottomClearance = isFullDesktop
+        ? (selectedTaskIds.isNotEmpty ? 96.0 : 28.0)
+        : (isTablet
+            ? floatingBottomOffset + (selectedTaskIds.isNotEmpty ? 132.0 : 76.0)
+            : bottomNavHeight +
+                floatingBottomOffset +
+                (selectedTaskIds.isNotEmpty ? 132.0 : 76.0));
 
     final todayIso = PlannerApiService.formatTodayIso();
+    final activeMeta = PlannerViewMeta.all.firstWhere(
+      (m) => m.view == smartView,
+      orElse: () => PlannerViewMeta.all.first,
+    );
+    final headerTitle = activeList?.name ?? activeMeta.label;
+    final headerAccent = c.isDark ? activeMeta.darkAccent : activeMeta.lightAccent;
+    Task? splitSelectedTask;
+    if (isFullDesktop && _selectedTaskId != null) {
+      for (final t in rawTasks) {
+        if (t.id == _selectedTaskId) {
+          splitSelectedTask = t;
+          break;
+        }
+      }
+    }
 
     final canvasBody = Stack(
       children: [
@@ -380,26 +433,44 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
           bottom: false,
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
-                child: PlannerTopNav(
-                  activeView: smartView,
-                  selectedListId: selectedListId,
-                  selectedListName: activeList?.name,
-                  counts: counts,
-                  onSelectView: (view) {
-                    ref.read(selectedListIdProvider.notifier).state = null;
-                    ref.read(selectedSmartViewProvider.notifier).state = view;
-                    ref.read(selectedPlannerDateProvider.notifier).state = null;
-                    ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
+              if (isFullDesktop)
+                PlannerDesktopHeader(
+                  title: headerTitle,
+                  icon: activeMeta.icon,
+                  accent: headerAccent,
+                  activeCount: pendingCount,
+                  doneCount: doneCount,
+                  viewMode: viewMode,
+                  onChangeViewMode: (mode) {
+                    ref.read(plannerViewModeProvider.notifier).state = mode;
                   },
-                  onClearList: () {
-                    ref.read(selectedListIdProvider.notifier).state = null;
-                    ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
-                  },
-                  onQuickAdd: null,
+                  onOpenSearch: _openSearch,
+                  onAddTask: () => _openQuickAdd(),
+                  isTrashView: isTrashView,
+                  hasTrashTasks: filteredTasks.isNotEmpty,
+                  onEmptyTrash: _confirmEmptyTrash,
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+                  child: PlannerTopNav(
+                    activeView: smartView,
+                    selectedListId: selectedListId,
+                    selectedListName: activeList?.name,
+                    counts: counts,
+                    onSelectView: (view) {
+                      ref.read(selectedListIdProvider.notifier).state = null;
+                      ref.read(selectedSmartViewProvider.notifier).state = view;
+                      ref.read(selectedPlannerDateProvider.notifier).state = null;
+                      ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
+                    },
+                    onClearList: () {
+                      ref.read(selectedListIdProvider.notifier).state = null;
+                      ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
+                    },
+                    onQuickAdd: null,
+                  ),
                 ),
-              ),
               Expanded(
                 child: Stack(
                   children: [
@@ -422,7 +493,37 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                     ),
                     Column(
                       children: [
-                        if (viewMode == PlannerViewMode.list && showCalendar)
+                        if (isFullDesktop &&
+                            viewMode == PlannerViewMode.list &&
+                            !isTrashView)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 960),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    PlannerInsightsBar(
+                                      tasks: rawTasks,
+                                      onSelectSmartView: (v) {
+                                        ref.read(selectedListIdProvider.notifier).state = null;
+                                        ref.read(selectedSmartViewProvider.notifier).state = v;
+                                        ref.read(selectedPlannerDateProvider.notifier).state = null;
+                                      },
+                                      onOpenMatrix: () {
+                                        ref.read(plannerViewModeProvider.notifier).state =
+                                            PlannerViewMode.matrix;
+                                      },
+                                    ),
+                                    const SizedBox(height: 10),
+                                    PlannerInlineQuickAdd(onSubmit: _inlineQuickAdd),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (viewMode == PlannerViewMode.list && showCalendar)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(10, 0, 10, 2),
                             child: PlannerRollableCalendar(
@@ -485,6 +586,11 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                                         activeList: activeList,
                                         onQuickAdd: () => _openQuickAdd(),
                                         bottomClearance: bottomClearance,
+                                        isDesktopCards: isTablet,
+                                        selectedTaskId: splitSelectedTask?.id,
+                                        onSelectTask: isFullDesktop
+                                            ? (t) => _openTaskDetail(t, splitPanel: true)
+                                            : null,
                                       ),
                                     PlannerViewMode.kanban => Padding(
                                         key: const ValueKey('kanban'),
@@ -578,30 +684,32 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
             ),
           ),
 
-        // Secondary Bottom Action Dock (Sidebar trigger + View Switcher + Search + Settings + Add)
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: actionDockBottom,
-          child: PlannerActionDock(
-            viewMode: viewMode,
-            onChangeViewMode: (mode) {
-              ref.read(plannerViewModeProvider.notifier).state = mode;
-            },
-            onOpenSidebar: _openMenu,
-            onOpenSearch: _openSearch,
-            onOpenSettings: _openSettings,
-            onAddTask: () => _openQuickAdd(),
-            isSearchOpen: _isSearchOpen,
-            searchController: _searchController,
-            searchFocusNode: _searchFocusNode,
-            onCloseSearch: _closeSearch,
-            onSearchChanged: _onSearchChanged,
-            isTrashView: isTrashView,
-            hasTrashTasks: filteredTasks.isNotEmpty,
-            onEmptyTrash: _confirmEmptyTrash,
+        // Secondary Bottom Action Dock (hidden on wide desktop which has PlannerDesktopHeader)
+        if (!isFullDesktop || _isSearchOpen)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: actionDockBottom,
+            child: PlannerActionDock(
+              viewMode: viewMode,
+              showMenuButton: !isTablet,
+              onChangeViewMode: (mode) {
+                ref.read(plannerViewModeProvider.notifier).state = mode;
+              },
+              onOpenSidebar: _openMenu,
+              onOpenSearch: _openSearch,
+              onOpenSettings: _openSettings,
+              onAddTask: () => _openQuickAdd(),
+              isSearchOpen: _isSearchOpen,
+              searchController: _searchController,
+              searchFocusNode: _searchFocusNode,
+              onCloseSearch: _closeSearch,
+              onSearchChanged: _onSearchChanged,
+              isTrashView: isTrashView,
+              hasTrashTasks: filteredTasks.isNotEmpty,
+              onEmptyTrash: _confirmEmptyTrash,
+            ),
           ),
-        ),
 
         // Main Finance-Parity Bottom Navigation Pill (phones only; tablets use DesktopSidebar in AppShell)
         if (!isTablet && (!_isSearchOpen || viewInsetBottom == 0))
@@ -639,19 +747,39 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
             },
             child: isTablet
                 ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: isFullDesktop ? 244 : 210,
+                        width: isFullDesktop ? 228 : 204,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             border: Border(
                               right: BorderSide(color: c.separator),
                             ),
                           ),
-                          child: PlannerViewsDrawer(onClose: () {}),
+                          child: PlannerViewsDrawer(
+                            isDocked: true,
+                            onClose: () {},
+                          ),
                         ),
                       ),
                       Expanded(child: canvasBody),
+                      if (splitSelectedTask != null)
+                        Container(
+                          width: 380,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: c.separator),
+                            ),
+                          ),
+                          child: TaskDetailScreen(
+                            key: ValueKey('detail_${splitSelectedTask.id}'),
+                            initialTask: splitSelectedTask,
+                            isEmbedded: true,
+                            onClose: () =>
+                                setState(() => _selectedTaskId = null),
+                          ),
+                        ),
                     ],
                   )
                 : AnimatedBuilder(

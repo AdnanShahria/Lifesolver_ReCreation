@@ -124,6 +124,10 @@ class _FakeMindApiService extends MindApiService {
   Future<McqVaultBundle> getMcqs({
     String? partName,
     String? subject,
+    String? folderId,
+    String? tag,
+    String? difficulty,
+    String? division,
     bool importantOnly = false,
     String? search,
   }) async =>

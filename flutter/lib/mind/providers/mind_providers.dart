@@ -227,6 +227,31 @@ class MindNotesNotifier extends AsyncNotifier<MindNotesBundle> {
     return updated;
   }
 
+  /// Optimistically tracks a note open (bumps `openCount` + `lastOpenedAt`)
+  /// and notifies the backend with `touchLastOpened: true`.
+  void recordNoteOpened(NoteItem note) {
+    final nowIso = DateTime.now().toIso8601String();
+    final bumped = note.copyWith(
+      openCount: note.openCount + 1,
+      lastOpenedAt: nowIso,
+    );
+    final current = state.valueOrNull;
+    if (current != null) {
+      final replaced = current.notes
+          .map((n) => n.id == note.id ? bumped : n)
+          .toList();
+      state = AsyncValue.data(
+        MindNotesBundle(
+          notes: replaced,
+          counts: current.counts,
+          subjects: current.subjects,
+        ),
+      );
+    }
+    updateNote(note.id, touchLastOpened: true, refreshList: false)
+        .catchError((_) => bumped);
+  }
+
   Future<NoteItem> summarizeNote(String id, {String? extraText}) async {
     final updated = await ref
         .read(mindApiServiceProvider)
@@ -423,6 +448,10 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
   Future<void> refresh({
     String? partName,
     String? subject,
+    String? folderId,
+    String? tag,
+    String? difficulty,
+    String? division,
     bool importantOnly = false,
     String? search,
   }) async {
@@ -430,6 +459,10 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
       final bundle = await ref.read(mindApiServiceProvider).getMcqs(
             partName: partName,
             subject: subject,
+            folderId: folderId,
+            tag: tag,
+            difficulty: difficulty,
+            division: division,
             importantOnly: importantOnly,
             search: search,
           );
@@ -444,6 +477,12 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
       for (final m in mcqs)
         if (m.partName.trim().isNotEmpty) m.partName.trim(),
     }.toList();
+    final tags = <String>{
+      for (final m in mcqs)
+        for (final t in m.tags)
+          if (t.trim().isNotEmpty) t.trim(),
+    }.toList()
+      ..sort();
     final totalAttempts = mcqs.fold<int>(0, (s, m) => s + m.attemptsCount);
     final totalCorrect = mcqs.fold<int>(0, (s, m) => s + m.correctCount);
     final accuracyPct = totalAttempts > 0
@@ -452,9 +491,14 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
     return McqVaultBundle(
       mcqs: mcqs,
       parts: parts,
+      tags: tags,
       stats: McqStats(
         total: mcqs.length,
         important: mcqs.where((m) => m.isImportant).length,
+        mistakes: mcqs.where((m) => m.isMistake).length,
+        reviewed: mcqs.where((m) => m.lastReviewedAt != null).length,
+        unattempted: mcqs.where((m) => m.attemptsCount == 0).length,
+        mastered: mcqs.where((m) => m.isMastered).length,
         accuracyPct: accuracyPct,
       ),
     );
@@ -470,6 +514,9 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
     String explanation = '',
     bool isImportant = false,
     String? noteId,
+    String? folderId,
+    List<String> tags = const [],
+    String difficulty = 'medium',
   }) async {
     final created = await ref.read(mindApiServiceProvider).createMcq(
           id: id,
@@ -481,8 +528,12 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
           explanation: explanation,
           isImportant: isImportant,
           noteId: noteId,
+          folderId: folderId,
+          tags: tags,
+          difficulty: difficulty,
         );
     await refresh();
+    ref.invalidate(mindFoldersProvider);
     ref.read(mindNotesProvider.notifier).refresh();
     return created;
   }
@@ -494,8 +545,48 @@ class MindMcqsNotifier extends AsyncNotifier<McqVaultBundle> {
     final imported =
         await ref.read(mindApiServiceProvider).importMcqsJson(payload);
     await refresh();
+    ref.invalidate(mindFoldersProvider);
     ref.read(mindNotesProvider.notifier).refresh();
     return imported;
+  }
+
+  Future<McqItem> updateMcq(
+    String id, {
+    String? partName,
+    String? subject,
+    String? question,
+    List<String>? options,
+    int? correctIndex,
+    String? explanation,
+    bool? isImportant,
+    String? folderId,
+    bool clearFolderId = false,
+    List<String>? tags,
+    String? difficulty,
+  }) async {
+    final updated = await ref.read(mindApiServiceProvider).updateMcq(
+          id,
+          partName: partName,
+          subject: subject,
+          question: question,
+          options: options,
+          correctIndex: correctIndex,
+          explanation: explanation,
+          isImportant: isImportant,
+          folderId: folderId,
+          clearFolderId: clearFolderId,
+          tags: tags,
+          difficulty: difficulty,
+        );
+    final current = state.valueOrNull;
+    if (current != null) {
+      final list = current.mcqs
+          .map((m) => m.id == updated.id ? updated : m)
+          .toList();
+      state = AsyncValue.data(_recomputeBundle(list));
+    }
+    ref.invalidate(mindFoldersProvider);
+    return updated;
   }
 
   Future<McqItem> toggleImportant(McqItem item) async {

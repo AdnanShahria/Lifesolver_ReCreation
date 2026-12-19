@@ -514,100 +514,102 @@ class FocusViewsDrawer extends ConsumerWidget {
                   ),
                   const SizedBox(height: 14),
 
-                  // Light/Dark Appearance Switcher
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'APPEARANCE',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.8,
-                            color: c.textTertiary,
+                  if (!isEmbeddedSidebar) ...[
+                    // Light/Dark Appearance Switcher (phone drawer only)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'APPEARANCE',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.8,
+                              color: c.textTertiary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        BoardSegmentedControl<ThemeMode>(
-                          value: themeMode == ThemeMode.dark
-                              ? ThemeMode.dark
-                              : ThemeMode.light,
-                          items: const [
-                            (
-                              value: ThemeMode.light,
-                              label: 'Light',
-                              icon: LucideIcons.sun,
-                              activeColor: null,
-                            ),
-                            (
-                              value: ThemeMode.dark,
-                              label: 'Dark',
-                              icon: LucideIcons.moon,
-                              activeColor: null,
-                            ),
-                          ],
-                          onChanged: (m) => ref
-                              .read(financeThemeModeProvider.notifier)
-                              .setMode(m),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          BoardSegmentedControl<ThemeMode>(
+                            value: themeMode == ThemeMode.dark
+                                ? ThemeMode.dark
+                                : ThemeMode.light,
+                            items: const [
+                              (
+                                value: ThemeMode.light,
+                                label: 'Light',
+                                icon: LucideIcons.sun,
+                                activeColor: null,
+                              ),
+                              (
+                                value: ThemeMode.dark,
+                                label: 'Dark',
+                                icon: LucideIcons.moon,
+                                activeColor: null,
+                              ),
+                            ],
+                            onChanged: (m) => ref
+                                .read(financeThemeModeProvider.notifier)
+                                .setMode(m),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
 
-            // Footer: Back to LifeSolver Hub
-            Divider(height: 1, color: c.separator),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: FocusTactileButton(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  if (!isEmbeddedSidebar) {
+            // Footer: Back to LifeSolver Hub (phone drawer only; tablet uses DesktopSidebar)
+            if (!isEmbeddedSidebar) ...[
+              Divider(height: 1, color: c.separator),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: FocusTactileButton(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
                     onClose?.call();
-                  }
-                  context.go('/home');
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color: c.bgSecondary,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.borderButton),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
-                        size: 15,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'Back to LifeSolver Hub',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: c.textPrimary,
+                    context.go('/home');
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.bgSecondary,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.borderButton),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
+                          size: 15,
+                          color: c.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Back to LifeSolver Hub',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

@@ -20,6 +20,7 @@ class FocusTopNav extends StatefulWidget {
     required this.onOpenZen,
     required this.onNewTimer,
     this.strictModeActive = false,
+    this.showMenuButton = true,
   });
 
   final FocusViewTab activeTab;
@@ -28,6 +29,7 @@ class FocusTopNav extends StatefulWidget {
   final VoidCallback onOpenZen;
   final VoidCallback onNewTimer;
   final bool strictModeActive;
+  final bool showMenuButton;
 
   @override
   State<FocusTopNav> createState() => _FocusTopNavState();
@@ -96,21 +98,23 @@ class _FocusTopNavState extends State<FocusTopNav> {
           ),
           child: Row(
             children: [
-              // Drawer / Sidebar trigger
-              FocusTactileButton(
-                onTap: widget.onOpenDrawer,
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: c.bgSecondary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: c.borderButton),
+              if (widget.showMenuButton) ...[
+                // Drawer / Sidebar trigger
+                FocusTactileButton(
+                  onTap: widget.onOpenDrawer,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: c.bgSecondary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: c.borderButton),
+                    ),
+                    child: Icon(LucideIcons.menu, size: 15, color: c.textPrimary),
                   ),
-                  child: Icon(LucideIcons.menu, size: 15, color: c.textPrimary),
                 ),
-              ),
-              const SizedBox(width: 6),
+                const SizedBox(width: 6),
+              ],
 
               // Scrollable Pill Tabs
               Expanded(

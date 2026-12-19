@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, desc, asc, sql, inArray } from 'drizzle-orm';
+import { eq, and, or, desc, asc, sql, inArray } from 'drizzle-orm';
 import { getDb } from '../_core/db';
 import {
   notesTable,
@@ -118,13 +118,18 @@ function projectCanvasData(
           (candidate.startsWith('https://') ||
             candidate.startsWith('http://') ||
             candidate.startsWith('/cdn/') ||
-            (candidate.startsWith('data:') && candidate.length <= 150_000))
+            (candidate.startsWith('data:') && candidate.length <= 180_000))
         ) {
           thumbnailUrl = candidate;
         }
       }
     }
   }
+  const hasPdf = Boolean(
+    (typeof parsed.sourcePdfUrl === 'string' && parsed.sourcePdfUrl.trim().length > 0) ||
+      (typeof parsed.sourcePdfName === 'string' && parsed.sourcePdfName.trim().length > 0) ||
+      parsed.sourcePdfPageCount
+  );
   return {
     version: parsed.version ?? 1,
     activePageIndex: parsed.activePageIndex ?? 0,
@@ -133,6 +138,7 @@ function projectCanvasData(
     sourcePdfName: parsed.sourcePdfName,
     sourcePdfUrl: parsed.sourcePdfUrl,
     sourcePdfPageCount: parsed.sourcePdfPageCount,
+    hasPdf,
     thumbnailUrl,
     pageCount: pages.length,
     deferred: true,
@@ -259,6 +265,7 @@ export function formatNoteResponse(row: Note, opts?: { lite?: boolean }) {
     isArchived: Boolean(row.isArchived),
     isTrashed: Boolean(row.isTrashed),
     serialNumber: row.serialNumber ?? 0,
+    openCount: Number(row.openCount ?? 0),
     lastOpenedAt: row.lastOpenedAt ?? null,
     updatedAt: row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
     createdAt: row.createdAt ?? new Date().toISOString()
@@ -411,7 +418,7 @@ async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
         study: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.noteType} = 'study_canvas' THEN 1 ELSE 0 END), 0)`,
         pinned: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isPinned} = 1 THEN 1 ELSE 0 END), 0)`,
         favorites: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isFavorite} = 1 THEN 1 ELSE 0 END), 0)`,
-        important: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND ${notesTable.isImportant} = 1 THEN 1 ELSE 0 END), 0)`,
+        important: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 0 AND (${notesTable.isImportant} = 1 OR (${notesTable.noteType} = 'study_canvas' AND (TRIM(COALESCE(${notesTable.markedSnippet}, '')) != '' OR TRIM(COALESCE(${notesTable.aiSummary}, '')) != ''))) THEN 1 ELSE 0 END), 0)`,
         archived: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 0 AND ${notesTable.isArchived} = 1 THEN 1 ELSE 0 END), 0)`,
         trash: sql<number>`COALESCE(SUM(CASE WHEN ${notesTable.isTrashed} = 1 THEN 1 ELSE 0 END), 0)`
       })
@@ -501,7 +508,15 @@ mindNotesRoute.get('/', async (c) => {
         case 'important':
           conditions.push(eq(notesTable.isTrashed, 0));
           conditions.push(eq(notesTable.isArchived, 0));
-          conditions.push(eq(notesTable.isImportant, 1));
+          conditions.push(
+            or(
+              eq(notesTable.isImportant, 1),
+              and(
+                eq(notesTable.noteType, 'study_canvas'),
+                sql`(TRIM(COALESCE(${notesTable.markedSnippet}, '')) != '' OR TRIM(COALESCE(${notesTable.aiSummary}, '')) != '')`
+              )
+            )!
+          );
           break;
         case 'study':
           conditions.push(eq(notesTable.isTrashed, 0));
@@ -713,9 +728,12 @@ mindNotesRoute.put('/:id', async (c) => {
     const db = getDb(c.env);
     const data = parsed.data;
     const now = new Date().toISOString();
-    const updates: Partial<typeof notesTable.$inferInsert> = {
-      updatedAt: now
-    };
+    const definedKeys = Object.entries(data)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k);
+    const isOnlyOpenTouch =
+      Boolean(data.touchLastOpened) && definedKeys.length === 1 && definedKeys[0] === 'touchLastOpened';
+    const updates: Record<string, unknown> = isOnlyOpenTouch ? {} : { updatedAt: now };
 
     if (data.title !== undefined) updates.title = data.title || 'Untitled Note';
     if (data.content !== undefined) updates.content = data.content;
@@ -755,11 +773,14 @@ mindNotesRoute.put('/:id', async (c) => {
     if (data.isImportant !== undefined) updates.isImportant = toBoolInt(data.isImportant);
     if (data.isArchived !== undefined) updates.isArchived = toBoolInt(data.isArchived);
     if (data.isTrashed !== undefined) updates.isTrashed = toBoolInt(data.isTrashed);
-    if (data.touchLastOpened) updates.lastOpenedAt = now;
+    if (data.touchLastOpened) {
+      updates.lastOpenedAt = now;
+      updates.openCount = sql`COALESCE(${notesTable.openCount}, 0) + 1`;
+    }
 
     const updated = await db
       .update(notesTable)
-      .set(updates)
+      .set(updates as Partial<typeof notesTable.$inferInsert>)
       .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
       .returning()
       .get();

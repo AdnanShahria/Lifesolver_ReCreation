@@ -193,6 +193,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                         child: FocusTopNav(
                           activeTab: activeTab,
                           strictModeActive: settings.strictMode,
+                          showMenuButton: !isWide,
                           onSelectTab: _navigateTab,
                           onOpenDrawer: isWide
                               ? () {

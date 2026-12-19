@@ -538,7 +538,7 @@ copilotRouter.get('/briefing', async (c) => {
       const aiRes = await callAi(
         {
           stream: false,
-          maxTokens: 220,
+          maxTokens: 512,
           messages: [
             {
               role: 'system',

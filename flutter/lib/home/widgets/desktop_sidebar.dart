@@ -95,7 +95,7 @@ class _DesktopSidebarState extends ConsumerState<DesktopSidebar> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: const Cubic(0.16, 1, 0.3, 1),
-      width: expanded ? 204 : 64,
+      width: expanded ? 176 : 58,
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0A0D14) : Colors.white,
         border: Border(

@@ -38,6 +38,7 @@ export const notesTable = sqliteTable('notes', {
   isArchived: integer('is_archived').default(0),
   isTrashed: integer('is_trashed').default(0),
   serialNumber: integer('serial_number').default(0),
+  openCount: integer('open_count').notNull().default(0),
   lastOpenedAt: text('last_opened_at'),
   updatedAt: text('updated_at').default(sql`(datetime('now'))`),
   createdAt: text('created_at').default(sql`(datetime('now'))`)
@@ -102,10 +103,16 @@ export const mcqsTable = sqliteTable('mcqs', {
   correctCount: integer('correct_count').default(0),
   lastResult: text('last_result'), // 'correct' | 'wrong' | null
   noteId: text('note_id').references(() => notesTable.id, { onDelete: 'set null' }),
+  folderId: text('folder_id').references(() => noteFoldersTable.id, { onDelete: 'set null' }),
+  tags: text('tags').default('[]'),
+  difficulty: text('difficulty').default('medium'), // 'easy' | 'medium' | 'hard'
+  lastReviewedAt: text('last_reviewed_at'),
   createdAt: text('created_at').default(sql`(datetime('now'))`),
   updatedAt: text('updated_at').default(sql`(datetime('now'))`)
 }, (table) => [
-  index('idx_mcqs_user_part').on(table.userId, table.partName, table.isImportant)
+  index('idx_mcqs_user_part').on(table.userId, table.partName, table.isImportant),
+  index('idx_mcqs_user_folder').on(table.userId, table.folderId),
+  index('idx_mcqs_user_reviewed').on(table.userId, table.lastReviewedAt)
 ]);
 
 export const mindFilesTable = sqliteTable('mind_files', {

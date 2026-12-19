@@ -16,6 +16,7 @@ class FinanceViewsDrawer extends ConsumerWidget {
   final int overdueBillsCount;
   final int activeLoansCount;
   final VoidCallback? onClose;
+  final bool isDocked;
 
   const FinanceViewsDrawer({
     super.key,
@@ -24,6 +25,7 @@ class FinanceViewsDrawer extends ConsumerWidget {
     this.overdueBillsCount = 0,
     this.activeLoansCount = 0,
     this.onClose,
+    this.isDocked = false,
   });
 
   static Future<void> show(
@@ -102,10 +104,11 @@ class FinanceViewsDrawer extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  IconButton(
-                    onPressed: onClose ?? () => Navigator.of(context).pop(),
-                    icon: Icon(LucideIcons.x, size: 18, color: c.textSecondary),
-                  ),
+                  if (!isDocked)
+                    IconButton(
+                      onPressed: onClose ?? () => Navigator.of(context).pop(),
+                      icon: Icon(LucideIcons.x, size: 18, color: c.textSecondary),
+                    ),
                 ],
               ),
             ),
@@ -193,41 +196,43 @@ class FinanceViewsDrawer extends ConsumerWidget {
                   Divider(height: 1, color: c.separator),
                   const SizedBox(height: 12),
 
-                  // Theme Switcher (mirrors Sidebar Light/Dark toggle)
+                  // Theme Switcher (phone drawer only; tablet uses DesktopSidebar) & Currency
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'APPEARANCE',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.8,
-                            color: c.textTertiary,
+                        if (!isDocked) ...[
+                          Text(
+                            'APPEARANCE',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.8,
+                              color: c.textTertiary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        BoardSegmentedControl<ThemeMode>(
-                          value: themeMode,
-                          items: const [
-                            (
-                              value: ThemeMode.light,
-                              label: 'Light',
-                              icon: LucideIcons.sun,
-                              activeColor: null,
-                            ),
-                            (
-                              value: ThemeMode.dark,
-                              label: 'Dark',
-                              icon: LucideIcons.moon,
-                              activeColor: null,
-                            ),
-                          ],
-                          onChanged: (m) => ref.read(financeThemeModeProvider.notifier).setMode(m),
-                        ),
-                        const SizedBox(height: 14),
+                          const SizedBox(height: 8),
+                          BoardSegmentedControl<ThemeMode>(
+                            value: themeMode,
+                            items: const [
+                              (
+                                value: ThemeMode.light,
+                                label: 'Light',
+                                icon: LucideIcons.sun,
+                                activeColor: null,
+                              ),
+                              (
+                                value: ThemeMode.dark,
+                                label: 'Dark',
+                                icon: LucideIcons.moon,
+                                activeColor: null,
+                              ),
+                            ],
+                            onChanged: (m) => ref.read(financeThemeModeProvider.notifier).setMode(m),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         Text(
                           'CURRENCY',
                           style: TextStyle(
@@ -276,58 +281,60 @@ class FinanceViewsDrawer extends ConsumerWidget {
               ),
             ),
 
-            // Back to Home Hub footer
-            Divider(height: 1, color: c.separator),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: TdPressable(
-                onTap: () {
-                  if (onClose != null) {
-                    onClose!();
-                    context.go('/home');
-                  } else {
-                    Navigator.of(context).pop();
-                    if (context.canPop()) {
-                      context.pop();
-                    } else {
+            // Back to Home Hub footer (phone drawer only; tablet uses DesktopSidebar)
+            if (!isDocked) ...[
+              Divider(height: 1, color: c.separator),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: TdPressable(
+                  onTap: () {
+                    if (onClose != null) {
+                      onClose!();
                       context.go('/home');
+                    } else {
+                      Navigator.of(context).pop();
+                      if (context.canPop()) {
+                        context.pop();
+                      } else {
+                        context.go('/home');
+                      }
                     }
-                  }
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: c.bgSecondary,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.borderButton),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
-                        size: 15,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'Back to LifeSolver Hub',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: c.textPrimary,
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: c.bgSecondary,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.borderButton),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
+                          size: 15,
+                          color: c.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Back to LifeSolver Hub',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

@@ -268,8 +268,7 @@ mindFilesRoute.post('/upload', async (c) => {
           cacheControl: 'private, max-age=31536000, immutable',
         },
       });
-      const origin = new URL(c.req.url).origin;
-      const publicBase = c.env.R2_PUBLIC_URL || `${origin}/cdn`;
+      const publicBase = c.env.R2_PUBLIC_URL ? c.env.R2_PUBLIC_URL.replace(/\/$/, '') : '/cdn';
       url = `${publicBase}/${key}`;
     } else {
       storage = 'inline-client';

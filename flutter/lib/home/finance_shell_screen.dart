@@ -329,7 +329,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       children: [
                         const DesktopSidebar(currentVertical: 'finance'),
                         SizedBox(
-                          width: isFullDesktop ? 236 : 200,
+                          width: isFullDesktop ? 220 : 200,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               border: Border(
@@ -341,6 +341,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                               onSelectTab: _selectTab,
                               overdueBillsCount: overdueBillsCount,
                               activeLoansCount: activeLoansCount,
+                              isDocked: true,
                               onClose: null,
                             ),
                           ),
@@ -639,6 +640,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       bottom: actionDockBottom,
                       child: FinanceActionDock(
                         activeTab: activeTab,
+                        showMenuButton: !isTablet,
                         ledgerSubMode: ledgerSubMode,
                         onChangeLedgerSubMode: (mode) =>
                             ref.read(financeLedgerSubModeProvider.notifier).state = mode,

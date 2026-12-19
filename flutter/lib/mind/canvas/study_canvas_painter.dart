@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:path_drawing/path_drawing.dart';
 
+import '../../_core/env.dart';
 import '../models/mind_enums.dart';
 import '../models/study_canvas_models.dart';
 import 'saber_color_utils.dart';
@@ -169,8 +170,9 @@ class _StudyImageLayerState extends State<StudyImageLayer> {
     }
 
     if (!src.startsWith('data:image/') && src.isNotEmpty) {
+      final resolvedSrc = src.startsWith('/cdn/') ? '${Env.apiBaseUrl}$src' : src;
       final netImg = Image.network(
-        src,
+        resolvedSrc,
         fit: widget.fit,
         errorBuilder: (_, __, ___) => const _StudyImagePlaceholder(failed: true),
       );

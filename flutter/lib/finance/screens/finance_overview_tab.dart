@@ -9,6 +9,7 @@ import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
 import '../utils/finance_categories.dart';
 import '../widgets/accounts_carousel_widget.dart';
+import '../widgets/finance_responsive_grid.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// Exact port of Web `FinanceOverviewDemo.tsx`:
@@ -219,23 +220,21 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
 
     final recentTransactions = transactions.take(6).toList();
 
-    return Column(
+    final accountsCarousel = AccountsCarouselWidget(
+      accounts: accounts,
+      selectedAccountId: _carouselSelectedAccountId,
+      onSelectAccount: (id) =>
+          setState(() => _carouselSelectedAccountId = id),
+      onAddNewAccount: widget.onAddNewAccount,
+      onEditAccount: widget.onEditAccount,
+      onTransfer: widget.onTransfer,
+      isLoading: accountsAsync.isLoading && accounts.isEmpty,
+      hideBalances: hideBalances,
+    );
+
+    final rightOverviewStart = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-          // ── 1. Accounts Carousel Deck ──
-          AccountsCarouselWidget(
-            accounts: accounts,
-            selectedAccountId: _carouselSelectedAccountId,
-            onSelectAccount: (id) =>
-                setState(() => _carouselSelectedAccountId = id),
-            onAddNewAccount: widget.onAddNewAccount,
-            onEditAccount: widget.onEditAccount,
-            onTransfer: widget.onTransfer,
-            isLoading: accountsAsync.isLoading && accounts.isEmpty,
-            hideBalances: hideBalances,
-          ),
-          const SizedBox(height: 18),
-
           // ── 2. Date Pill + Analytics & Add Quick Actions Row ──
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -790,11 +789,13 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  ...List.generate(goals.length, (i) {
-                    final g = goals[i];
-                    return Padding(
-                      padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
-                      child: Column(
+                  FinanceResponsiveGrid(
+                    spacing: 12,
+                    allowThreeCols: false,
+                    twoColBreakpoint: 420,
+                    children: List.generate(goals.length, (i) {
+                      final g = goals[i];
+                      return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
@@ -830,13 +831,41 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                             trackColor: c.bgTertiary,
                           ),
                         ],
-                      ),
-                    );
-                  }),
+                      );
+                    }),
+                  ),
                 ],
               ),
             ),
           ],
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 680) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 38, child: accountsCarousel),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 62, child: rightOverviewStart),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                accountsCarousel,
+                const SizedBox(height: 18),
+                rightOverviewStart,
+              ],
+            );
+          },
+        ),
 
           const SizedBox(height: 20),
 
@@ -907,12 +936,10 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
               ),
             )
           else
-            FinanceGlassCard(
-              borderRadius: 18,
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: List.generate(recentTransactions.length, (idx) {
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isMultiCol = constraints.maxWidth >= 500;
+                final items = List.generate(recentTransactions.length, (idx) {
                   final tx = recentTransactions[idx];
                   final catStyle = FinanceCategoryUtils.getCategoryStyle(tx.category);
                   final isExpanded = _expandedTxId == tx.id;
@@ -923,7 +950,7 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                           ? tx.createdAt!.substring(0, 10)
                           : '');
 
-                  return Column(
+                  final rowWidget = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       TdPressable(
@@ -1126,7 +1153,7 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                           ),
                         ),
                       ),
-                      if (idx < recentTransactions.length - 1)
+                      if (!isMultiCol && idx < recentTransactions.length - 1)
                         Padding(
                           padding: const EdgeInsets.only(left: 60, right: 14),
                           child: Divider(
@@ -1137,8 +1164,32 @@ class _FinanceOverviewTabState extends ConsumerState<FinanceOverviewTab> {
                         ),
                     ],
                   );
-                }),
-              ),
+
+                  if (isMultiCol) {
+                    return FinanceGlassCard(
+                      borderRadius: 16,
+                      padding: EdgeInsets.zero,
+                      child: rowWidget,
+                    );
+                  }
+                  return rowWidget;
+                });
+
+                if (isMultiCol) {
+                  return FinanceResponsiveGrid(
+                    spacing: 10,
+                    children: items,
+                  );
+                }
+                return FinanceGlassCard(
+                  borderRadius: 18,
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: items,
+                  ),
+                );
+              },
             ),
         ],
     );

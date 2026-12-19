@@ -5,6 +5,7 @@ import '../models/loan.dart';
 import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
 import '../utils/finance_categories.dart';
+import '../widgets/finance_responsive_grid.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// 1-to-1 port of Web `LoansTracker.tsx` for mobile Finance.
@@ -199,17 +200,20 @@ class _FinanceLoansTabState extends ConsumerState<FinanceLoansTab> {
               ),
             )
           else
-            ...visibleLoans.map(
-              (loan) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _LoanCard(
-                  loan: loan,
-                  currency: currency,
-                  onEdit: widget.onEditLoan != null ? () => widget.onEditLoan!(loan) : null,
-                  onRepay: () => _handleRepay(loan),
-                  onDelete: () => _confirmDelete(loan),
-                ),
-              ),
+            FinanceResponsiveGrid(
+              children: visibleLoans
+                  .map(
+                    (loan) => _LoanCard(
+                      loan: loan,
+                      currency: currency,
+                      onEdit: widget.onEditLoan != null
+                          ? () => widget.onEditLoan!(loan)
+                          : null,
+                      onRepay: () => _handleRepay(loan),
+                      onDelete: () => _confirmDelete(loan),
+                    ),
+                  )
+                  .toList(),
             ),
         ],
       ],

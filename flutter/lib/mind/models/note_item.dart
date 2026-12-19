@@ -61,6 +61,7 @@ class NoteItem {
     this.color = MindNoteColor.defaultColor,
     this.isArchived = false,
     this.isTrashed = false,
+    this.openCount = 0,
     this.lastOpenedAt,
     this.updatedAt,
     this.createdAt,
@@ -85,17 +86,26 @@ class NoteItem {
   final MindNoteColor color;
   final bool isArchived;
   final bool isTrashed;
+  final int openCount;
   final String? lastOpenedAt;
   final String? updatedAt;
   final String? createdAt;
 
   bool get isStudyCanvas => noteType == NoteType.studyCanvas;
 
+  bool get isPdf =>
+      canvasData?['hasPdf'] == true ||
+      (canvasData?['sourcePdfUrl']?.toString().trim().isNotEmpty ?? false) ||
+      (canvasData?['sourcePdfName']?.toString().trim().isNotEmpty ?? false) ||
+      (canvasData?['sourcePdfPageCount'] is num &&
+          (canvasData?['sourcePdfPageCount'] as num) > 0);
+
   StudyDocument parseStudyDocument() {
     return StudyDocument.fromDynamic(
       canvasData,
-      fallbackPattern:
-          paperPattern == PaperPattern.none ? PaperPattern.lined : paperPattern,
+      fallbackPattern: (isPdf || paperPattern == PaperPattern.none)
+          ? PaperPattern.none
+          : paperPattern,
     );
   }
 
@@ -192,6 +202,7 @@ class NoteItem {
       color: MindNoteColor.fromKey(json['color']),
       isArchived: mindParseBool(json['isArchived']),
       isTrashed: mindParseBool(json['isTrashed']),
+      openCount: mindParseInt(json['openCount']),
       lastOpenedAt: json['lastOpenedAt']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
       createdAt: json['createdAt']?.toString(),
@@ -222,6 +233,7 @@ class NoteItem {
     MindNoteColor? color,
     bool? isArchived,
     bool? isTrashed,
+    int? openCount,
     String? lastOpenedAt,
     String? updatedAt,
     String? createdAt,
@@ -246,6 +258,7 @@ class NoteItem {
       color: color ?? this.color,
       isArchived: isArchived ?? this.isArchived,
       isTrashed: isTrashed ?? this.isTrashed,
+      openCount: openCount ?? this.openCount,
       lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
       updatedAt: updatedAt ?? this.updatedAt,
       createdAt: createdAt ?? this.createdAt,

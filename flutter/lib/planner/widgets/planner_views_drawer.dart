@@ -19,10 +19,12 @@ import 'planner_ui_helpers.dart';
 /// featuring Smart Views, Folders & Lists, Quick Add Settings, and Light/Dark theme switch.
 class PlannerViewsDrawer extends ConsumerWidget {
   final VoidCallback onClose;
+  final bool isDocked;
 
   const PlannerViewsDrawer({
     super.key,
     required this.onClose,
+    this.isDocked = false,
   });
 
   void _selectSmartView(WidgetRef ref, SmartView view) {
@@ -195,18 +197,19 @@ class PlannerViewsDrawer extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  TdPressable(
-                    onTap: onClose,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: c.bgSecondary,
+                  if (!isDocked)
+                    TdPressable(
+                      onTap: onClose,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: c.bgSecondary,
+                        ),
+                        child: Icon(LucideIcons.x, size: 15, color: c.textSecondary),
                       ),
-                      child: Icon(LucideIcons.x, size: 15, color: c.textSecondary),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -436,43 +439,45 @@ class PlannerViewsDrawer extends ConsumerWidget {
                   Divider(height: 1, color: c.separator),
                   const SizedBox(height: 12),
 
-                  // Appearance & Quick Add Settings
+                  // Appearance (phone drawer only; tablet uses DesktopSidebar) & Quick Add Settings
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'APPEARANCE',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.8,
-                            color: c.textTertiary,
+                        if (!isDocked) ...[
+                          Text(
+                            'APPEARANCE',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.8,
+                              color: c.textTertiary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        BoardSegmentedControl<ThemeMode>(
-                          value: themeMode,
-                          items: const [
-                            (
-                              value: ThemeMode.light,
-                              label: 'Light',
-                              icon: LucideIcons.sun,
-                              activeColor: null,
-                            ),
-                            (
-                              value: ThemeMode.dark,
-                              label: 'Dark',
-                              icon: LucideIcons.moon,
-                              activeColor: null,
-                            ),
-                          ],
-                          onChanged: (m) => ref
-                              .read(financeThemeModeProvider.notifier)
-                              .setMode(m),
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 8),
+                          BoardSegmentedControl<ThemeMode>(
+                            value: themeMode,
+                            items: const [
+                              (
+                                value: ThemeMode.light,
+                                label: 'Light',
+                                icon: LucideIcons.sun,
+                                activeColor: null,
+                              ),
+                              (
+                                value: ThemeMode.dark,
+                                label: 'Dark',
+                                icon: LucideIcons.moon,
+                                activeColor: null,
+                              ),
+                            ],
+                            onChanged: (m) => ref
+                                .read(financeThemeModeProvider.notifier)
+                                .setMode(m),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         TdPressable(
                           onTap: () {
                             onClose();
@@ -526,50 +531,52 @@ class PlannerViewsDrawer extends ConsumerWidget {
               ),
             ),
 
-            // Back to Home Hub footer
-            Divider(height: 1, color: c.separator),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: TdPressable(
-                onTap: () {
-                  onClose();
-                  context.go('/home');
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: c.bgSecondary,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.borderButton),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
-                        size: 15,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'Back to LifeSolver Hub',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: c.textPrimary,
+            // Back to Home Hub footer (phone drawer only; tablet uses DesktopSidebar)
+            if (!isDocked) ...[
+              Divider(height: 1, color: c.separator),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: TdPressable(
+                  onTap: () {
+                    onClose();
+                    context.go('/home');
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: c.bgSecondary,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.borderButton),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isDark ? LucideIcons.layoutGrid : LucideIcons.arrowLeft,
+                          size: 15,
+                          color: c.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Back to LifeSolver Hub',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

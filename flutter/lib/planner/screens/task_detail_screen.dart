@@ -20,9 +20,16 @@ import '../widgets/planner_ui_helpers.dart';
 /// Full-screen editor and subtask manager for a single Planner [Task],
 /// styled with the Finance Design System with inline image previews & voice dictation.
 class TaskDetailScreen extends ConsumerStatefulWidget {
-  const TaskDetailScreen({super.key, required this.initialTask});
+  const TaskDetailScreen({
+    super.key,
+    required this.initialTask,
+    this.isEmbedded = false,
+    this.onClose,
+  });
 
   final Task initialTask;
+  final bool isEmbedded;
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<TaskDetailScreen> createState() => _TaskDetailScreenState();
@@ -453,7 +460,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     try {
       await notifier.trashTask(task.id);
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (widget.isEmbedded) {
+        widget.onClose?.call();
+      } else {
+        Navigator.of(context).pop();
+      }
       showPlannerUndoSnackBar(
         context,
         message: 'Task moved to trash',
@@ -472,7 +483,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     try {
       await ref.read(tasksProvider.notifier).restoreTask(task.id);
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (widget.isEmbedded) {
+        widget.onClose?.call();
+      } else {
+        Navigator.of(context).pop();
+      }
     } catch (err) {
       if (!mounted) return;
       setState(() => _isBusyAction = false);
@@ -520,7 +535,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     try {
       await ref.read(tasksProvider.notifier).deletePermanent(task.id);
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (widget.isEmbedded) {
+        widget.onClose?.call();
+      } else {
+        Navigator.of(context).pop();
+      }
     } catch (err) {
       if (!mounted) return;
       setState(() => _isBusyAction = false);
@@ -578,6 +597,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       child: Scaffold(
         backgroundColor: c.bgPrimary,
         appBar: AppBar(
+          automaticallyImplyLeading: !widget.isEmbedded,
           backgroundColor: c.bgPrimary,
           surfaceTintColor: Colors.transparent,
           foregroundColor: c.textPrimary,
@@ -588,14 +608,20 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           actions: [
             if (_hasUnsavedText)
               Padding(
-                padding: const EdgeInsets.only(right: 10),
+                padding: const EdgeInsets.only(right: 6),
                 child: BoardButton(
                   variant: 'primary',
-                  height: 36,
+                  height: 32,
                   loading: _isSavingText,
-                  label: 'Save changes',
+                  label: 'Save',
                   onPressed: () => _saveTextChanges(task),
                 ),
+              ),
+            if (widget.isEmbedded && widget.onClose != null)
+              IconButton(
+                tooltip: 'Close panel',
+                onPressed: widget.onClose,
+                icon: Icon(LucideIcons.x, size: 18, color: c.textSecondary),
               ),
           ],
         ),

@@ -8,6 +8,7 @@ import '../providers/finance_providers.dart';
 import '../theme/finance_theme.dart';
 import '../utils/finance_categories.dart';
 import '../utils/finance_custom_meta.dart';
+import '../widgets/finance_responsive_grid.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// 1-to-1 port of Web `BillsList.tsx` for mobile Finance.
@@ -617,11 +618,10 @@ class _FinanceBillsTabState extends ConsumerState<FinanceBillsTab> {
             ),
           )
         else
-          ...visibleBills.map((bill) {
-            final meta = _resolveMeta(bill);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _BillCard(
+          FinanceResponsiveGrid(
+            children: visibleBills.map((bill) {
+              final meta = _resolveMeta(bill);
+              return _BillCard(
                 bill: bill,
                 meta: meta,
                 currency: currency,
@@ -634,9 +634,9 @@ class _FinanceBillsTabState extends ConsumerState<FinanceBillsTab> {
                 onDelete: () => _confirmDelete(bill),
                 onLogMonth: () => _openMonthLogger(bill, currency),
                 onMarkPaid: () => _handlePay(bill, currency),
-              ),
-            );
-          }),
+              );
+            }).toList(),
+          ),
       ],
     );
   }

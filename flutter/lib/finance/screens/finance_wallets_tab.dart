@@ -9,6 +9,7 @@ import '../sheets/manage_account_sheet.dart';
 import '../sheets/transfer_funds_sheet.dart';
 import '../theme/finance_theme.dart';
 import '../utils/finance_custom_meta.dart';
+import '../widgets/finance_responsive_grid.dart';
 import '../widgets/finance_ui_primitives.dart';
 
 /// 1-to-1 port of Web `WalletsPanel.tsx` for mobile Finance, with compact expandable rows.
@@ -185,14 +186,12 @@ class _FinanceWalletsTabState extends ConsumerState<FinanceWalletsTab> {
             ),
           )
         else
-          FinanceGlassCard(
-            borderRadius: 20,
-            padding: EdgeInsets.zero,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: List.generate(activeWallets.length, (idx) {
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isMultiCol = constraints.maxWidth >= 500;
+              final walletCards = List.generate(activeWallets.length, (idx) {
                 final acc = activeWallets[idx];
-                final isExpanded = _expandedWalletIds.contains(acc.id);
+                final isExpanded = isMultiCol || _expandedWalletIds.contains(acc.id);
                 final meta = FinanceCustomMetaStore.getAccountVisualMeta(acc.id);
                 final cardImgBytes = _decodeDataUrl(meta.customCardImageDataUrl);
                 final iconImgBytes = _decodeDataUrl(meta.customIconDataUrl);
@@ -202,9 +201,10 @@ class _FinanceWalletsTabState extends ConsumerState<FinanceWalletsTab> {
                     ? ((creditUsed / creditLimit) * 100).round().clamp(0, 100)
                     : 0;
 
-                return Column(
+                final inner = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (!isMultiCol)
                     // ── Compact Wallet Row with Down Chevron (∨) ──
                     TdPressable(
                       onTap: () => _toggleWallet(acc.id),
@@ -567,7 +567,7 @@ class _FinanceWalletsTabState extends ConsumerState<FinanceWalletsTab> {
                       ),
                     ),
 
-                    if (idx < activeWallets.length - 1)
+                    if (!isMultiCol && idx < activeWallets.length - 1)
                       Padding(
                         padding: const EdgeInsets.only(left: 64, right: 14),
                         child: Divider(
@@ -578,8 +578,32 @@ class _FinanceWalletsTabState extends ConsumerState<FinanceWalletsTab> {
                       ),
                   ],
                 );
-              }),
-            ),
+
+                if (isMultiCol) {
+                  return FinanceGlassCard(
+                    borderRadius: 20,
+                    padding: const EdgeInsets.only(top: 12),
+                    child: inner,
+                  );
+                }
+                return inner;
+              });
+
+              if (isMultiCol) {
+                return FinanceResponsiveGrid(
+                  spacing: 12,
+                  children: walletCards,
+                );
+              }
+              return FinanceGlassCard(
+                borderRadius: 20,
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: walletCards,
+                ),
+              );
+            },
           ),
       ],
     );

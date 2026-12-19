@@ -51,11 +51,7 @@ class _FinanceSavingsTabState extends ConsumerState<FinanceSavingsTab> {
         ? overallProgress.toStringAsFixed(0)
         : overallProgress.toStringAsFixed(1);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // ── Satin Teal/Emerald Total Saved SpotlightCard ──
-        SpotlightCard(
+    final totalSavedCard = SpotlightCard(
           spotlightColor: c.teal.withValues(alpha: 0.16),
           borderRadius: 24,
           borderColor: c.teal.withValues(alpha: 0.22),
@@ -188,9 +184,11 @@ class _FinanceSavingsTabState extends ConsumerState<FinanceSavingsTab> {
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
+        );
 
+    final potsSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         // ── Savings Pots List ──
         if (isLoading)
           Column(
@@ -283,7 +281,7 @@ class _FinanceSavingsTabState extends ConsumerState<FinanceSavingsTab> {
         else
           LayoutBuilder(
             builder: (ctx, constraints) {
-              final twoCol = constraints.maxWidth >= 680;
+              final twoCol = constraints.maxWidth >= 420;
               final spacing = 12.0;
               final itemW = twoCol
                   ? (constraints.maxWidth - spacing) / 2
@@ -313,6 +311,29 @@ class _FinanceSavingsTabState extends ConsumerState<FinanceSavingsTab> {
             },
           ),
       ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 640) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 4, child: totalSavedCard),
+              const SizedBox(width: 16),
+              Expanded(flex: 8, child: potsSection),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            totalSavedCard,
+            const SizedBox(height: 14),
+            potsSection,
+          ],
+        );
+      },
     );
   }
 

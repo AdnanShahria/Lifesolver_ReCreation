@@ -24,6 +24,7 @@ class PlannerActionDock extends StatelessWidget {
   final bool isTrashView;
   final bool hasTrashTasks;
   final VoidCallback? onEmptyTrash;
+  final bool showMenuButton;
 
   const PlannerActionDock({
     super.key,
@@ -41,6 +42,7 @@ class PlannerActionDock extends StatelessWidget {
     this.isTrashView = false,
     this.hasTrashTasks = false,
     this.onEmptyTrash,
+    this.showMenuButton = true,
   });
 
   @override
@@ -135,43 +137,46 @@ class PlannerActionDock extends StatelessWidget {
     }
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: showMenuButton
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.center,
       children: [
-        // Left circular drawer trigger for Lists & Folders
-        TdPressable(
-          onTap: onOpenSidebar,
-          child: Tooltip(
-            message: 'Lists & Folders',
-            child: ClipOval(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: c.pillSurfaceGradient,
-                    border: Border.all(
-                      color: c.isDark
-                          ? c.glassCardBorder
-                          : Colors.white.withValues(alpha: 0.78),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
+        if (showMenuButton)
+          // Left circular drawer trigger for Lists & Folders
+          TdPressable(
+            onTap: onOpenSidebar,
+            child: Tooltip(
+              message: 'Lists & Folders',
+              child: ClipOval(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: c.pillSurfaceGradient,
+                      border: Border.all(
                         color: c.isDark
-                            ? Colors.black.withValues(alpha: 0.55)
-                            : const Color(0x240F172A),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
+                            ? c.glassCardBorder
+                            : Colors.white.withValues(alpha: 0.78),
                       ),
-                    ],
+                      boxShadow: [
+                        BoxShadow(
+                          color: c.isDark
+                              ? Colors.black.withValues(alpha: 0.55)
+                              : const Color(0x240F172A),
+                          blurRadius: 20,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Icon(LucideIcons.menu, size: 18, color: c.textPrimary),
                   ),
-                  child: Icon(LucideIcons.menu, size: 18, color: c.textPrimary),
                 ),
               ),
             ),
           ),
-        ),
 
         // Right contextual glass toolbar
         Flexible(

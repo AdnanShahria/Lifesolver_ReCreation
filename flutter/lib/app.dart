@@ -52,11 +52,12 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
           ref.invalidate(financeAnalyticsProvider);
         }
       },
-      onIdsRemapped: (remappedIds) {
-        if (!mounted || remappedIds.isEmpty) return;
+      onIdsRemapped: (remappedIds) async {
+        if (remappedIds.isEmpty) return;
         for (final entry in remappedIds.entries) {
-          unawaited(MindLocalCache.remapNoteId(entry.key, entry.value));
+          await MindLocalCache.remapNoteId(entry.key, entry.value);
         }
+        if (!mounted) return;
         final selectedFolderId = ref.read(mindSelectedFolderIdProvider);
         if (selectedFolderId != null &&
             remappedIds.containsKey(selectedFolderId)) {

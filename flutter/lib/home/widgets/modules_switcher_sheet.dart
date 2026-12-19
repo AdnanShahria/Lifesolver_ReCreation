@@ -78,7 +78,7 @@ void showModulesSwitcherSheet(
       sub: 'AI command center',
       icon: LucideIcons.sparkles,
       color: Color(0xFF9333EA),
-      route: '/module/copilot',
+      route: '/copilot',
     ),
   ];
 

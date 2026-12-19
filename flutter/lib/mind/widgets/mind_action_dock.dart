@@ -27,6 +27,7 @@ class MindActionDock extends StatelessWidget {
     this.isTrashView = false,
     this.hasTrashNotes = false,
     this.onEmptyTrash,
+    this.showFoldersButton = true,
   });
 
   final MindLayoutMode layoutMode;
@@ -42,6 +43,7 @@ class MindActionDock extends StatelessWidget {
   final bool isTrashView;
   final bool hasTrashNotes;
   final VoidCallback? onEmptyTrash;
+  final bool showFoldersButton;
 
   @override
   Widget build(BuildContext context) {
@@ -107,33 +109,36 @@ class MindActionDock extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: showFoldersButton
+            ? MainAxisAlignment.spaceBetween
+            : MainAxisAlignment.center,
         children: [
-          TdPressable(
-            onTap: onOpenFolders,
-            child: Tooltip(
-              message: 'Study Folders',
-              child: ClipOval(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: c.pillSurfaceGradient,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: c.glassCardBorder),
-                    ),
-                    child: Icon(
-                      LucideIcons.folderTree,
-                      size: 18,
-                      color: c.textPrimary,
+          if (showFoldersButton)
+            TdPressable(
+              onTap: onOpenFolders,
+              child: Tooltip(
+                message: 'Study Folders',
+                child: ClipOval(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        gradient: c.pillSurfaceGradient,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.glassCardBorder),
+                      ),
+                      child: Icon(
+                        LucideIcons.folderTree,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: BackdropFilter(

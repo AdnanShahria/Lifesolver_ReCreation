@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, asc, sql } from 'drizzle-orm';
+import { eq, and, asc, desc, sql } from 'drizzle-orm';
 import { getDb } from '../_core/db';
-import { noteFoldersTable, notesTable, mindFilesTable } from '@lifesolver/database';
+import { noteFoldersTable, notesTable, mindFilesTable, mcqsTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import { assertOwnedNoteFolder, hasNoteFolderCycle } from '../_core/ownership';
@@ -33,7 +33,7 @@ mindFoldersRoute.get('/', async (c) => {
     const userId = c.get('userId')!;
     const db = getDb(c.env);
 
-    const [folders, counts] = await Promise.all([
+    const [folders, counts, mcqCounts] = await Promise.all([
       db
         .select()
         .from(noteFoldersTable)
@@ -48,12 +48,26 @@ mindFoldersRoute.get('/', async (c) => {
         .from(notesTable)
         .where(and(eq(notesTable.userId, userId), eq(notesTable.isTrashed, 0)))
         .groupBy(notesTable.folderId)
+        .all(),
+      db
+        .select({
+          folderId: mcqsTable.folderId,
+          count: sql<number>`COUNT(*)`
+        })
+        .from(mcqsTable)
+        .where(eq(mcqsTable.userId, userId))
+        .groupBy(mcqsTable.folderId)
         .all()
     ]);
 
     const countMap = new Map<string, number>();
     for (const row of counts) {
       if (row.folderId) countMap.set(row.folderId, Number(row.count));
+    }
+
+    const mcqCountMap = new Map<string, number>();
+    for (const row of mcqCounts) {
+      if (row.folderId) mcqCountMap.set(row.folderId, Number(row.count));
     }
 
     const childrenByParent = new Map<string, string[]>();
@@ -79,10 +93,27 @@ mindFoldersRoute.get('/', async (c) => {
       return total;
     };
 
+    const recursiveMcqMemo = new Map<string, number>();
+    const computeRecursiveMcqCount = (folderId: string, visited: Set<string>): number => {
+      const cached = recursiveMcqMemo.get(folderId);
+      if (cached !== undefined) return cached;
+      if (visited.has(folderId)) return 0;
+      visited.add(folderId);
+
+      let total = mcqCountMap.get(folderId) ?? 0;
+      for (const childId of childrenByParent.get(folderId) ?? []) {
+        total += computeRecursiveMcqCount(childId, visited);
+      }
+      recursiveMcqMemo.set(folderId, total);
+      return total;
+    };
+
     return jsonOk(c, {
       folders: folders.map((f) => {
         const directNoteCount = countMap.get(f.id) ?? 0;
         const noteCount = computeRecursiveCount(f.id, new Set<string>());
+        const directMcqCount = mcqCountMap.get(f.id) ?? 0;
+        const mcqCount = computeRecursiveMcqCount(f.id, new Set<string>());
         return {
           id: f.id,
           name: f.name,
@@ -93,6 +124,8 @@ mindFoldersRoute.get('/', async (c) => {
           isCollapsed: Boolean(f.isCollapsed),
           noteCount,
           directNoteCount,
+          mcqCount,
+          directMcqCount,
           createdAt: f.createdAt ?? new Date().toISOString()
         };
       })
@@ -250,7 +283,7 @@ mindFoldersRoute.delete('/:id', async (c) => {
       return jsonError(c, 'Folder not found', 'NOT_FOUND', 404);
     }
 
-    // Re-parent nested child folders, notes, and files up one level
+    // Re-parent nested child folders, notes, files, and MCQs up one level
     const fallbackParent = existing.parentFolderId ?? null;
     await Promise.all([
       db
@@ -264,7 +297,11 @@ mindFoldersRoute.delete('/:id', async (c) => {
       db
         .update(mindFilesTable)
         .set({ folderId: fallbackParent })
-        .where(and(eq(mindFilesTable.userId, userId), eq(mindFilesTable.folderId, id)))
+        .where(and(eq(mindFilesTable.userId, userId), eq(mindFilesTable.folderId, id))),
+      db
+        .update(mcqsTable)
+        .set({ folderId: fallbackParent })
+        .where(and(eq(mcqsTable.userId, userId), eq(mcqsTable.folderId, id)))
     ]);
 
     await db

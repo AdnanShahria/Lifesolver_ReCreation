@@ -35,7 +35,7 @@ class SyncEngine extends ChangeNotifier {
   Timer? _periodicTimer;
   Timer? _remotePollTimer;
   Future<void> Function(Set<String> domains)? _onDomainsSynced;
-  void Function(Map<String, String> remappedIds)? _onIdsRemapped;
+  FutureOr<void> Function(Map<String, String> remappedIds)? _onIdsRemapped;
   Future<void> Function()? _onAfterFlush;
 
   final Map<String, String> _idMap = {};
@@ -181,7 +181,7 @@ class SyncEngine extends ChangeNotifier {
 
   Future<void> init({
     Future<void> Function(Set<String> domains)? onDomainsSynced,
-    void Function(Map<String, String> remappedIds)? onIdsRemapped,
+    FutureOr<void> Function(Map<String, String> remappedIds)? onIdsRemapped,
     Future<void> Function()? onAfterFlush,
   }) async {
     if (onDomainsSynced != null) {
@@ -220,7 +220,7 @@ class SyncEngine extends ChangeNotifier {
   }
 
   void setOnIdsRemapped(
-    void Function(Map<String, String> remappedIds)? callback,
+    FutureOr<void> Function(Map<String, String> remappedIds)? callback,
   ) {
     _onIdsRemapped = callback;
   }
@@ -480,7 +480,7 @@ class SyncEngine extends ChangeNotifier {
 
       if (newlyMapped.isNotEmpty) {
         await OfflineStore.saveIdMap(_idMap);
-        _onIdsRemapped?.call(Map<String, String>.from(newlyMapped));
+        await _onIdsRemapped?.call(Map<String, String>.from(newlyMapped));
       }
 
       await OfflineStore.saveOutbox(queue);
