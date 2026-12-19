@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../_core/responsive.dart';
 import '../finance/models/bill.dart';
 import '../finance/models/budget.dart';
 import '../finance/models/financial_account.dart';
@@ -35,6 +36,7 @@ import '../finance/widgets/finance_action_dock.dart';
 import '../finance/widgets/finance_top_nav.dart';
 import '../finance/widgets/finance_ui_primitives.dart';
 import '../finance/widgets/finance_views_drawer.dart';
+import 'widgets/desktop_sidebar.dart';
 import 'widgets/modules_switcher_sheet.dart';
 
 /// Hosts the full 9-tab Finance mobile experience matching Web `FinancePage.tsx`
@@ -265,6 +267,8 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
           final viewInsetBottom = mq.viewInsets.bottom;
           final screenWidth = mq.size.width;
           final screenHeight = mq.size.height;
+          final isTablet = isTabletOrDesktop(context);
+          final isFullDesktop = isWideDesktop(context);
           final drawerWidth = (screenWidth * 0.78).clamp(250.0, 310.0);
 
           const bottomNavHeight = 58.0;
@@ -272,8 +276,28 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
           final actionDockBottom =
               _isSearchOpen && viewInsetBottom > 0
                   ? viewInsetBottom + 10.0
-                  : bottomNavHeight + floatingBottomOffset + 10.0;
-          final bottomClearance = bottomNavHeight + floatingBottomOffset + 76.0;
+                  : (isTablet
+                      ? floatingBottomOffset + 6.0
+                      : bottomNavHeight + floatingBottomOffset + 10.0);
+          final bottomClearance = isTablet
+              ? floatingBottomOffset + 76.0
+              : bottomNavHeight + floatingBottomOffset + 76.0;
+
+          final mainFinanceStack = _buildMainFinanceStack(
+            themedCtx: themedCtx,
+            activeTab: activeTab,
+            overdueBillsCount: overdueBillsCount,
+            activeLoansCount: activeLoansCount,
+            bottomClearance: bottomClearance,
+            actionDockBottom: actionDockBottom,
+            floatingBottomOffset: floatingBottomOffset,
+            screenHeight: screenHeight,
+            viewInsetBottom: viewInsetBottom,
+            currency: currency,
+            ledgerSubMode: ledgerSubMode,
+            ledgerFilterActive: ledgerFilterActive,
+            isTablet: isTablet,
+          );
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle(
@@ -300,7 +324,38 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
  child: Scaffold(
               backgroundColor: c.canvasBg,
               resizeToAvoidBottomInset: false,
-              body: AnimatedBuilder(
+              body: isTablet
+                  ? Row(
+                      children: [
+                        const DesktopSidebar(currentVertical: 'finance'),
+                        SizedBox(
+                          width: isFullDesktop ? 236 : 200,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                right: BorderSide(color: c.separator),
+                              ),
+                            ),
+                            child: FinanceViewsDrawer(
+                              activeTab: activeTab,
+                              onSelectTab: _selectTab,
+                              overdueBillsCount: overdueBillsCount,
+                              activeLoansCount: activeLoansCount,
+                              onClose: null,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1200),
+                              child: mainFinanceStack,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : AnimatedBuilder(
                 animation: _menuAnim,
                 builder: (animCtx, mainChild) {
                   final t = _menuAnim.value;
@@ -384,7 +439,32 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                     ],
                   );
                 },
-                child: Stack(
+                  child: mainFinanceStack,
+                ),
+            ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMainFinanceStack({
+    required BuildContext themedCtx,
+    required FinanceTab activeTab,
+    required int overdueBillsCount,
+    required int activeLoansCount,
+    required double bottomClearance,
+    required double actionDockBottom,
+    required double floatingBottomOffset,
+    required double screenHeight,
+    required double viewInsetBottom,
+    required String currency,
+    required int ledgerSubMode,
+    required bool ledgerFilterActive,
+    required bool isTablet,
+  }) {
+    return Stack(
                   children: [
                     // ── Main Content Column (Sticky TopNav + Swipeable PageView) ──
                     Column(
@@ -593,31 +673,25 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       ),
                     ),
 
-                    // ── Floating Pill Bottom Navigation Dock (#1 + #3) ──
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: floatingBottomOffset,
-                      child: _MobileBottomNavDock(
-                        onHome: () => context.go('/home'),
-                        onPlanner: () => context.go('/planner'),
-                        onMind: () => context.go('/mind'),
-                        onModules: () => showModulesSwitcherSheet(
-                          themedCtx,
-                          ref,
-                          currentModuleKey: 'finance',
+                    // ── Floating Pill Bottom Navigation Dock (phones only; tablets use DesktopSidebar) ──
+                    if (!isTablet)
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: floatingBottomOffset,
+                        child: _MobileBottomNavDock(
+                          onHome: () => context.go('/home'),
+                          onPlanner: () => context.go('/planner'),
+                          onMind: () => context.go('/mind'),
+                          onModules: () => showModulesSwitcherSheet(
+                            themedCtx,
+                            ref,
+                            currentModuleKey: 'finance',
+                          ),
                         ),
                       ),
-                    ),
                   ],
-                ),
-              ),
-            ),
-            ),
-          );
-        },
-      ),
-    );
+                );
   }
 }
 

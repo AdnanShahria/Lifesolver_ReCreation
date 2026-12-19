@@ -7,6 +7,7 @@ import { applyDocumentChromeColors } from './_core/pwa/themeColorConfig';
 import { OfflineSyncBanner } from './_core/pwa/OfflineSyncBanner';
 import { FocusProvider } from './Focus/context/FocusContext';
 import { BenchoFocusMiniDock } from './Focus/components/BenchoFocusMiniDock';
+import { CopilotOmnibar } from './Copilot/CopilotOmnibar';
 
 const loadLandingPage = () =>
   import('./Landing/LandingPage').then((m) => ({ default: m.LandingPage }));
@@ -22,6 +23,8 @@ const loadMindPage = () =>
   import('./Mind/MindPage').then((m) => ({ default: m.MindPage }));
 const loadFocusPage = () =>
   import('./Focus/FocusPage').then((m) => ({ default: m.FocusPage }));
+const loadCopilotPage = () =>
+  import('./Copilot/CopilotPage').then((m) => ({ default: m.CopilotPage }));
 const loadSuperAdminPage = () =>
   import('./Admin').then((m) => ({ default: m.SuperAdminPage }));
 const loadSettingsPage = () =>
@@ -36,6 +39,7 @@ const FinancePage = lazy(loadFinancePage);
 const PlannerPage = lazy(loadPlannerPage);
 const MindPage = lazy(loadMindPage);
 const FocusPage = lazy(loadFocusPage);
+const CopilotPage = lazy(loadCopilotPage);
 const SuperAdminPage = lazy(loadSuperAdminPage);
 const SettingsPage = lazy(loadSettingsPage);
 const VerticalPlaceholderPage = lazy(loadVerticalPlaceholderPage);
@@ -51,6 +55,7 @@ export function prefetchRoute(path: string): void {
   else if (clean.startsWith('/mind')) void loadMindPage();
   else if (clean.startsWith('/finance')) void loadFinancePage();
   else if (clean.startsWith('/focus')) void loadFocusPage();
+  else if (clean.startsWith('/copilot')) void loadCopilotPage();
   else if (clean.startsWith('/dashboard')) void loadQuickDashboardView();
   else if (clean.startsWith('/settings')) void loadSettingsPage();
   else if (clean.startsWith('/admin') || clean.startsWith('/sysadmin')) void loadSuperAdminPage();
@@ -167,7 +172,12 @@ function AppRoutes() {
         <Route path="/network" element={<VerticalPlaceholderPage />} />
 
         {/* ── Vertical 8: Copilot OS ── */}
-        <Route path="/copilot" element={<VerticalPlaceholderPage />} />
+        <Route
+          path="/copilot"
+          element={
+            isAuthenticated ? <CopilotPage /> : <Navigate to="/auth?mode=login" replace />
+          }
+        />
 
         {/* ── System & Utilities ── */}
         <Route
@@ -203,6 +213,7 @@ export default function App() {
       <FocusProvider>
         <RouteChromeSync />
         <AppRoutes />
+        <CopilotOmnibar />
         <BenchoFocusMiniDock />
         <OfflineSyncBanner />
       </FocusProvider>

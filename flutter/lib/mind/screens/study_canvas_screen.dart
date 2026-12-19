@@ -14,6 +14,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
+import '../../_core/offline/session_state_store.dart';
 import '../../_core/offline/sync_engine.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../finance/theme/finance_theme.dart';
@@ -29,6 +30,7 @@ import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
 import '../services/mind_local_cache.dart';
+import '../services/mind_media_sync.dart';
 import '../widgets/mind_ui_library.dart';
 
 const double _kPageVerticalSpacing = 18.0;
@@ -45,9 +47,14 @@ const List<Color> _kCommentPinColors = [
 /// with PDF raster import & annotation, two-finger pinch zoom, sticky comment pins,
 /// Page Outline & Bookmarks navigator, and independent 2-way Paper/Surround themes.
 class StudyCanvasScreen extends ConsumerStatefulWidget {
-  const StudyCanvasScreen({super.key, required this.initialNote});
+  const StudyCanvasScreen({
+    super.key,
+    required this.initialNote,
+    this.initialPageIndex,
+  });
 
   final NoteItem initialNote;
+  final int? initialPageIndex;
 
   @override
   ConsumerState<StudyCanvasScreen> createState() => _StudyCanvasScreenState();
@@ -64,7 +71,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   final StudyCanvasHistory _history = StudyCanvasHistory();
   final ImagePicker _imagePicker = ImagePicker();
 
-  StudyToolType _tool = StudyToolType.fountainPen;
+  StudyToolType _tool = StudyToolType.ballpointPen;
   Color _inkColor = kStudyInkColors[0];
   Color _highlighterColor = kStudyHighlighterColors[0];
   double _penSize = 4.5;
@@ -94,10 +101,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   final Map<int, PointerDeviceKind> _activePointers = {};
   int? _drawingPointerId;
 
-  // Study timer stopwatch
-  bool _studyTimerRunning = false;
-  int _studySeconds = 0;
-  Timer? _studyTicker;
+  // Focus prompt trigger (single unified timer via StudyFocusCornerPrompt)
+  final ValueNotifier<int> _focusPromptTrigger = ValueNotifier<int>(0);
 
   // Save & UI state
   Timer? _autoSaveTimer;
@@ -122,7 +127,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     _note = widget.initialNote;
     _ownerId = ref.read(authProvider).valueOrNull?.user?.id;
     _doc = _note.parseStudyDocument();
-    _activePageIndex = _doc.activePageIndex.clamp(0, _doc.pages.length - 1);
+    _activePageIndex = (widget.initialPageIndex ?? _doc.activePageIndex)
+        .clamp(0, _doc.pages.length - 1);
+    _doc.activePageIndex = _activePageIndex;
+    SessionStateStore.update(
+      openNoteId: _note.id,
+      openNoteType: 'study_canvas',
+      openNotePageIndex: _activePageIndex,
+    );
     _titleController = TextEditingController(text: _note.title);
     _transformCtrl.addListener(_onTransformChanged);
     _scrollCtrl.addListener(_onCanvasScrolled);
@@ -195,7 +207,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      SessionStateStore.update(
+        openNoteId: _note.id,
+        openNoteType: 'study_canvas',
+        openNotePageIndex: _activePageIndex,
+        immediate: true,
+      );
       if (_isDirty) {
         unawaited(_saveLocalNow(pendingCloudSync: true));
       }
@@ -214,7 +233,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       unawaited(_saveLocalNow(pendingCloudSync: true));
     }
     _shapePreviewTimer?.cancel();
-    _studyTicker?.cancel();
+    _focusPromptTrigger.dispose();
     _transformCtrl.removeListener(_onTransformChanged);
     _transformCtrl.dispose();
     _scrollCtrl.removeListener(_onCanvasScrolled);
@@ -259,6 +278,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         _activePageIndex = detectedIndex;
         _doc.activePageIndex = detectedIndex;
       });
+      SessionStateStore.update(openNotePageIndex: detectedIndex);
     }
   }
 
@@ -373,16 +393,18 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       final rawCanvas = _doc.toJson();
       final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(
         rawCanvas,
-        uploadMedia: (bytes, filename, mimeType) async {
-          final res = await ref.read(mindApiServiceProvider).uploadStudyFile(
-                bytes: bytes,
-                filename: filename,
-                mimeType: mimeType,
-                folderId: _note.folderId,
-                noteId: _note.id,
-              );
-          return res.url.isNotEmpty ? res.url : null;
-        },
+        uploadMedia: SyncEngine.instance.isOffline
+            ? null
+            : (bytes, filename, mimeType) async {
+                final res = await ref.read(mindApiServiceProvider).uploadStudyFile(
+                      bytes: bytes,
+                      filename: filename,
+                      mimeType: mimeType,
+                      folderId: _note.folderId,
+                      noteId: _note.id,
+                    );
+                return res.url.isNotEmpty ? res.url : null;
+              },
       );
       if (dehydrated.uploadedUrls.isNotEmpty) {
         for (final page in _doc.pages) {
@@ -425,24 +447,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     }
   }
 
-  void _toggleStudyTimer() {
-    HapticFeedback.selectionClick();
-    if (_studyTimerRunning) {
-      _studyTicker?.cancel();
-      setState(() => _studyTimerRunning = false);
-    } else {
-      _studyTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() => _studySeconds++);
-      });
-      setState(() => _studyTimerRunning = true);
-    }
-  }
-
-  String _formatDuration(int totalSeconds) {
-    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
-    final s = (totalSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
+  // Single unified timer lives in StudyFocusCornerPrompt (focusEngineProvider).
 
   // ── Pointer Handling (Drawing, Erasing, Lasso, Shape Snap, Laser, Comment) ─
 
@@ -555,10 +560,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       colorValue: _activeToolColor.toARGB32(),
       size: _activeToolSize,
       points: [StudyPoint(pos.dx, pos.dy, pressure)],
-      pressureEnabled: _tool == StudyToolType.fountainPen,
+      pressureEnabled: false,
       smoothing: _tool == StudyToolType.shapePen ? 0.0 : 0.58,
       streamline: _tool == StudyToolType.shapePen ? 0.0 : 0.58,
-      thinning: _tool == StudyToolType.fountainPen ? 0.48 : 0.0,
+      thinning: 0.0,
     );
 
     setState(() {
@@ -1035,23 +1040,32 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         maxWidth: 1920,
       );
       if (picked == null || !mounted) return;
-      final bytes = await picked.readAsBytes();
-      String src;
-      try {
-        src = await ref.read(mindApiServiceProvider).uploadImage(
-              bytes: bytes,
-              filename:
-                  picked.name.isNotEmpty ? picked.name : 'study_diagram.jpg',
-            );
-      } catch (_) {
-        src = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-        await StudyImageCache.loadAndCache(src, predecodedBytes: bytes);
-      }
+      final rawBytes = await picked.readAsBytes();
+      final compressed = await MindLocalCache.compressRasterPage(rawBytes);
+      final imgId = 'img_${DateTime.now().microsecondsSinceEpoch}';
+      final ext = compressed.mimeType == 'image/webp' ? 'webp' : 'png';
+      final src =
+          'data:${compressed.mimeType};base64,${base64Encode(compressed.bytes)}';
+      await MindLocalCache.saveMedia(imgId, src);
+      await StudyImageCache.loadAndCache(src, predecodedBytes: compressed.bytes);
+      await MindLocalCache.enqueueMediaUpload(
+        PendingMediaUpload(
+          id: 'img_$imgId',
+          noteId: _note.id,
+          ownerId: _ownerId,
+          folderId: _note.folderId,
+          kind: 'page_image',
+          mediaId: imgId,
+          filename: '$imgId.$ext',
+          mimeType: compressed.mimeType,
+        ),
+      );
+      unawaited(MindMediaSyncWorker.instance.drainQueue());
       if (!mounted) return;
       setState(() {
         _activePage.images.add(
           StudyImageBox(
-            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            id: imgId,
             urlOrBase64: src,
             x: 100,
             y: 120,
@@ -1104,6 +1118,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       setState(() => _isImportingPdf = true);
 
       final importedPages = <StudyPage>[];
+      final queuedPageMedia = <({String imgId, String mimeType})>[];
+      Uint8List? firstThumbBytes;
       int pdfIdx = 0;
       final baseTs = DateTime.now().microsecondsSinceEpoch;
 
@@ -1112,8 +1128,15 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         pdfIdx++;
         final pngBytes = await raster.toPng();
         final compressed = await MindLocalCache.compressRasterPage(pngBytes);
+        final imgId = '${baseTs}_pdf_img_$pdfIdx';
         final dataUri =
             'data:${compressed.mimeType};base64,${base64Encode(compressed.bytes)}';
+        await MindLocalCache.saveMedia(imgId, dataUri);
+        queuedPageMedia.add((imgId: imgId, mimeType: compressed.mimeType));
+        if (pdfIdx == 1) {
+          firstThumbBytes =
+              await MindLocalCache.generateThumbnail(compressed.bytes);
+        }
         await StudyImageCache.loadAndCache(
           dataUri,
           predecodedBytes: compressed.bytes,
@@ -1134,7 +1157,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             outlineTitle: 'PDF Page $pdfIdx',
             images: [
               StudyImageBox(
-                id: '${baseTs}_pdf_img_$pdfIdx',
+                id: imgId,
                 urlOrBase64: dataUri,
                 x: 0,
                 y: 0,
@@ -1192,29 +1215,61 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         if (mounted) _jumpToPage(jumpTarget);
       });
 
-      // Upload original PDF to R2/database and sync canvas immediately
-      final bytesForUpload = pdfBytes;
+      // Queue original PDF, thumbnail, and page images offline-first for background R2 upload
       final fileNameForUpload =
           picked.name.isNotEmpty ? picked.name : 'study_document.pdf';
-      try {
-        final uploaded = await ref
-            .read(mindApiServiceProvider)
-            .uploadStudyFile(
-              bytes: bytesForUpload,
-              filename: fileNameForUpload,
-              mimeType: 'application/pdf',
+      final rawPdfPath =
+          await MindLocalCache.saveRawFile(fileNameForUpload, pdfBytes);
+      if (rawPdfPath != null) {
+        await MindLocalCache.enqueueMediaUpload(
+          PendingMediaUpload(
+            id: 'pdf_${_note.id}_$baseTs',
+            noteId: _note.id,
+            ownerId: _ownerId,
+            folderId: _note.folderId,
+            kind: 'pdf',
+            localFilePath: rawPdfPath,
+            filename: fileNameForUpload,
+            mimeType: 'application/pdf',
+          ),
+        );
+      }
+      if (firstThumbBytes != null && firstThumbBytes.isNotEmpty) {
+        final savedThumb =
+            await MindLocalCache.saveThumbnail(_note.id, firstThumbBytes);
+        if (savedThumb != null) {
+          await MindLocalCache.enqueueMediaUpload(
+            PendingMediaUpload(
+              id: 'thumb_${_note.id}_$baseTs',
+              noteId: _note.id,
+              ownerId: _ownerId,
               folderId: _note.folderId,
-              noteId: SyncEngine.instance.resolveServerId(_note.id),
-            )
-            .timeout(const Duration(seconds: 25));
-        if (mounted && uploaded.url.isNotEmpty) {
-          _doc.sourcePdfUrl = uploaded.url;
+              kind: 'thumbnail',
+              localFilePath: savedThumb.path,
+              filename: '${_note.id}_thumb.webp',
+              mimeType: 'image/webp',
+            ),
+          );
         }
-      } catch (_) {
-        // Offline / storage-optional: rasterized pages already embedded cleanly
+      }
+      for (final media in queuedPageMedia) {
+        final ext = media.mimeType == 'image/webp' ? 'webp' : 'png';
+        await MindLocalCache.enqueueMediaUpload(
+          PendingMediaUpload(
+            id: 'img_${media.imgId}',
+            noteId: _note.id,
+            ownerId: _ownerId,
+            folderId: _note.folderId,
+            kind: 'page_image',
+            mediaId: media.imgId,
+            filename: '${media.imgId}.$ext',
+            mimeType: media.mimeType,
+          ),
+        );
       }
       if (mounted) {
-        unawaited(_saveNow(silent: true));
+        unawaited(_saveLocalNow(pendingCloudSync: true));
+        unawaited(MindMediaSyncWorker.instance.drainQueue());
       }
 
       if (themedCtx.mounted) {
@@ -1941,6 +1996,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           canPop: false,
           onPopInvokedWithResult: (didPop, _) async {
             if (didPop) return;
+            SessionStateStore.update(clearOpenNote: true, immediate: true);
             if (_isDirty) await _saveNow();
             if (themedCtx.mounted) Navigator.of(themedCtx).pop(_note);
           },
@@ -1951,18 +2007,22 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                 children: [
                   Column(
                     children: [
-                      // ── Top Studio HUD ─────────────────────────────────
+                      // ── Minimal GoodNotes-Style Top Header ───────────────
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
                         child: FinanceGlassPill(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
-                            vertical: 5,
+                            vertical: 4,
                           ),
                           child: Row(
                             children: [
                               TdPressable(
                                 onTap: () async {
+                                  SessionStateStore.update(
+                                    clearOpenNote: true,
+                                    immediate: true,
+                                  );
                                   if (_isDirty) await _saveNow();
                                   if (themedCtx.mounted) {
                                     Navigator.of(themedCtx).pop(_note);
@@ -1979,10 +2039,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                               ),
                               const SizedBox(width: 4),
                               Expanded(
-                                flex: 2,
                                 child: TextField(
                                   controller: _titleController,
                                   onChanged: (_) => _scheduleAutoSave(),
+                                  maxLines: 1,
                                   style: FinanceTypography.display(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
@@ -2000,373 +2060,41 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                flex: isWide ? 5 : 3,
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (isWide) ...[
-                                        BenchoLiquidToggle(
-                                          value: stylusOnly,
-                                          onChanged: (v) {
-                                            ref
-                                                .read(mindStylusOnlyProvider.notifier)
-                                                .state = v;
-                                          },
-                                          label: 'Palm Reject',
-                                          icon: LucideIcons.hand,
-                                          activeColor: c.sky,
-                                        ),
-                                        const SizedBox(width: 6),
-                                      ],
-
-                                      // Page Outline & Bookmarks Drawer Trigger
-                                      Tooltip(
-                                        message: 'Outline / Bookmarks',
-                                        child: TdPressable(
-                                          onTap: () => _openPageOutlineSheet(themedCtx),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: bookmarkedCount > 0
-                                                  ? c.amberSoft
-                                                  : c.bgSecondary,
-                                              borderRadius: BorderRadius.circular(999),
-                                              border: Border.all(
-                                                color: bookmarkedCount > 0
-                                                    ? c.amber.withValues(alpha: 0.45)
-                                                    : c.borderButton,
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  LucideIcons.panelLeft,
-                                                  size: 13,
-                                                  color: bookmarkedCount > 0
-                                                      ? c.amber
-                                                      : c.textSecondary,
-                                                ),
-                                                if (isWide) ...[
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    'Outline',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.w600,
-                                                      color: c.textPrimary,
-                                                    ),
-                                                  ),
-                                                ],
-                                                if (bookmarkedCount > 0) ...[
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    '$bookmarkedCount★',
-                                                    style: TextStyle(
-                                                      fontSize: 10.5,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: c.amber,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
+                              if (_isImportingPdf || _isSaving || _pendingCloudSync) ...[
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message: _isImportingPdf
+                                      ? 'Importing PDF...'
+                                      : (_isSaving
+                                          ? 'Saving...'
+                                          : 'Saved locally · pending cloud sync'),
+                                  child: _isImportingPdf || _isSaving
+                                      ? SizedBox(
+                                          width: 13,
+                                          height: 13,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 1.8,
+                                            color: c.accent,
                                           ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-
-                                      // 1) Independent Paper Sheet Dark / White Toggle
-                                      Tooltip(
-                                        message: smartInvert
-                                            ? 'Paper Sheet: Dark Paper (Tap for White Paper)'
-                                            : 'Paper Sheet: White Paper (Tap for Dark Paper)',
-                                        child: TdPressable(
-                                          onTap: () {
-                                            final next = !smartInvert;
-                                            ref
-                                                .read(mindSmartInvertProvider.notifier)
-                                                .state = next;
-                                            setState(() => _doc.darkPaper = next);
-                                            _scheduleAutoSave();
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: smartInvert
-                                                  ? c.indigoSoft
-                                                  : Colors.white.withValues(alpha: 0.92),
-                                              borderRadius: BorderRadius.circular(999),
-                                              border: Border.all(
-                                                color: smartInvert
-                                                    ? c.indigo.withValues(alpha: 0.5)
-                                                    : c.borderButtonHover,
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  smartInvert
-                                                      ? LucideIcons.stickyNote
-                                                      : LucideIcons.fileText,
-                                                  size: 13,
-                                                  color: smartInvert
-                                                      ? c.indigo
-                                                      : const Color(0xFF0F172A),
-                                                ),
-                                                if (isWide) ...[
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    smartInvert
-                                                        ? 'Dark Paper'
-                                                        : 'White Paper',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.w600,
-                                                      color: smartInvert
-                                                          ? c.indigo
-                                                          : const Color(0xFF0F172A),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-
-                                      // 2) Independent Studio Surround Dark / Light Toggle
-                                      Tooltip(
-                                        message: studioSurroundDark
-                                            ? 'Studio Surround: Dark Surround (Tap for Light)'
-                                            : 'Studio Surround: Light Surround (Tap for Dark)',
-                                        child: TdPressable(
-                                          onTap: () {
-                                            ref
-                                                .read(mindCanvasBackdropDarkProvider.notifier)
-                                                .state = !studioSurroundDark;
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: studioSurroundDark
-                                                  ? c.bgTertiary
-                                                  : c.skySoft,
-                                              borderRadius: BorderRadius.circular(999),
-                                              border: Border.all(
-                                                color: studioSurroundDark
-                                                    ? c.borderButtonHover
-                                                    : c.sky.withValues(alpha: 0.45),
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  studioSurroundDark
-                                                      ? LucideIcons.moon
-                                                      : LucideIcons.sun,
-                                                  size: 13,
-                                                  color: studioSurroundDark
-                                                      ? c.textPrimary
-                                                      : c.sky,
-                                                ),
-                                                if (isWide) ...[
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    studioSurroundDark
-                                                        ? 'Dark Surround'
-                                                        : 'Light Surround',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.w600,
-                                                      color: studioSurroundDark
-                                                          ? c.textPrimary
-                                                          : c.sky,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-
-                                      // Study Workflow: Mark Important
-                                      TdPressable(
-                                        onTap: () => _openMarkImportantSheet(themedCtx),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 5,
-                                          ),
+                                        )
+                                      : Container(
+                                          width: 8,
+                                          height: 8,
                                           decoration: BoxDecoration(
-                                            color: _note.isImportant
-                                                ? c.amberSoft
-                                                : c.bgSecondary,
-                                            borderRadius: BorderRadius.circular(999),
-                                            border: Border.all(
-                                              color: _note.isImportant
-                                                  ? c.amber.withValues(alpha: 0.55)
-                                                  : c.borderButton,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                LucideIcons.star,
-                                                size: 13,
-                                                color: _note.isImportant
-                                                    ? c.amber
-                                                    : c.textSecondary,
-                                              ),
-                                              if (isWide) ...[
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  _note.isImportant ? 'Important' : 'Mark',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: _note.isImportant
-                                                        ? c.amber
-                                                        : c.textSecondary,
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
+                                            color: c.amber,
+                                            shape: BoxShape.circle,
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-
-                                      // Study Workflow: AI Summarize
-                                      TdPressable(
-                                        onTap: _isSummarizing
-                                            ? null
-                                            : () => _runAiSummarize(themedCtx),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: c.accentSoft,
-                                            borderRadius: BorderRadius.circular(999),
-                                            border: Border.all(
-                                              color: c.accent.withValues(alpha: 0.45),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (_isSummarizing)
-                                                SizedBox(
-                                                  width: 12,
-                                                  height: 12,
-                                                  child: CircularProgressIndicator(
-                                                    strokeWidth: 1.8,
-                                                    color: c.accent,
-                                                  ),
-                                                )
-                                              else
-                                                Icon(
-                                                  LucideIcons.sparkles,
-                                                  size: 13,
-                                                  color: c.accent,
-                                                ),
-                                              if (isWide) ...[
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  _isSummarizing
-                                                      ? 'Summarizing...'
-                                                      : 'AI Summarize',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: c.accent,
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-
-                                      // Live Study Timer Pill
-                                      TdPressable(
-                                        onTap: _toggleStudyTimer,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: _studyTimerRunning
-                                                ? c.emeraldSoft
-                                                : c.bgSecondary,
-                                            borderRadius: BorderRadius.circular(999),
-                                            border: Border.all(
-                                              color: _studyTimerRunning
-                                                  ? c.emerald
-                                                  : c.borderButton,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                _studyTimerRunning
-                                                    ? LucideIcons.pause
-                                                    : LucideIcons.timer,
-                                                size: 12,
-                                                color: _studyTimerRunning
-                                                    ? c.emerald
-                                                    : c.textSecondary,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                _formatDuration(_studySeconds),
-                                                style: FinanceTypography.mono(
-                                                  fontSize: 11,
-                                                  color: _studyTimerRunning
-                                                      ? c.emerald
-                                                      : c.textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
                                 ),
-                              ),
+                              ],
                               const SizedBox(width: 6),
-                              // Pinned Page Indicator Badge ('1/1' etc.)
+                              // Page indicator chip
                               TdPressable(
                                 onTap: () => _showPaperAndPageSheet(themedCtx),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
+                                    horizontal: 9,
+                                    vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
                                     color: c.accentSoft,
@@ -2378,6 +2106,63 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                       color: c.accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              // Outline / Bookmarks button
+                              Tooltip(
+                                message: 'Outline & Bookmarks',
+                                child: TdPressable(
+                                  onTap: () => _openPageOutlineSheet(themedCtx),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.panelLeft,
+                                          size: 17,
+                                          color: bookmarkedCount > 0
+                                              ? c.amber
+                                              : c.textSecondary,
+                                        ),
+                                        if (bookmarkedCount > 0)
+                                          Positioned(
+                                            right: -2,
+                                            top: -2,
+                                            child: Container(
+                                              width: 6,
+                                              height: 6,
+                                              decoration: BoxDecoration(
+                                                color: c.amber,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              // Overflow Notebook Options sheet
+                              Tooltip(
+                                message: 'Notebook Options',
+                                child: TdPressable(
+                                  onTap: () => _showNotebookOptionsSheet(
+                                    themedCtx,
+                                    c: c,
+                                    smartInvert: smartInvert,
+                                    studioSurroundDark: studioSurroundDark,
+                                    stylusOnly: stylusOnly,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Icon(
+                                      LucideIcons.slidersHorizontal,
+                                      size: 17,
+                                      color: c.textPrimary,
                                     ),
                                   ),
                                 ),
@@ -2448,209 +2233,6 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                           ],
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                ),
-
-                                // Top-Right Zoom HUD Pill (- | 100% | + | Fit) & Status Badges
-                                Positioned(
-                                  top: 8,
-                                  left: isWide ? 84 : 14,
-                                  right: 14,
-                                  child: Align(
-                                    alignment: Alignment.topRight,
-                                    child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    alignment: WrapAlignment.end,
-                                    children: [
-                                      if (stylusOnly)
-                                        FinanceGlassPill(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          borderColor: c.sky.withValues(alpha: 0.45),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                LucideIcons.penTool,
-                                                size: 11,
-                                                color: c.sky,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Stylus Only',
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: c.sky,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      if (_isImportingPdf)
-                                        FinanceGlassPill(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 9,
-                                            vertical: 4,
-                                          ),
-                                          borderColor: c.accent.withValues(alpha: 0.45),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: 11,
-                                                height: 11,
-                                                child: CircularProgressIndicator(
-                                                  strokeWidth: 1.8,
-                                                  color: c.accent,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Text(
-                                                'Importing PDF...',
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: c.accent,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      if (_isSaving || _isDirty)
-                                        FinanceGlassPill(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          child: Text(
-                                            _isSaving ? 'Saving...' : 'Unsaved',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: _isSaving ? c.cyan : c.amber,
-                                            ),
-                                          ),
-                                        ),
-
-                                      // GoodNotes Zoom HUD Pill (- | 100% | + | Fit)
-                                      FinanceGlassPill(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 3,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Tooltip(
-                                              message: 'Zoom Out',
-                                              child: TdPressable(
-                                                onTap: () => _zoomBy(-0.25),
-                                                child: Padding(
-                                                  padding: const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 3,
-                                                  ),
-                                                  child: Text(
-                                                    '-',
-                                                    style: FinanceTypography.mono(
-                                                      fontSize: 13,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: c.textPrimary,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            Text(
-                                              '|',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: c.separator,
-                                              ),
-                                            ),
-                                            TdPressable(
-                                              onTap: _resetZoom,
-                                              child: Padding(
-                                                padding: const EdgeInsets.symmetric(
-                                                  horizontal: 6,
-                                                  vertical: 3,
-                                                ),
-                                                child: Text(
-                                                  '${(_currentScale * 100).round()}%',
-                                                  style: FinanceTypography.mono(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: c.textPrimary,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            Text(
-                                              '|',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: c.separator,
-                                              ),
-                                            ),
-                                            Tooltip(
-                                              message: 'Zoom In',
-                                              child: TdPressable(
-                                                onTap: () => _zoomBy(0.25),
-                                                child: Padding(
-                                                  padding: const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 3,
-                                                  ),
-                                                  child: Text(
-                                                    '+',
-                                                    style: FinanceTypography.mono(
-                                                      fontSize: 13,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: c.textPrimary,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            Text(
-                                              '|',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: c.separator,
-                                              ),
-                                            ),
-                                            Tooltip(
-                                              message: 'Fit to Width',
-                                              child: TdPressable(
-                                                onTap: _resetZoom,
-                                                child: Padding(
-                                                  padding: const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 3,
-                                                  ),
-                                                  child: Text(
-                                                    'Fit',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: (_currentScale - 1.0).abs() > 0.04
-                                                          ? c.accent
-                                                          : c.textSecondary,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
                                     ),
                                   ),
                                 ),
@@ -2891,7 +2473,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       ),
                     ),
 
-                  // Floating Study Focus Corner Prompt
+                  // Floating Study Focus Corner Prompt (single unified timer)
                   Positioned(
                     right: 14,
                     bottom: isWide ? 18 : 76,
@@ -2901,6 +2483,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                           : 'Study Notebook',
                       mindNoteId: _note.id,
                       studyKind: 'canvas',
+                      reopenTrigger: _focusPromptTrigger,
                     ),
                   ),
                 ],
@@ -3016,6 +2599,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             margin: const EdgeInsets.symmetric(horizontal: 4),
           );
 
+    const primaryTools = <StudyToolType>[
+      StudyToolType.ballpointPen,
+      StudyToolType.highlighter,
+      StudyToolType.eraser,
+      StudyToolType.textBox,
+      StudyToolType.lasso,
+      StudyToolType.pan,
+    ];
+    final activeIsSecondary = !primaryTools.contains(_tool);
+
     return [
       _toolIconBtn(
         c: c,
@@ -3032,41 +2625,348 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         onTap: _redo,
       ),
       divider,
-      for (final t in StudyToolType.values)
+      for (final t in primaryTools)
         _buildToolChip(t, c, smartInvert, isVertical: isVertical),
       divider,
-      if (!isVertical) ...[
-        BenchoLiquidToggle(
-          value: stylusOnly,
-          onChanged: (v) {
-            ref.read(mindStylusOnlyProvider.notifier).state = v;
-          },
-          label: 'Palm',
-          icon: LucideIcons.hand,
-          activeColor: c.sky,
+      Tooltip(
+        message: 'More Tools & Insert',
+        child: TdPressable(
+          onTap: () => _showMoreToolsSheet(themedCtx, c: c, smartInvert: smartInvert),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: activeIsSecondary ? c.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              border: activeIsSecondary
+                  ? Border.all(color: c.accent.withValues(alpha: 0.45))
+                  : null,
+            ),
+            child: Icon(
+              activeIsSecondary ? _tool.icon : LucideIcons.plus,
+              size: 17,
+              color: activeIsSecondary ? c.accent : c.textPrimary,
+            ),
+          ),
         ),
-        divider,
-      ],
-      _toolIconBtn(
-        c: c,
-        icon: LucideIcons.fileUp,
-        label: 'Import PDF',
-        enabled: !_isImportingPdf,
-        onTap: () => _importPdfPages(themedCtx),
-      ),
-      _toolIconBtn(
-        c: c,
-        icon: LucideIcons.imagePlus,
-        label: 'Upload Diagram / Slide',
-        onTap: () => _insertImageToPage(themedCtx),
-      ),
-      _toolIconBtn(
-        c: c,
-        icon: LucideIcons.layers,
-        label: 'Add Flashcard from Note',
-        onTap: () => _promptCreateFlashcardFromNote(themedCtx),
       ),
     ];
+  }
+
+  void _showNotebookOptionsSheet(
+    BuildContext themedCtx, {
+    required FinanceColors c,
+    required bool smartInvert,
+    required bool studioSurroundDark,
+    required bool stylusOnly,
+  }) {
+    showModalBottomSheet<void>(
+      context: themedCtx,
+      backgroundColor: c.bgPrimary,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final curSmartInvert = ref.read(mindSmartInvertProvider);
+            final curSurroundDark = ref.read(mindCanvasBackdropDarkProvider);
+            final curStylusOnly = ref.read(mindStylusOnlyProvider);
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: c.borderButton,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Notebook Options',
+                        style: FinanceTypography.display(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // Zoom bar
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.bgSecondary,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: c.borderButton),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(LucideIcons.zoomIn, size: 16, color: c.textSecondary),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Zoom',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () {
+                                _zoomBy(-0.25);
+                                setSheetState(() {});
+                              },
+                              icon: const Icon(LucideIcons.minus, size: 16),
+                            ),
+                            Text(
+                              '${(_currentScale * 100).round()}%',
+                              style: FinanceTypography.mono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () {
+                                _zoomBy(0.25);
+                                setSheetState(() {});
+                              },
+                              icon: const Icon(LucideIcons.plus, size: 16),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                _resetZoom();
+                                setSheetState(() {});
+                              },
+                              child: const Text('Fit'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(LucideIcons.hand, size: 18, color: c.sky),
+                        title: const Text('Palm Rejection (Stylus Only)'),
+                        subtitle: const Text('Single finger scrolls & pans safely'),
+                        value: curStylusOnly,
+                        onChanged: (v) {
+                          ref.read(mindStylusOnlyProvider.notifier).state = v;
+                          setSheetState(() {});
+                        },
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(
+                          curSmartInvert ? LucideIcons.stickyNote : LucideIcons.fileText,
+                          size: 18,
+                          color: c.indigo,
+                        ),
+                        title: const Text('Dark Paper'),
+                        subtitle: const Text('Smart-invert PDF & paper sheets'),
+                        value: curSmartInvert,
+                        onChanged: (v) {
+                          ref.read(mindSmartInvertProvider.notifier).state = v;
+                          setState(() => _doc.darkPaper = v);
+                          _scheduleAutoSave();
+                          setSheetState(() {});
+                        },
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(
+                          curSurroundDark ? LucideIcons.moon : LucideIcons.sun,
+                          size: 18,
+                          color: c.accent,
+                        ),
+                        title: const Text('Dark Surround'),
+                        subtitle: const Text('Workspace background theme'),
+                        value: curSurroundDark,
+                        onChanged: (v) {
+                          ref.read(mindCanvasBackdropDarkProvider.notifier).state = v;
+                          setSheetState(() {});
+                        },
+                      ),
+                      const Divider(height: 20),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ActionChip(
+                            avatar: Icon(
+                              LucideIcons.star,
+                              size: 15,
+                              color: _note.isImportant ? c.amber : c.textSecondary,
+                            ),
+                            label: Text(_note.isImportant ? 'Important' : 'Mark Important'),
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              _openMarkImportantSheet(themedCtx);
+                            },
+                          ),
+                          ActionChip(
+                            avatar: Icon(LucideIcons.sparkles, size: 15, color: c.accent),
+                            label: const Text('AI Summarize'),
+                            onPressed: _isSummarizing
+                                ? null
+                                : () {
+                                    Navigator.of(sheetCtx).pop();
+                                    _runAiSummarize(themedCtx);
+                                  },
+                          ),
+                          ActionChip(
+                            avatar: Icon(LucideIcons.timer, size: 15, color: c.emerald),
+                            label: const Text('Focus Session'),
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              _focusPromptTrigger.value++;
+                            },
+                          ),
+                          ActionChip(
+                            avatar: Icon(LucideIcons.layoutGrid, size: 15, color: c.cyan),
+                            label: const Text('Paper & Pages'),
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              _showPaperAndPageSheet(themedCtx);
+                            },
+                          ),
+                          ActionChip(
+                            avatar: Icon(LucideIcons.save, size: 15, color: c.textPrimary),
+                            label: const Text('Sync Now'),
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              unawaited(_saveNow());
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showMoreToolsSheet(
+    BuildContext themedCtx, {
+    required FinanceColors c,
+    required bool smartInvert,
+  }) {
+    const secondaryTools = <StudyToolType>[
+      StudyToolType.pencil,
+      StudyToolType.shapePen,
+      StudyToolType.laserPointer,
+      StudyToolType.comment,
+    ];
+    showModalBottomSheet<void>(
+      context: themedCtx,
+      backgroundColor: c.bgPrimary,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.borderButton,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Tools & Insert',
+                  style: FinanceTypography.display(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final t in secondaryTools)
+                      ChoiceChip(
+                        avatar: Icon(t.icon, size: 15),
+                        label: Text(t.label),
+                        selected: _tool == t,
+                        onSelected: (_) {
+                          setState(() {
+                            _tool = t;
+                            _showToolOptions = false;
+                          });
+                          Navigator.of(sheetCtx).pop();
+                        },
+                      ),
+                  ],
+                ),
+                const Divider(height: 22),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(LucideIcons.fileUp, color: c.rose),
+                  title: const Text('Import PDF Pages'),
+                  onTap: _isImportingPdf
+                      ? null
+                      : () {
+                          Navigator.of(sheetCtx).pop();
+                          _importPdfPages(themedCtx);
+                        },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(LucideIcons.imagePlus, color: c.cyan),
+                  title: const Text('Insert Diagram / Slide'),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _insertImageToPage(themedCtx);
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(LucideIcons.layers, color: c.accent),
+                  title: const Text('Create Flashcard from Note'),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _promptCreateFlashcardFromNote(themedCtx);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildPageWidget({

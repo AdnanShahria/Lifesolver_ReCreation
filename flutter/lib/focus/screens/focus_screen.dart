@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../_core/responsive.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
+import '../../home/widgets/desktop_sidebar.dart';
 import '../models/focus_enums.dart';
 import '../models/focus_settings.dart';
 import '../models/focus_stats.dart';
@@ -134,13 +136,15 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
     );
 
     final mq = MediaQuery.of(context);
-    final isWide = mq.size.width >= 900;
+    final isTablet = isTabletOrDesktop(context);
+    final isWide = isWideDesktop(context);
     final bottomSafe = mq.padding.bottom;
     final floatingBottomOffset = bottomSafe > 0 ? bottomSafe + 4.0 : 10.0;
     final hasMiniBar = engineState.phase != EnginePhase.idle &&
         activeTab != FocusViewTab.stage;
-    final bottomClearance =
-        58.0 + floatingBottomOffset + (hasMiniBar ? 74.0 : 22.0);
+    final bottomClearance = isTablet
+        ? floatingBottomOffset + (hasMiniBar ? 68.0 : 24.0)
+        : 58.0 + floatingBottomOffset + (hasMiniBar ? 74.0 : 22.0);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
@@ -249,16 +253,17 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                   ],
                 ),
 
-                // Floating Pill Bottom Nav Dock (+ Running Mini-Bar outside Stage)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: floatingBottomOffset,
-                  child: FocusBottomNavDock(
-                    activeTab: activeTab,
-                    onJumpToStage: () => _navigateTab(FocusViewTab.stage),
+                // Floating Pill Bottom Nav Dock (phones only; tablets use DesktopSidebar)
+                if (!isTablet)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: floatingBottomOffset,
+                    child: FocusBottomNavDock(
+                      activeTab: activeTab,
+                      onJumpToStage: () => _navigateTab(FocusViewTab.stage),
+                    ),
                   ),
-                ),
               ],
             );
 
@@ -284,12 +289,13 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                 resizeToAvoidBottomInset: false,
                 body: Stack(
                   children: [
-                    if (isWide)
+                    if (isTablet)
                       Row(
                         children: [
-                          if (_isTabletSidebarVisible)
+                          const DesktopSidebar(currentVertical: 'focus'),
+                          if (isWide && _isTabletSidebarVisible)
                             SizedBox(
-                              width: 276,
+                              width: 248,
                               child: FocusViewsDrawer(
                                 activeTab: activeTab,
                                 isEmbeddedSidebar: true,

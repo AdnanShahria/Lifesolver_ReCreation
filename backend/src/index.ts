@@ -12,6 +12,7 @@ import { plannerRouter } from './Planner';
 import { financeRouter } from './Finance';
 import { mindRouter } from './Mind';
 import { focusRouter } from './Focus';
+import { copilotRouter } from './Copilot';
 import { adminRouter } from './Admin/AdminRouter';
 import { createSyncBatchRouter } from './Sync/BatchRouter';
 
@@ -212,9 +213,7 @@ app.get('/api/network/contacts', authMiddleware, subscriptionMiddleware, async (
 });
 
 // 8. Copilot (Orbit AI Engine)
-app.post('/api/copilot/chat', authMiddleware, subscriptionMiddleware, async (c) => {
-  return jsonOk(c, { response: 'Orbit AI Copilot connected.' });
-});
+app.route('/api/copilot', copilotRouter);
 
 // ── Billing & Subscriptions ───────────────────────
 app.get('/api/billing/plans', async (c) => {
@@ -263,6 +262,8 @@ app.get('/cdn/:key{.*}', async (c) => {
     headers.set('ETag', obj.httpEtag);
   }
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   if (obj.size) {
     headers.set('Content-Length', String(obj.size));
   }

@@ -562,6 +562,32 @@ export const MindPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Study / PDF Page Preview Thumbnail */}
+          {isStudy && (() => {
+            const rawThumb = (note.canvasData?.thumbnailUrl || '').trim();
+            const firstImg = note.canvasData?.pages?.[0]?.images?.[0];
+            const candidate =
+              rawThumb || (firstImg?.dataUrl || firstImg?.src || '').trim();
+            const usable =
+              candidate &&
+              !candidate.startsWith('idb://') &&
+              !candidate.startsWith('local://');
+            if (!usable) return null;
+            return (
+              <div className="mb-2.5 overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900 aspect-[16/10] relative">
+                <img
+                  src={candidate}
+                  alt={note.title || 'Study preview'}
+                  loading="lazy"
+                  className={cx(
+                    'h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]',
+                    note.canvasData?.darkPaper && 'invert hue-rotate-180',
+                  )}
+                />
+              </div>
+            );
+          })()}
+
           {/* Title */}
           <h3 className="text-headline-semibold text-slate-900 dark:text-slate-50 line-clamp-2 mb-1.5">
             {note.title || (isChecklist ? 'Untitled Checklist' : 'Untitled Note')}

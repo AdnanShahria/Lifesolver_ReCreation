@@ -31,7 +31,7 @@ class StudyPoint {
   }
 }
 
-/// Vector stroke model supporting Fountain Pen, Ballpoint, Pencil, Smart Highlighter,
+/// Vector stroke model supporting Ballpoint, Pencil, Smart Highlighter,
 /// Shape Snap (line/rect/circle/triangle/arrow), and ephemeral Laser Pointer.
 class StudyStroke {
   StudyStroke({
@@ -307,6 +307,7 @@ class StudyImageBox {
   Map<String, dynamic> toJson() => {
         'id': id,
         'src': urlOrBase64,
+        'dataUrl': urlOrBase64,
         'x': x,
         'y': y,
         'width': width,
@@ -314,9 +315,11 @@ class StudyImageBox {
       };
 
   factory StudyImageBox.fromJson(Map<String, dynamic> json) {
+    final srcVal = json['src']?.toString().trim() ?? '';
+    final dataUrlVal = json['dataUrl']?.toString().trim() ?? '';
     return StudyImageBox(
       id: json['id']?.toString() ?? '',
-      urlOrBase64: json['src']?.toString() ?? '',
+      urlOrBase64: srcVal.isNotEmpty ? srcVal : dataUrlVal,
       x: mindParseDouble(json['x'], fallback: 60),
       y: mindParseDouble(json['y'], fallback: 80),
       width: mindParseDouble(json['width'], fallback: 360),
@@ -503,6 +506,7 @@ class StudyDocument {
     this.darkPaper = false,
     this.sourcePdfName,
     this.sourcePdfUrl,
+    this.thumbnailUrl,
   });
 
   final int version;
@@ -511,6 +515,7 @@ class StudyDocument {
   bool darkPaper;
   String? sourcePdfName;
   String? sourcePdfUrl;
+  String? thumbnailUrl;
 
   factory StudyDocument.empty({PaperPattern pattern = PaperPattern.lined}) {
     return StudyDocument(
@@ -534,6 +539,8 @@ class StudyDocument {
           'sourcePdfName': sourcePdfName,
         if (sourcePdfUrl != null && sourcePdfUrl!.isNotEmpty)
           'sourcePdfUrl': sourcePdfUrl,
+        if (thumbnailUrl != null && thumbnailUrl!.isNotEmpty)
+          'thumbnailUrl': thumbnailUrl,
       };
 
   String toJsonString() => jsonEncode(toJson());
@@ -570,8 +577,10 @@ class StudyDocument {
     final darkPaper = mindParseBool(map['darkPaper']);
     final rawPdfName = map['sourcePdfName']?.toString().trim();
     final rawPdfUrl = map['sourcePdfUrl']?.toString().trim();
+    final rawThumbUrl = map['thumbnailUrl']?.toString().trim();
     final pdfName = (rawPdfName != null && rawPdfName.isNotEmpty) ? rawPdfName : null;
     final pdfUrl = (rawPdfUrl != null && rawPdfUrl.isNotEmpty) ? rawPdfUrl : null;
+    final thumbUrl = (rawThumbUrl != null && rawThumbUrl.isNotEmpty) ? rawThumbUrl : null;
 
     if (pages.isEmpty) {
       return StudyDocument(
@@ -586,6 +595,7 @@ class StudyDocument {
         darkPaper: darkPaper,
         sourcePdfName: pdfName,
         sourcePdfUrl: pdfUrl,
+        thumbnailUrl: thumbUrl,
       );
     }
 
@@ -599,6 +609,7 @@ class StudyDocument {
       darkPaper: darkPaper,
       sourcePdfName: pdfName,
       sourcePdfUrl: pdfUrl,
+      thumbnailUrl: thumbUrl,
     );
   }
 }

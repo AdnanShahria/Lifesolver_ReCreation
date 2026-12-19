@@ -615,17 +615,32 @@ class FinanceBudgetsTab extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          ...budgets.map(
-            (b) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _BudgetCard(
-                budget: b,
-                currency: currency,
-                settings: settings,
-                onEdit: onEditBudget != null ? () => onEditBudget!(b) : null,
-                onDelete: () => _confirmDelete(context, ref, b),
-              ),
-            ),
+          LayoutBuilder(
+            builder: (ctx, constraints) {
+              final twoCol = constraints.maxWidth >= 680;
+              final spacing = 12.0;
+              final itemW = twoCol
+                  ? (constraints.maxWidth - spacing) / 2
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  for (final b in budgets)
+                    SizedBox(
+                      width: itemW,
+                      child: _BudgetCard(
+                        budget: b,
+                        currency: currency,
+                        settings: settings,
+                        onEdit:
+                            onEditBudget != null ? () => onEditBudget!(b) : null,
+                        onDelete: () => _confirmDelete(context, ref, b),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ],

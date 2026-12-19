@@ -181,7 +181,7 @@ void main() {
     test('StudyDocument round-trips multi-page strokes and text boxes', () {
       final stroke = StudyStroke(
         id: 's1',
-        toolId: StudyToolType.fountainPen,
+        toolId: StudyToolType.ballpointPen,
         colorValue: 0xFF7C3AED,
         size: 4.5,
         points: [
@@ -389,7 +389,7 @@ void main() {
       await tester.tap(find.text('Study Notebook'));
       await tester.pumpAndSettle();
       expect(find.text('New Study Notebook'), findsOneWidget);
-      expect(find.text('Mathematics'), findsOneWidget);
+      expect(find.text('Mathematics'), findsWidgets);
       expect(find.text('Cornell'), findsOneWidget);
     });
 

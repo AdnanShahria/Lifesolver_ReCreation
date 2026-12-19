@@ -73,7 +73,6 @@ enum PaperPattern {
 
 /// Drawing & annotation tools ported from Saber.
 enum StudyToolType {
-  fountainPen('fountain_pen', 'Fountain', LucideIcons.penTool),
   ballpointPen('ballpoint_pen', 'Pen', LucideIcons.pen),
   pencil('pencil', 'Pencil', LucideIcons.pencil),
   highlighter('highlighter', 'Highlight', LucideIcons.highlighter),
@@ -92,10 +91,11 @@ enum StudyToolType {
 
   static StudyToolType fromId(dynamic raw) {
     final v = raw?.toString().trim().toLowerCase();
+    if (v == 'fountain_pen') return StudyToolType.ballpointPen;
     for (final t in StudyToolType.values) {
       if (t.id == v) return t;
     }
-    return StudyToolType.fountainPen;
+    return StudyToolType.ballpointPen;
   }
 }
 

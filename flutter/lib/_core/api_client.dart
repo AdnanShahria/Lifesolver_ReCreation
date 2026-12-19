@@ -167,6 +167,19 @@ class ApiClient {
             final forceNetwork = options.extra['forceNetwork'] == true;
             final cached = await OfflineStore.loadReadCache(cacheKey);
 
+            // Short-circuit immediately when already offline and we have a disk snapshot
+            if (!forceNetwork &&
+                SyncEngine.instance.isOffline &&
+                cached != null) {
+              return handler.resolve(
+                Response<dynamic>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: cached.envelope,
+                ),
+              );
+            }
+
             // Protect unsynced local edits from being overwritten by stale server GETs
             if (domain != null &&
                 !forceNetwork &&

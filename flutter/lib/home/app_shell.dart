@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../_core/responsive.dart';
 import '../finance/providers/finance_providers.dart';
 import '../finance/theme/finance_theme.dart';
 import '../finance/widgets/finance_top_nav.dart';
+import 'widgets/desktop_sidebar.dart';
 import 'widgets/modules_switcher_sheet.dart';
 
 /// Root tab shell hosting Home, Planner, and Me (Profile).
@@ -31,8 +33,15 @@ class AppShell extends ConsumerWidget {
     final theme = FinanceTheme.build(brightness);
     final isDark = brightness == Brightness.dark;
     final index = navigationShell.currentIndex;
-    // Planner hosts its own floating pill nav + action dock.
-    final hideShellBottomBar = index == 1;
+    final useDesktopShell = isTabletOrDesktop(context);
+    // Planner hosts its own floating pill nav + action dock on phones.
+    final hideShellBottomBar = useDesktopShell || index == 1;
+    final currentVertical = switch (index) {
+      0 => 'home',
+      1 => 'planner',
+      2 => 'profile',
+      _ => 'home',
+    };
 
     return Theme(
       data: theme,
@@ -47,20 +56,27 @@ class AppShell extends ConsumerWidget {
           },
           child: Scaffold(
             backgroundColor: theme.scaffoldBackgroundColor,
-            body: Stack(
-              children: [
-                Positioned.fill(child: navigationShell),
-                if (!hideShellBottomBar)
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: MediaQuery.paddingOf(context).bottom > 0
-                        ? MediaQuery.paddingOf(context).bottom + 4
-                        : 10,
-                    child: _ShellDock(navigationShell: navigationShell),
+            body: useDesktopShell
+                ? Row(
+                    children: [
+                      DesktopSidebar(currentVertical: currentVertical),
+                      Expanded(child: navigationShell),
+                    ],
+                  )
+                : Stack(
+                    children: [
+                      Positioned.fill(child: navigationShell),
+                      if (!hideShellBottomBar)
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: MediaQuery.paddingOf(context).bottom > 0
+                              ? MediaQuery.paddingOf(context).bottom + 4
+                              : 10,
+                          child: _ShellDock(navigationShell: navigationShell),
+                        ),
+                    ],
                   ),
-              ],
-            ),
           ),
         ),
       ),

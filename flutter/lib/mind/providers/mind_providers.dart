@@ -39,9 +39,9 @@ final mindCanvasBackdropDarkProvider = StateProvider<bool>((ref) => true);
 /// Currently active note ID highlighted in the Mind Tree File Explorer.
 final mindActiveNoteIdProvider = StateProvider<String?>((ref) => null);
 
-/// Saber-inspired stylus-only / palm-rejection toggle (when true, single-finger
-/// touch pans/scrolls while stylus draws; when false, finger can draw too).
-final mindStylusOnlyProvider = StateProvider<bool>((ref) => false);
+/// Saber-inspired stylus-only / palm-rejection toggle (ON by default so single-finger
+/// touch pans/scrolls safely while stylus draws).
+final mindStylusOnlyProvider = StateProvider<bool>((ref) => true);
 
 /// Unfiltered active notes list used by the nested File Explorer tree so every
 /// expanded folder shows its files regardless of the active folder/view filter.

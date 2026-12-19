@@ -93,6 +93,8 @@ class NoteMasonryCard extends StatelessWidget {
                     invert: smartInvert && c.isDark,
                     accentColor: accent ?? c.accent,
                     height: 132,
+                    noteId: note.id,
+                    thumbnailUrl: note.canvasData?['thumbnailUrl']?.toString(),
                   ),
                   if (isPdf)
                     Positioned(

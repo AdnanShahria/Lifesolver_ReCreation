@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../_core/api_client.dart';
@@ -55,6 +56,18 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       );
     }
 
+    // Offline-first startup: restore cached user / JWT claims immediately without blocking on network.
+    final cachedUser = await _restoreOfflineUser(token);
+    if (cachedUser != null) {
+      await OfflineStore.ensureOwner(cachedUser.id);
+      unawaited(_refreshMeInBackground(api, storage, onboardingSeen));
+      return AuthState(
+        status: AuthStatus.authenticated,
+        user: cachedUser,
+        onboardingSeen: onboardingSeen,
+      );
+    }
+
     try {
       final me = await api.getMe();
       await OfflineStore.ensureOwner(me.user.id);
@@ -67,41 +80,50 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     } on ApiException catch (e) {
       if (e.statusCode == 401) {
         await storage.deleteToken();
-        return AuthState(
-          status: AuthStatus.unauthenticated,
-          onboardingSeen: onboardingSeen,
-        );
-      }
-      final fallbackUser = await _restoreOfflineUser(token);
-      if (fallbackUser != null) {
-        await OfflineStore.ensureOwner(fallbackUser.id);
+      } else {
         SyncEngine.instance.markOffline();
-        return AuthState(
-          status: AuthStatus.authenticated,
-          user: fallbackUser,
-          onboardingSeen: onboardingSeen,
-        );
       }
       return AuthState(
         status: AuthStatus.unauthenticated,
         onboardingSeen: onboardingSeen,
       );
     } catch (_) {
-      final fallbackUser = await _restoreOfflineUser(token);
-      if (fallbackUser != null) {
-        await OfflineStore.ensureOwner(fallbackUser.id);
-        SyncEngine.instance.markOffline();
-        return AuthState(
-          status: AuthStatus.authenticated,
-          user: fallbackUser,
-          onboardingSeen: onboardingSeen,
-        );
-      }
-      await storage.deleteToken();
+      SyncEngine.instance.markOffline();
       return AuthState(
         status: AuthStatus.unauthenticated,
         onboardingSeen: onboardingSeen,
       );
+    }
+  }
+
+  Future<void> _refreshMeInBackground(
+    AuthApiService api,
+    TokenStorage storage,
+    bool onboardingSeen,
+  ) async {
+    try {
+      final me = await api.getMe();
+      await OfflineStore.ensureOwner(me.user.id);
+      await OfflineStore.saveCachedUser(me.user.toJson());
+      SyncEngine.instance.markOnline();
+      final current = state.valueOrNull;
+      if (current != null && current.status == AuthStatus.authenticated) {
+        state = AsyncValue.data(
+          AuthState(
+            status: AuthStatus.authenticated,
+            user: me.user,
+            onboardingSeen: current.onboardingSeen,
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        await forceLogout();
+      } else {
+        SyncEngine.instance.markOffline();
+      }
+    } catch (_) {
+      SyncEngine.instance.markOffline();
     }
   }
 

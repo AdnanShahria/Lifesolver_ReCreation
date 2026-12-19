@@ -97,6 +97,34 @@ function projectCanvasData(
   const parsed = parseJsonSafe<Record<string, unknown> | null>(raw, null);
   if (!parsed || !lite) return parsed;
   const pages = Array.isArray(parsed.pages) ? parsed.pages : [];
+  let thumbnailUrl: string | null = null;
+  if (typeof parsed.thumbnailUrl === 'string' && parsed.thumbnailUrl.trim().length > 0) {
+    thumbnailUrl = parsed.thumbnailUrl.trim();
+  } else {
+    const firstPage = pages[0];
+    if (firstPage && typeof firstPage === 'object') {
+      const images = Array.isArray((firstPage as Record<string, unknown>).images)
+        ? ((firstPage as Record<string, unknown>).images as unknown[])
+        : [];
+      const firstImg = images[0];
+      if (firstImg && typeof firstImg === 'object') {
+        const imgObj = firstImg as Record<string, unknown>;
+        const candidate: string =
+          (typeof imgObj.src === 'string' && imgObj.src.trim()) ||
+          (typeof imgObj.dataUrl === 'string' && imgObj.dataUrl.trim()) ||
+          '';
+        if (
+          candidate.length > 0 &&
+          (candidate.startsWith('https://') ||
+            candidate.startsWith('http://') ||
+            candidate.startsWith('/cdn/') ||
+            (candidate.startsWith('data:') && candidate.length <= 150_000))
+        ) {
+          thumbnailUrl = candidate;
+        }
+      }
+    }
+  }
   return {
     version: parsed.version ?? 1,
     activePageIndex: parsed.activePageIndex ?? 0,
@@ -105,6 +133,7 @@ function projectCanvasData(
     sourcePdfName: parsed.sourcePdfName,
     sourcePdfUrl: parsed.sourcePdfUrl,
     sourcePdfPageCount: parsed.sourcePdfPageCount,
+    thumbnailUrl,
     pageCount: pages.length,
     deferred: true,
     pages: []
@@ -123,6 +152,9 @@ function extractCanvasFileUrls(canvasData: unknown): string[] {
   const urls = new Set<string>();
   if (isRemoteFileUrl(doc.sourcePdfUrl)) {
     urls.add(doc.sourcePdfUrl.trim());
+  }
+  if (isRemoteFileUrl(doc.thumbnailUrl)) {
+    urls.add(doc.thumbnailUrl.trim());
   }
   const pages = Array.isArray(doc.pages) ? doc.pages : [];
   for (const rawPage of pages) {

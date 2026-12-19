@@ -59,7 +59,13 @@ export interface CanvasImage {
   width: number;
   height: number;
   dataUrl: string;
+  src?: string;
   name?: string;
+}
+
+export function resolveCanvasImageSrc(img: Partial<CanvasImage> | null | undefined): string {
+  if (!img) return '';
+  return (img.dataUrl || img.src || '').trim();
 }
 
 export interface CanvasTextBox {
@@ -106,6 +112,7 @@ export interface StudyCanvasData {
   sourcePdfName?: string;
   sourcePdfUrl?: string;
   sourcePdfPageCount?: number;
+  thumbnailUrl?: string | null;
   pages: StudyPageData[];
 }
 

@@ -5,7 +5,12 @@ const draftStore = createStore('lifesolver-study-drafts-v1', 'drafts');
 const mediaStore = createStore('lifesolver-study-media-v1', 'media');
 
 export const IDB_MEDIA_PREFIX = 'idb://';
+export const LOCAL_MEDIA_PREFIX = 'local://';
 export const CLOUD_CANVAS_MAX_BYTES = 900_000;
+
+function readImageUri(im: { dataUrl?: string; src?: string }): string {
+  return (im.dataUrl || im.src || '').trim();
+}
 
 export interface StudyDraftSnapshot {
   noteId: string | null;
@@ -109,21 +114,28 @@ export async function hydrateCanvasPages(pages: StudyPageData[]): Promise<{
   let missingMediaCount = 0;
   const hydratedPages = await Promise.all(
     pages.map(async (page) => {
-      const hasRefs = page.images.some((im) =>
-        im.dataUrl?.startsWith(IDB_MEDIA_PREFIX),
-      );
+      const hasRefs = page.images.some((im) => {
+        const uri = readImageUri(im);
+        return uri.startsWith(IDB_MEDIA_PREFIX) || (!im.dataUrl && Boolean(im.src));
+      });
       if (!hasRefs) return page;
 
       const nextImages = await Promise.all(
         page.images.map(async (im) => {
-          if (!im.dataUrl?.startsWith(IDB_MEDIA_PREFIX)) return im;
-          const mediaId = im.dataUrl.slice(IDB_MEDIA_PREFIX.length);
-          const resolved = await loadStudyMedia(mediaId);
-          if (!resolved) {
-            missingMediaCount += 1;
-            return im;
+          const uri = readImageUri(im);
+          if (uri.startsWith(IDB_MEDIA_PREFIX)) {
+            const mediaId = uri.slice(IDB_MEDIA_PREFIX.length);
+            const resolved = await loadStudyMedia(mediaId);
+            if (!resolved) {
+              missingMediaCount += 1;
+              return im;
+            }
+            return { ...im, dataUrl: resolved, src: resolved };
           }
-          return { ...im, dataUrl: resolved };
+          if (!im.dataUrl && uri) {
+            return { ...im, dataUrl: uri, src: uri };
+          }
+          return im;
         }),
       );
       return { ...page, images: nextImages };
@@ -162,17 +174,18 @@ export async function dehydrateCanvasForCloud(
   const nextPages = await Promise.all(
     canvasData.pages.map(async (page) => {
       const hasInlineData = page.images.some((im) =>
-        im.dataUrl?.startsWith('data:'),
+        readImageUri(im).startsWith('data:'),
       );
       if (!hasInlineData) return page;
 
       const nextImages = await Promise.all(
         page.images.map(async (im) => {
-          if (!im.dataUrl?.startsWith('data:')) return im;
-          await saveStudyMedia(im.id, im.dataUrl);
+          const uri = readImageUri(im);
+          if (!uri.startsWith('data:')) return im;
+          await saveStudyMedia(im.id, uri);
           if (opts.uploadImage) {
             try {
-              const remoteUrl = await opts.uploadImage(im.dataUrl, im.id);
+              const remoteUrl = await opts.uploadImage(uri, im.id);
               if (
                 remoteUrl &&
                 (remoteUrl.startsWith('https://') ||
@@ -180,7 +193,7 @@ export async function dehydrateCanvasForCloud(
                   remoteUrl.startsWith('/cdn/'))
               ) {
                 didSlim = true;
-                return { ...im, dataUrl: remoteUrl };
+                return { ...im, dataUrl: remoteUrl, src: remoteUrl };
               }
             } catch {
               // Fallback below if offline or upload failed
@@ -191,9 +204,10 @@ export async function dehydrateCanvasForCloud(
             return {
               ...im,
               dataUrl: `${IDB_MEDIA_PREFIX}${im.id}`,
+              src: `${IDB_MEDIA_PREFIX}${im.id}`,
             };
           }
-          return im;
+          return { ...im, dataUrl: uri, src: uri };
         }),
       );
       return { ...page, images: nextImages };

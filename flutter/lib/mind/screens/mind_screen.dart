@@ -13,18 +13,22 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
 
+import '../../_core/offline/session_state_store.dart';
 import '../../_core/offline/sync_engine.dart';
+import '../../_core/responsive.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../../focus/widgets/study_focus_corner_prompt.dart';
+import '../../home/widgets/desktop_sidebar.dart';
 import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
 import '../services/mind_local_cache.dart';
+import '../services/mind_media_sync.dart';
 import '../widgets/flashcards_view.dart';
 import '../widgets/important_hub_view.dart';
 import '../widgets/mcq_vault_view.dart';
@@ -62,6 +66,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
   Timer? _searchDebounce;
   bool _isSearchOpen = false;
   bool _isTabletSidebarVisible = true;
+  bool _restoredOpenNote = false;
 
   late final AnimationController _menuCtrl;
   late final Animation<double> _menuAnim;
@@ -89,6 +94,69 @@ class _MindScreenState extends ConsumerState<MindScreen>
       parent: _menuCtrl,
       curve: const Cubic(0.16, 1, 0.3, 1),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_maybeRestoreOpenNote());
+    });
+  }
+
+  Future<void> _maybeRestoreOpenNote() async {
+    if (_restoredOpenNote) return;
+    final snap = SessionStateStore.cached;
+    final openId = snap.openNoteId;
+    if (openId == null || openId.isEmpty) return;
+    _restoredOpenNote = true;
+
+    NoteItem? found;
+    final notes = ref.read(mindNotesProvider).valueOrNull?.notes;
+    if (notes != null) {
+      for (final n in notes) {
+        if (n.id == openId) {
+          found = n;
+          break;
+        }
+      }
+    }
+
+    if (found == null) {
+      final ownerId = ref.read(authProvider).valueOrNull?.user?.id;
+      final draft = await MindLocalCache.loadDraft(ownerId: ownerId, noteId: openId);
+      if (draft != null && mounted) {
+        found = NoteItem(
+          id: openId,
+          title: draft['title']?.toString() ?? 'Study Notebook',
+          noteType: snap.openNoteType == 'checklist'
+              ? NoteType.checklist
+              : (snap.openNoteType == 'note' ? NoteType.note : NoteType.studyCanvas),
+          canvasData: draft['canvasData'] is Map
+              ? Map<String, dynamic>.from(draft['canvasData'] as Map)
+              : null,
+        );
+      }
+    }
+
+    if (found == null || !mounted) {
+      SessionStateStore.update(clearOpenNote: true);
+      return;
+    }
+
+    final noteToOpen = found;
+    if (noteToOpen.isStudyCanvas || snap.openNoteType == 'study_canvas') {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => StudyCanvasScreen(
+            initialNote: noteToOpen,
+            initialPageIndex: snap.openNotePageIndex,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => KeepNoteEditorScreen(initialNote: noteToOpen),
+        ),
+      );
+    }
   }
 
   @override
@@ -580,39 +648,42 @@ class _MindScreenState extends ConsumerState<MindScreen>
                 : null;
         final resolvedSubject =
             targetFolder?.name ?? ref.read(mindSelectedSubjectProvider);
-
-        // Upload raw PDF to /api/mind/files/upload in parallel while rasterizing pages
-        final uploadFuture = ref
-            .read(mindApiServiceProvider)
-            .uploadStudyFile(
-              bytes: pdfBytes,
-              filename: file.name,
-              mimeType: 'application/pdf',
-              folderId: resolvedFolderId,
-            )
-            .then<String?>((res) => res.url.isNotEmpty ? res.url : null)
-            .catchError((_) => null);
+        final ownerId = ref.read(authProvider).valueOrNull?.user?.id;
 
         const int maxPages = 35;
         final pages = <StudyPage>[];
+        final cloudPages = <StudyPage>[];
+        final queuedPageMedia = <({String imgId, String mimeType})>[];
+        Uint8List? firstPageThumbBytes;
         int pageNum = 0;
 
         await for (final raster in Printing.raster(pdfBytes, dpi: 135)) {
           pageNum++;
           if (pageNum > maxPages) break;
-          progressText.value = 'Rendering PDF page $pageNum...';
+          progressText.value = 'Preparing PDF page $pageNum...';
           final pngBytes = await raster.toPng();
           final compressed = await MindLocalCache.compressRasterPage(pngBytes);
           final dataUri =
               'data:${compressed.mimeType};base64,${base64Encode(compressed.bytes)}';
+          final imgId = 'pdf_${pageNum}_${DateTime.now().microsecondsSinceEpoch}';
+
+          await MindLocalCache.saveMedia(imgId, dataUri);
+          queuedPageMedia.add((imgId: imgId, mimeType: compressed.mimeType));
+
+          if (pageNum == 1) {
+            firstPageThumbBytes =
+                await MindLocalCache.generateThumbnail(compressed.bytes);
+          }
+
           const double pageW = 1000.0;
           final double aspect =
               raster.width > 0 ? (raster.height / raster.width) : 1.414;
           final double pageH = (pageW * aspect).clamp(600.0, 2200.0);
+          final pageId = '${DateTime.now().microsecondsSinceEpoch}_$pageNum';
 
           pages.add(
             StudyPage(
-              id: '${DateTime.now().microsecondsSinceEpoch}_$pageNum',
+              id: pageId,
               width: pageW,
               height: pageH,
               paperPattern: PaperPattern.none,
@@ -621,8 +692,30 @@ class _MindScreenState extends ConsumerState<MindScreen>
               outlineTitle: 'Page $pageNum',
               images: [
                 StudyImageBox(
-                  id: 'pdf_${pageNum}_${DateTime.now().microsecondsSinceEpoch}',
+                  id: imgId,
                   urlOrBase64: dataUri,
+                  x: 0,
+                  y: 0,
+                  width: pageW,
+                  height: pageH,
+                ),
+              ],
+            ),
+          );
+
+          cloudPages.add(
+            StudyPage(
+              id: pageId,
+              width: pageW,
+              height: pageH,
+              paperPattern: PaperPattern.none,
+              paperColorValue: 0xFFFFFFFF,
+              pdfPageNumber: pageNum,
+              outlineTitle: 'Page $pageNum',
+              images: [
+                StudyImageBox(
+                  id: imgId,
+                  urlOrBase64: '${MindLocalCache.localMediaPrefix}$imgId',
                   x: 0,
                   y: 0,
                   width: pageW,
@@ -644,59 +737,33 @@ class _MindScreenState extends ConsumerState<MindScreen>
           return;
         }
 
-        progressText.value = 'Uploading PDF to cloud...';
-        final uploadedUrl = await uploadFuture.timeout(
-          const Duration(seconds: 25),
-          onTimeout: () => null,
-        );
-
         final cleanTitle = file.name
             .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
             .trim();
 
-        final doc = StudyDocument(
+        final localDoc = StudyDocument(
           version: 1,
           activePageIndex: 0,
           pages: pages,
           darkPaper: false,
           sourcePdfName: file.name,
-          sourcePdfUrl: uploadedUrl,
+        );
+        final cloudDoc = StudyDocument(
+          version: 1,
+          activePageIndex: 0,
+          pages: cloudPages,
+          darkPaper: false,
+          sourcePdfName: file.name,
         );
 
-        progressText.value = 'Syncing study pages to cloud...';
-        final dehydrated = await MindLocalCache.dehydrateCanvasForCloud(
-          doc.toJson(),
-          alwaysUploadInlineMedia: true,
-          uploadMedia: (bytes, filename, mimeType) async {
-            final res = await ref.read(mindApiServiceProvider).uploadStudyFile(
-                  bytes: bytes,
-                  filename: filename,
-                  mimeType: mimeType,
-                  folderId: resolvedFolderId,
-                );
-            return res.url.isNotEmpty ? res.url : null;
-          },
-        );
-
-        if (dehydrated.uploadedUrls.isNotEmpty) {
-          for (final page in doc.pages) {
-            for (final img in page.images) {
-              final nextUrl = dehydrated.uploadedUrls[img.id];
-              if (nextUrl != null && nextUrl.isNotEmpty) {
-                img.urlOrBase64 = nextUrl;
-              }
-            }
-          }
-        }
-
-        progressText.value = 'Saving Study Notebook to database...';
+        progressText.value = 'Saving locally...';
         final created = await ref.read(mindNotesProvider.notifier).createNote(
               title: cleanTitle.isEmpty ? 'PDF Study Notebook' : cleanTitle,
               noteType: NoteType.studyCanvas,
               folderId: resolvedFolderId,
               paperPattern: PaperPattern.none,
               studySubject: resolvedSubject,
-              canvasData: dehydrated.payload,
+              canvasData: cloudDoc.toJson(),
               color: MindNoteColor.rose,
             );
 
@@ -705,42 +772,84 @@ class _MindScreenState extends ConsumerState<MindScreen>
               resolvedFolderId;
         }
 
-        final ownerId = ref.read(authProvider).valueOrNull?.user?.id;
         await MindLocalCache.saveDraft(
           ownerId: ownerId,
           noteId: created.id,
           title: created.title,
-          canvasData: doc.toJson(),
-          pendingCloudSync: false,
+          canvasData: localDoc.toJson(),
+          pendingCloudSync: true,
         );
 
-        // If background upload finished after timeout, patch sourcePdfUrl quietly
-        if (uploadedUrl == null) {
-          unawaited(
-            uploadFuture.then((lateUrl) async {
-              if (lateUrl != null && lateUrl.isNotEmpty) {
-                doc.sourcePdfUrl = lateUrl;
-                final updatedSlim =
-                    await MindLocalCache.dehydrateCanvasForCloud(doc.toJson());
-                try {
-                  await ref.read(mindApiServiceProvider).updateNote(
-                        created.id,
-                        canvasData: updatedSlim.payload,
-                      );
-                } catch (_) {}
-              }
-            }),
+        // Save page-1 card preview thumbnail immediately
+        String? thumbPath;
+        if (firstPageThumbBytes != null && firstPageThumbBytes.isNotEmpty) {
+          final savedThumb = await MindLocalCache.saveThumbnail(
+            created.id,
+            firstPageThumbBytes,
+          );
+          thumbPath = savedThumb?.path;
+        }
+
+        // Save raw PDF locally and queue all media for background cloud upload
+        final rawPdfPath = await MindLocalCache.saveRawFile(file.name, pdfBytes);
+        if (rawPdfPath != null) {
+          await MindLocalCache.enqueueMediaUpload(
+            PendingMediaUpload(
+              id: 'pdf_${created.id}_${DateTime.now().microsecondsSinceEpoch}',
+              noteId: created.id,
+              ownerId: ownerId,
+              folderId: resolvedFolderId,
+              kind: 'pdf',
+              localFilePath: rawPdfPath,
+              filename: file.name,
+              mimeType: 'application/pdf',
+            ),
           );
         }
+        if (thumbPath != null) {
+          await MindLocalCache.enqueueMediaUpload(
+            PendingMediaUpload(
+              id: 'thumb_${created.id}_${DateTime.now().microsecondsSinceEpoch}',
+              noteId: created.id,
+              ownerId: ownerId,
+              folderId: resolvedFolderId,
+              kind: 'thumbnail',
+              localFilePath: thumbPath,
+              filename: '${created.id}_thumb.webp',
+              mimeType: 'image/webp',
+            ),
+          );
+        }
+        for (final media in queuedPageMedia) {
+          final ext = media.mimeType == 'image/webp' ? 'webp' : 'png';
+          await MindLocalCache.enqueueMediaUpload(
+            PendingMediaUpload(
+              id: 'img_${media.imgId}',
+              noteId: created.id,
+              ownerId: ownerId,
+              folderId: resolvedFolderId,
+              kind: 'page_image',
+              mediaId: media.imgId,
+              filename: '${media.imgId}.$ext',
+              mimeType: media.mimeType,
+            ),
+          );
+        }
+
+        // Kick off background sync without blocking opening the PDF
+        unawaited(SyncEngine.instance.flushBatch().then((_) {
+          return MindMediaSyncWorker.instance.drainQueue();
+        }));
 
         dismissProgress();
         progressText.dispose();
         if (!mounted) return;
         FocusManager.instance.primaryFocus?.unfocus();
         ref.read(mindActiveNoteIdProvider.notifier).state = created.id;
+        final openNote = created.copyWith(canvasData: localDoc.toJson());
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => StudyCanvasScreen(initialNote: created),
+            builder: (_) => StudyCanvasScreen(initialNote: openNote),
           ),
         );
       } catch (err) {
@@ -810,9 +919,14 @@ class _MindScreenState extends ConsumerState<MindScreen>
 
     final mq = MediaQuery.of(context);
     final screenWidth = mq.size.width;
-    final isWideLandscape = screenWidth >= 900;
-    final sidebarWidth = (isWideLandscape && _isTabletSidebarVisible) ? 276.0 : 0.0;
-    final workspaceWidth = math.max(320.0, screenWidth - sidebarWidth);
+    final isWideLandscape = isTabletOrDesktop(context);
+    final isFullDesktop = isWideDesktop(context);
+    final desktopRailWidth = isWideLandscape ? (isFullDesktop ? 204.0 : 64.0) : 0.0;
+    final sidebarWidth = (isWideLandscape && _isTabletSidebarVisible)
+        ? (isFullDesktop ? 256.0 : 216.0)
+        : 0.0;
+    final workspaceWidth =
+        math.max(320.0, screenWidth - desktopRailWidth - sidebarWidth);
     final drawerWidth = math.min(screenWidth * 0.82, 330.0);
     final bottomSafe = mq.padding.bottom;
     final viewInsetBottom = mq.viewInsets.bottom;
@@ -820,8 +934,12 @@ class _MindScreenState extends ConsumerState<MindScreen>
     final floatingBottomOffset = bottomSafe > 0 ? bottomSafe + 4.0 : 10.0;
     final actionDockBottom = _isSearchOpen && viewInsetBottom > 0
         ? viewInsetBottom + 10.0
-        : bottomNavHeight + floatingBottomOffset + 10.0;
-    final bottomClearance = bottomNavHeight + floatingBottomOffset + 78.0;
+        : (isWideLandscape
+            ? floatingBottomOffset + 6.0
+            : bottomNavHeight + floatingBottomOffset + 10.0);
+    final bottomClearance = isWideLandscape
+        ? floatingBottomOffset + 82.0
+        : bottomNavHeight + floatingBottomOffset + 78.0;
 
     final recentStudy = notes
         .where((n) => n.isStudyCanvas && !n.isTrashed && !n.isArchived)
@@ -1305,8 +1423,8 @@ class _MindScreenState extends ConsumerState<MindScreen>
             ),
           ),
 
-        // Bottom Floating Pill Dock
-        if (!_isSearchOpen || viewInsetBottom == 0)
+        // Bottom Floating Pill Dock (phones only; tablets use DesktopSidebar)
+        if (!isWideLandscape && (!_isSearchOpen || viewInsetBottom == 0))
           Positioned(
             left: 0,
             right: 0,
@@ -1319,9 +1437,10 @@ class _MindScreenState extends ConsumerState<MindScreen>
     final Widget responsiveBody = isWideLandscape
         ? Row(
             children: [
+              const DesktopSidebar(currentVertical: 'mind'),
               if (_isTabletSidebarVisible)
                 SizedBox(
-                  width: 276,
+                  width: isFullDesktop ? 256 : 216,
                   child: MindFoldersDrawer(
                     onClose: null,
                     isEmbeddedSidebar: true,

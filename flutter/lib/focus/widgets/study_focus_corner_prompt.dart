@@ -22,11 +22,13 @@ class StudyFocusCornerPrompt extends ConsumerStatefulWidget {
     required this.studyTitle,
     this.mindNoteId,
     this.studyKind = 'note',
+    this.reopenTrigger,
   });
 
   final String studyTitle;
   final String? mindNoteId;
   final String studyKind;
+  final ValueNotifier<int>? reopenTrigger;
 
   @override
   ConsumerState<StudyFocusCornerPrompt> createState() =>
@@ -48,8 +50,32 @@ class _StudyFocusCornerPromptState
   String _selectedPresetId = 'deep_sanctuary';
 
   @override
+  void initState() {
+    super.initState();
+    widget.reopenTrigger?.addListener(_onReopenTriggered);
+  }
+
+  @override
+  void dispose() {
+    widget.reopenTrigger?.removeListener(_onReopenTriggered);
+    super.dispose();
+  }
+
+  void _onReopenTriggered() {
+    if (!mounted) return;
+    setState(() {
+      _dismissed = false;
+      _expandedPrompt = true;
+    });
+  }
+
+  @override
   void didUpdateWidget(covariant StudyFocusCornerPrompt oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.reopenTrigger != widget.reopenTrigger) {
+      oldWidget.reopenTrigger?.removeListener(_onReopenTriggered);
+      widget.reopenTrigger?.addListener(_onReopenTriggered);
+    }
     if (oldWidget.mindNoteId != widget.mindNoteId ||
         oldWidget.studyKind != widget.studyKind) {
       _dismissed = false;

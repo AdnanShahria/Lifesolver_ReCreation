@@ -281,20 +281,36 @@ class _FinanceSavingsTabState extends ConsumerState<FinanceSavingsTab> {
             ),
           )
         else
-          ...pots.map(
-            (pot) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _SavingsPotCard(
-                pot: pot,
-                currency: currency,
-                isExpanded: _expandedPotId == pot.id,
-                onToggleExpand: () => _toggleExpand(pot.id),
-                onEdit: widget.onEditPot != null ? () => widget.onEditPot!(pot) : null,
-                onDelete: () => _confirmDelete(pot),
-                onDeposit: () => _handlePotAction(pot, 'deposit'),
-                onWithdraw: () => _handlePotAction(pot, 'withdraw'),
-              ),
-            ),
+          LayoutBuilder(
+            builder: (ctx, constraints) {
+              final twoCol = constraints.maxWidth >= 680;
+              final spacing = 12.0;
+              final itemW = twoCol
+                  ? (constraints.maxWidth - spacing) / 2
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  for (final pot in pots)
+                    SizedBox(
+                      width: itemW,
+                      child: _SavingsPotCard(
+                        pot: pot,
+                        currency: currency,
+                        isExpanded: _expandedPotId == pot.id,
+                        onToggleExpand: () => _toggleExpand(pot.id),
+                        onEdit: widget.onEditPot != null
+                            ? () => widget.onEditPot!(pot)
+                            : null,
+                        onDelete: () => _confirmDelete(pot),
+                        onDeposit: () => _handlePotAction(pot, 'deposit'),
+                        onWithdraw: () => _handlePotAction(pot, 'withdraw'),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
       ],
     );

@@ -88,16 +88,16 @@ export const FinanceSidebar: React.FC<FinanceSidebarProps> = ({
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-black/40 z-30 lg:hidden"
+          className="fixed inset-0 bg-black/40 z-30 md:hidden"
         />
       )}
 
       <aside
         aria-label="Finance Views"
         className={cx(
-          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col select-none font-sans bg-background-primary-default text-text-primary border-r border-separator-border transition-[transform,width] duration-200 lg:static lg:z-20',
-          isExpanded ? 'lg:w-60' : 'lg:w-14',
-          isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col select-none font-sans bg-background-primary-default text-text-primary border-r border-separator-border transition-[transform,width] duration-200 md:static md:z-20',
+          isExpanded ? 'md:w-52 lg:w-60' : 'md:w-14',
+          isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         )}
       >
         {/* ── Top Header ── */}
@@ -114,7 +114,7 @@ export const FinanceSidebar: React.FC<FinanceSidebarProps> = ({
                   onClick={toggleExpanded}
                   title="Collapse Finance Sidebar"
                   aria-label="Collapse Finance Sidebar"
-                  className="hidden lg:flex items-center justify-center size-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer"
+                  className="hidden md:flex items-center justify-center size-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer"
                 >
                   <PanelLeftClose className="size-4" />
                 </button>
@@ -125,7 +125,7 @@ export const FinanceSidebar: React.FC<FinanceSidebarProps> = ({
                     onClick={onCloseMobile}
                     title="Close Finance Views"
                     aria-label="Close Finance Views"
-                    className="lg:hidden flex items-center justify-center size-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer"
+                    className="md:hidden flex items-center justify-center size-7 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer"
                   >
                     <X className="size-4" />
                   </button>

@@ -275,9 +275,9 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
               iconColor || (isSelected ? 'text-accent-500' : 'text-text-tertiary')
             )}
           />
-          <span className={cx('truncate', isCollapsed && 'lg:hidden')}>{label}</span>
+          <span className={cx('truncate', isCollapsed && 'md:hidden')}>{label}</span>
         </div>
-        <div className={cx('flex items-center gap-1.5 shrink-0', isCollapsed && 'lg:hidden')}>
+        <div className={cx('flex items-center gap-1.5 shrink-0', isCollapsed && 'md:hidden')}>
           {extraBadge}
           {count !== undefined && count > 0 && (
             <span
@@ -294,7 +294,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           <span
             aria-hidden
             className={cx(
-              'hidden lg:block absolute top-1.5 right-1.5 size-1.5 rounded-full',
+              'hidden md:block absolute top-1.5 right-1.5 size-1.5 rounded-full',
               hasOverdueDot
                 ? 'bg-rose-500'
                 : isSelected
@@ -371,21 +371,21 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30 lg:hidden"
+          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30 md:hidden"
         />
       )}
 
       <aside
         className={cx(
-          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col transition-[width,transform] duration-200 ease-out font-sans bg-background-primary-default border-r border-separator-border text-text-primary lg:static lg:z-20 sm:w-64',
-          isCollapsed ? 'lg:w-14' : 'lg:w-64',
-          isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col transition-[width,transform] duration-200 ease-out font-sans bg-background-primary-default border-r border-separator-border text-text-primary md:static md:z-20 sm:w-64',
+          isCollapsed ? 'md:w-14' : 'md:w-56 lg:w-64',
+          isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         )}
       >
         {/* Desktop Collapse/Expand Header Row */}
         <div
           className={cx(
-            'hidden lg:flex items-center shrink-0 border-b border-separator-border h-12',
+            'hidden md:flex items-center shrink-0 border-b border-separator-border h-12',
             isCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
           )}
         >
@@ -410,7 +410,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
         </div>
 
         {/* Mobile Header Close */}
-        <div className="lg:hidden flex items-center justify-between p-4 border-b border-separator-border bg-background-primary-default">
+        <div className="md:hidden flex items-center justify-between p-4 border-b border-separator-border bg-background-primary-default">
           <span className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">
             Planner Navigation
           </span>
@@ -431,7 +431,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           )}
         >
           {/* ── Smart Views (TickTick Order) ── */}
-          <div className={cx('space-y-0.5', isCollapsed && 'lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0')}>
+          <div className={cx('space-y-0.5', isCollapsed && 'md:flex md:flex-col md:items-center md:gap-1 md:space-y-0')}>
             {renderSmartNavItem(
               'today',
               'Today',
@@ -486,7 +486,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
 
           {/* ── Collapsed Rail Quick Shortcuts (Expand to Lists/Folders or Calendar) ── */}
           {isCollapsed && (
-            <div className="hidden lg:flex lg:flex-col lg:items-center lg:gap-1 pt-2.5 border-t border-separator-border">
+            <div className="hidden md:flex md:flex-col md:items-center md:gap-1 pt-2.5 border-t border-separator-border">
               <button
                 type="button"
                 title="Lists & Folders"
@@ -522,7 +522,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
           )}
 
           {/* ── Expanded Lists, Tags & Filters ── */}
-          <div className={cx('space-y-5', isCollapsed && 'lg:hidden')}>
+          <div className={cx('space-y-5', isCollapsed && 'md:hidden')}>
           {/* ── Lists & Folders ── */}
           <div className="space-y-1.5 pt-2 border-t border-separator-border">
             <div className="flex items-center justify-between px-2">
@@ -919,7 +919,7 @@ export const PlannerSidebar: React.FC<PlannerSidebarProps> = ({
         <div
           className={cx(
             'p-3 pt-2 border-t border-separator-border space-y-0.5',
-            isCollapsed && 'lg:px-2 lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0'
+            isCollapsed && 'md:px-2 md:flex md:flex-col md:items-center md:gap-1 md:space-y-0'
           )}
         >
           {renderSmartNavItem(

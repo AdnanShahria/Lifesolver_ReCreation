@@ -53,6 +53,7 @@ import {
 } from '../utils/studyMedia';
 import {
   IDB_MEDIA_PREFIX,
+  LOCAL_MEDIA_PREFIX,
   clearStudyDraft,
   dehydrateCanvasForCloud,
   hydrateCanvasPages,
@@ -61,18 +62,19 @@ import {
   saveStudyDraft,
   type StudyDraftSnapshot,
 } from '../utils/studyCache';
-import type {
-  CanvasComment,
-  CanvasImage,
-  CanvasPoint,
-  CanvasStroke,
-  CanvasTextBox,
-  CreateNoteInput,
-  NoteItem,
-  PaperPattern,
-  StudyCanvasData,
-  StudyPageData,
-  UpdateNoteInput,
+import {
+  resolveCanvasImageSrc,
+  type CanvasComment,
+  type CanvasImage,
+  type CanvasPoint,
+  type CanvasStroke,
+  type CanvasTextBox,
+  type CreateNoteInput,
+  type NoteItem,
+  type PaperPattern,
+  type StudyCanvasData,
+  type StudyPageData,
+  type UpdateNoteInput,
 } from '../types';
 import { PAPER_PATTERN_LABELS, STUDY_SUBJECT_PRESETS } from '../types';
 
@@ -1237,6 +1239,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const lazyPdfFetchedRef = useRef<Set<string>>(new Set());
 
   const activeStrokeRef = useRef<{
     pageIndex: number;
@@ -1312,7 +1315,12 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           paperPattern: p.paperPattern || note.paperPattern || 'lined',
           paperColor: p.paperColor || note.paperColor || '#FFFFFF',
           strokes: Array.isArray(p.strokes) ? p.strokes : [],
-          images: Array.isArray(p.images) ? p.images : [],
+          images: Array.isArray(p.images)
+            ? p.images.map((im) => {
+                const resolved = resolveCanvasImageSrc(im);
+                return resolved && !im.dataUrl ? { ...im, dataUrl: resolved } : im;
+              })
+            : [],
           textBoxes: Array.isArray(p.textBoxes) ? p.textBoxes : [],
           isBookmarked: Boolean(p.isBookmarked),
           pdfPageNumber: p.pdfPageNumber,
@@ -1753,26 +1761,127 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     [pages, activePageIndex],
   );
 
-  // Preload all page images into cache
+  // Preload all page images into cache (supports both dataUrl and cross-platform src)
   useEffect(() => {
     if (!isOpen) return;
     for (const page of pages) {
       for (const img of page.images) {
+        const uri = resolveCanvasImageSrc(img);
         if (
           !imageCacheRef.current.has(img.id) &&
-          img.dataUrl &&
-          !img.dataUrl.startsWith(IDB_MEDIA_PREFIX)
+          uri &&
+          !uri.startsWith(IDB_MEDIA_PREFIX) &&
+          !uri.startsWith(LOCAL_MEDIA_PREFIX)
         ) {
           const el = new Image();
+          if (uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('/cdn/')) {
+            el.crossOrigin = 'anonymous';
+          }
           el.onload = () => {
             imageCacheRef.current.set(img.id, el);
             setImageVersion((v) => v + 1);
           };
-          el.src = img.dataUrl;
+          el.src = uri;
         }
       }
     }
   }, [isOpen, pages]);
+
+  // Lazy PDF page hydration when sourcePdfUrl exists and pages lack valid remote/data images
+  useEffect(() => {
+    if (!isOpen || !sourcePdfUrl || !noteId) return;
+    const needsPdfHydration = pages.some((p) => {
+      if (!p.pdfPageNumber) return false;
+      if (p.images.length === 0) return true;
+      return p.images.every((im) => {
+        const uri = resolveCanvasImageSrc(im);
+        return !uri || uri.startsWith(IDB_MEDIA_PREFIX) || uri.startsWith(LOCAL_MEDIA_PREFIX);
+      });
+    });
+    if (!needsPdfHydration) return;
+    const guardKey = `${noteId}::${sourcePdfUrl}`;
+    if (lazyPdfFetchedRef.current.has(guardKey)) return;
+    lazyPdfFetchedRef.current.add(guardKey);
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(sourcePdfUrl, { mode: 'cors' });
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        if (cancelled) return;
+
+        const updates = new Map<string, string>();
+        for (const page of pages) {
+          if (cancelled) return;
+          const pageNum = page.pdfPageNumber;
+          if (!pageNum || pageNum < 1 || pageNum > pdf.numPages) continue;
+          const missing =
+            page.images.length === 0 ||
+            page.images.every((im) => {
+              const uri = resolveCanvasImageSrc(im);
+              return !uri || uri.startsWith(IDB_MEDIA_PREFIX) || uri.startsWith(LOCAL_MEDIA_PREFIX);
+            });
+          if (!missing) continue;
+          const pdfPage = await pdf.getPage(pageNum);
+          const baseVp = pdfPage.getViewport({ scale: 1.5 });
+          const renderScale = baseVp.width > 1600 ? (1.5 * 1600) / baseVp.width : 1.5;
+          const vp = renderScale === 1.5 ? baseVp : pdfPage.getViewport({ scale: renderScale });
+          const off = document.createElement('canvas');
+          off.width = Math.max(1, Math.round(vp.width));
+          off.height = Math.max(1, Math.round(vp.height));
+          const ctx = off.getContext('2d');
+          if (!ctx) continue;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, off.width, off.height);
+          await pdfPage.render({ canvas: off, canvasContext: ctx, viewport: vp }).promise;
+          const dataUrl = compressCanvasToOptimalDataUrl(off, {
+            maxBytes: 280_000,
+            initialQuality: 0.84,
+            minQuality: 0.7,
+          });
+          updates.set(page.id, dataUrl);
+        }
+        if (cancelled || updates.size === 0) return;
+        setPages((prev) =>
+          prev.map((page) => {
+            const nextUri = updates.get(page.id);
+            if (!nextUri) return page;
+            if (page.images.length > 0) {
+              return {
+                ...page,
+                images: page.images.map((im, idx) =>
+                  idx === 0 ? { ...im, dataUrl: nextUri, src: nextUri } : im,
+                ),
+              };
+            }
+            return {
+              ...page,
+              images: [
+                {
+                  id: crypto.randomUUID(),
+                  x: 0,
+                  y: 0,
+                  width: page.width || PAGE_WIDTH,
+                  height: page.height || PAGE_HEIGHT,
+                  dataUrl: nextUri,
+                  src: nextUri,
+                  name: sourcePdfName,
+                },
+              ],
+            };
+          }),
+        );
+      } catch {
+        // Leave pages gracefully if offline or CORS fails
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, noteId, pages, sourcePdfName, sourcePdfUrl]);
 
   // Laser animation loop while trail is active
   useEffect(() => {

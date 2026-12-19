@@ -8,6 +8,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../../_core/offline/session_state_store.dart';
+import '../../_core/responsive.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
@@ -31,7 +33,8 @@ class KeepNoteEditorScreen extends ConsumerStatefulWidget {
       _KeepNoteEditorScreenState();
 }
 
-class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
+class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
+    with WidgetsBindingObserver {
   static final _imageMdRegex = RegExp(r'!\[([^\]]*)\]\(([^)]+)\)');
 
   late NoteItem _note;
@@ -80,7 +83,14 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _note = widget.initialNote;
+    if (_note.id.isNotEmpty) {
+      SessionStateStore.update(
+        openNoteId: _note.id,
+        openNoteType: _note.noteType.apiValue,
+      );
+    }
     _titleCtrl = TextEditingController(text: _note.title)
       ..addListener(_markDirty);
     _contentCtrl = TextEditingController(text: _note.content)
@@ -101,7 +111,27 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (_note.id.isNotEmpty) {
+        SessionStateStore.update(
+          openNoteId: _note.id,
+          openNoteType: _note.noteType.apiValue,
+          immediate: true,
+        );
+      }
+      if (_isDirty && (_note.id.isNotEmpty || _hasDraftContent)) {
+        unawaited(_save(silent: true));
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoSaveTimer?.cancel();
     _speech.stop();
     _titleCtrl.dispose();
@@ -466,6 +496,7 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
 
   Future<void> _handleBackExit() async {
     FocusManager.instance.primaryFocus?.unfocus();
+    SessionStateStore.update(clearOpenNote: true, immediate: true);
     if (_isDirty && (_note.id.isNotEmpty || _hasDraftContent)) {
       await _save();
     }
@@ -552,7 +583,11 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                     ),
             ),
             child: SafeArea(
-              child: Stack(
+              child: Builder(
+                builder: (safeCtx) {
+                  final mq = MediaQuery.of(safeCtx);
+                  final useCardModal = isTabletOrDesktop(safeCtx);
+                  final editorContent = Stack(
                 children: [
                   Column(
                     children: [
@@ -1289,6 +1324,49 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen> {
                     ),
                   ),
                 ],
+              );
+                  if (!useCardModal) return editorContent;
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 20,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: 780,
+                          maxHeight: (mq.size.height - 48).clamp(420.0, 960.0),
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: c.isDark
+                                ? const Color(0xFF101522).withValues(alpha: 0.96)
+                                : Colors.white.withValues(alpha: 0.97),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: c.isDark
+                                  ? accent.withValues(alpha: 0.28)
+                                  : c.glassCardBorder,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: c.isDark ? 0.55 : 0.14,
+                                ),
+                                blurRadius: 36,
+                                offset: const Offset(0, 14),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: editorContent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),

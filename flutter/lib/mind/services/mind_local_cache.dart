@@ -5,6 +5,66 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 
+/// Persistent background upload entry for PDFs, rasterized pages, and thumbnails.
+class PendingMediaUpload {
+  PendingMediaUpload({
+    required this.id,
+    required this.noteId,
+    this.ownerId,
+    this.folderId,
+    required this.kind,
+    this.mediaId,
+    this.localFilePath,
+    required this.filename,
+    required this.mimeType,
+    this.retries = 0,
+    this.lastError,
+  });
+
+  final String id;
+  String noteId;
+  final String? ownerId;
+  final String? folderId;
+  /// 'pdf' | 'page_image' | 'thumbnail'
+  final String kind;
+  final String? mediaId;
+  final String? localFilePath;
+  final String filename;
+  final String mimeType;
+  int retries;
+  String? lastError;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'noteId': noteId,
+        if (ownerId != null) 'ownerId': ownerId,
+        if (folderId != null) 'folderId': folderId,
+        'kind': kind,
+        if (mediaId != null) 'mediaId': mediaId,
+        if (localFilePath != null) 'localFilePath': localFilePath,
+        'filename': filename,
+        'mimeType': mimeType,
+        'retries': retries,
+        if (lastError != null) 'lastError': lastError,
+      };
+
+  factory PendingMediaUpload.fromJson(Map<String, dynamic> json) {
+    return PendingMediaUpload(
+      id: json['id']?.toString() ?? '',
+      noteId: json['noteId']?.toString() ?? '',
+      ownerId: json['ownerId']?.toString(),
+      folderId: json['folderId']?.toString(),
+      kind: json['kind']?.toString() ?? 'page_image',
+      mediaId: json['mediaId']?.toString(),
+      localFilePath: json['localFilePath']?.toString(),
+      filename: json['filename']?.toString() ?? 'upload.webp',
+      mimeType: json['mimeType']?.toString() ?? 'image/webp',
+      retries: (json['retries'] as num?)?.toInt() ?? 0,
+      lastError: json['lastError']?.toString(),
+    );
+  }
+}
+
 /// Persistent device-first cache & lossless-clarity image compressor for Mind Study Studio.
 /// Survives app backgrounding, restarts, and user logouts; isolates drafts per user ID.
 class MindLocalCache {
@@ -43,6 +103,165 @@ class MindLocalCache {
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<Directory?> _thumbnailsDir() async {
+    if (kIsWeb) return null;
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}/study_vault/thumbnails');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return dir;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Directory?> _rawFilesDir() async {
+    if (kIsWeb) return null;
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}/study_vault/raw');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return dir;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<File?> _pendingMediaFile() async {
+    if (kIsWeb) return null;
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}/study_vault');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return File('${dir.path}/pending_media.json');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<File?> saveThumbnail(String noteId, Uint8List bytes) async {
+    try {
+      final dir = await _thumbnailsDir();
+      if (dir == null) return null;
+      final file = File('${dir.path}/${_sanitizeKey(noteId)}.webp');
+      await file.writeAsBytes(bytes, flush: true);
+      return file;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<File?> loadThumbnailFile(String noteId) async {
+    if (noteId.trim().isEmpty) return null;
+    try {
+      final dir = await _thumbnailsDir();
+      if (dir == null) return null;
+      final file = File('${dir.path}/${_sanitizeKey(noteId)}.webp');
+      if (await file.exists()) return file;
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<String?> saveRawFile(String filename, Uint8List bytes) async {
+    try {
+      final dir = await _rawFilesDir();
+      if (dir == null) return null;
+      final file = File('${dir.path}/${DateTime.now().microsecondsSinceEpoch}_${_sanitizeKey(filename)}');
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<PendingMediaUpload>> loadPendingMediaUploads() async {
+    try {
+      final file = await _pendingMediaFile();
+      if (file == null || !await file.exists()) return [];
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => PendingMediaUpload.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> savePendingMediaUploads(List<PendingMediaUpload> items) async {
+    try {
+      final file = await _pendingMediaFile();
+      if (file == null) return;
+      await file.writeAsString(
+        jsonEncode(items.map((e) => e.toJson()).toList()),
+        flush: true,
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> enqueueMediaUpload(PendingMediaUpload item) async {
+    final items = await loadPendingMediaUploads();
+    items.removeWhere((e) =>
+        e.noteId == item.noteId &&
+        e.kind == item.kind &&
+        e.mediaId != null &&
+        e.mediaId == item.mediaId);
+    items.add(item);
+    await savePendingMediaUploads(items);
+  }
+
+  static Future<void> remapNoteId(String oldNoteId, String newNoteId) async {
+    if (oldNoteId == newNoteId || oldNoteId.isEmpty || newNoteId.isEmpty) return;
+    try {
+      // Remap thumbnail file
+      final oldThumb = await loadThumbnailFile(oldNoteId);
+      if (oldThumb != null) {
+        final dir = await _thumbnailsDir();
+        if (dir != null) {
+          final target = File('${dir.path}/${_sanitizeKey(newNoteId)}.webp');
+          if (!await target.exists()) {
+            await oldThumb.copy(target.path);
+          }
+        }
+      }
+      // Remap draft files
+      final drafts = await _draftsDir();
+      if (drafts != null && await drafts.exists()) {
+        final suffix = '__${_sanitizeKey(oldNoteId)}.json';
+        await for (final entity in drafts.list()) {
+          if (entity is File && entity.path.endsWith(suffix)) {
+            final newPath = entity.path.replaceRange(
+              entity.path.length - suffix.length,
+              entity.path.length,
+              '__${_sanitizeKey(newNoteId)}.json',
+            );
+            final target = File(newPath);
+            if (!await target.exists()) {
+              await entity.copy(newPath);
+            }
+          }
+        }
+      }
+      // Remap pending media queue entries
+      final items = await loadPendingMediaUploads();
+      var changed = false;
+      for (final item in items) {
+        if (item.noteId == oldNoteId) {
+          item.noteId = newNoteId;
+          changed = true;
+        }
+      }
+      if (changed) await savePendingMediaUploads(items);
+    } catch (_) {}
   }
 
   static Future<void> saveDraft({
@@ -326,12 +545,31 @@ class MindLocalCache {
     }
   }
 
-  /// Compresses rasterized PNG page bytes to crisp WebP (quality 90 -> 78) on
-  /// Android/iOS while preserving text sharpness, with PNG fallback elsewhere.
+  /// Generates a compact WebP card thumbnail (max width 420px, quality 72, <= ~40KB).
+  static Future<Uint8List> generateThumbnail(Uint8List imageBytes) async {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {
+      return imageBytes;
+    }
+    try {
+      final compressed = await FlutterImageCompress.compressWithList(
+        imageBytes,
+        minWidth: 420,
+        minHeight: 420,
+        quality: 72,
+        format: CompressFormat.webp,
+      );
+      if (compressed.isNotEmpty) return compressed;
+    } catch (_) {}
+    return imageBytes;
+  }
+
+  /// Compresses rasterized PNG/image page bytes to crisp WebP (max 1600px, quality 84 -> 70)
+  /// on Android/iOS while preserving text sharpness, with PNG fallback elsewhere.
   static Future<({Uint8List bytes, String mimeType})> compressRasterPage(
     Uint8List pngBytes, {
-    int quality = 90,
-    int maxBytes = 380000,
+    int maxDimension = 1600,
+    int quality = 84,
+    int maxBytes = 280000,
   }) async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {
       return (bytes: pngBytes, mimeType: 'image/png');
@@ -339,14 +577,18 @@ class MindLocalCache {
     try {
       Uint8List best = await FlutterImageCompress.compressWithList(
         pngBytes,
+        minWidth: maxDimension,
+        minHeight: maxDimension,
         quality: quality,
         format: CompressFormat.webp,
       );
       if (best.length > maxBytes) {
-        for (final q in const [86, 82, 78]) {
+        for (final q in const [80, 75, 70]) {
           if (q >= quality) continue;
           final next = await FlutterImageCompress.compressWithList(
             pngBytes,
+            minWidth: maxDimension,
+            minHeight: maxDimension,
             quality: q,
             format: CompressFormat.webp,
           );

@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../auth/models/auth_state.dart';
 import '../auth/providers/auth_provider.dart';
+import 'offline/session_state_store.dart';
 import '../auth/screens/forgot_password_screen.dart';
 import '../auth/screens/login_screen.dart';
 import '../auth/screens/register_screen.dart';
 import '../auth/screens/reset_password_screen.dart';
 import '../auth/screens/splash_screen.dart';
 import '../auth/screens/verify_otp_screen.dart';
+import '../copilot/screens/copilot_screen.dart';
 import '../focus/screens/focus_screen.dart';
 import '../home/app_shell.dart';
 import '../home/coming_soon_module_screen.dart';
@@ -39,7 +41,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     '/reset-password',
   };
 
-  return GoRouter(
+  final router = GoRouter(
+    restorationScopeId: 'router',
     initialLocation: '/splash',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
@@ -88,7 +91,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (isSplash || isOnboarding || isPublicAuth || location == '/') {
-        return '/home';
+        final target = SessionStateStore.cachedLastRoute;
+        return target.isNotEmpty ? target : '/home';
       }
 
       return null;
@@ -141,6 +145,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       StatefulShellRoute.indexedStack(
+        restorationScopeId: 'shell',
         builder: (context, state, navigationShell) {
           return AppShell(navigationShell: navigationShell);
         },
@@ -184,6 +189,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const FocusScreen(),
       ),
       GoRoute(
+        path: '/copilot',
+        builder: (context, state) => const CopilotScreen(),
+      ),
+      GoRoute(
         path: '/module/:key',
         builder: (context, state) => ComingSoonModuleScreen(
           moduleKey: state.pathParameters['key'] ?? '',
@@ -191,4 +200,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  void onRouteChanged() {
+    final uri = router.routeInformationProvider.value.uri.path;
+    if (SessionStateStore.isAllowedRoute(uri)) {
+      SessionStateStore.update(lastRoute: uri);
+    }
+  }
+
+  router.routerDelegate.addListener(onRouteChanged);
+  ref.onDispose(() {
+    router.routerDelegate.removeListener(onRouteChanged);
+    router.dispose();
+  });
+
+  return router;
 });

@@ -37,7 +37,7 @@ class MindApiService {
   }
 
   static final Options _directSyncOptions = Options(
-    extra: const {'preferDirectSync': true},
+    extra: const {'preferDirectSync': false},
   );
 
   // ── Notes & Study Notebooks ──────────────────────────────────────

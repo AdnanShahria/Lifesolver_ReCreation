@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api_client.dart';
 import 'offline_store.dart';
+import 'session_state_store.dart';
 
 final syncEngineProvider = ChangeNotifierProvider<SyncEngine>((ref) {
   return SyncEngine.instance;
@@ -35,6 +36,7 @@ class SyncEngine extends ChangeNotifier {
   Timer? _remotePollTimer;
   Future<void> Function(Set<String> domains)? _onDomainsSynced;
   void Function(Map<String, String> remappedIds)? _onIdsRemapped;
+  Future<void> Function()? _onAfterFlush;
 
   final Map<String, String> _idMap = {};
   final Map<String, String> _lastKnownVersions = {};
@@ -180,12 +182,16 @@ class SyncEngine extends ChangeNotifier {
   Future<void> init({
     Future<void> Function(Set<String> domains)? onDomainsSynced,
     void Function(Map<String, String> remappedIds)? onIdsRemapped,
+    Future<void> Function()? onAfterFlush,
   }) async {
     if (onDomainsSynced != null) {
       _onDomainsSynced = onDomainsSynced;
     }
     if (onIdsRemapped != null) {
       _onIdsRemapped = onIdsRemapped;
+    }
+    if (onAfterFlush != null) {
+      _onAfterFlush = onAfterFlush;
     }
     if (_initialized) return;
     _initialized = true;
@@ -235,6 +241,8 @@ class SyncEngine extends ChangeNotifier {
       (_) {
         if (_pendingCount > 0 && !_isSyncing) {
           unawaited(flushBatch());
+        } else if (!_isOffline && !_isSyncing && _onAfterFlush != null) {
+          unawaited(_onAfterFlush!());
         }
       },
     );
@@ -486,6 +494,10 @@ class SyncEngine extends ChangeNotifier {
         await _onDomainsSynced?.call(touchedDomains);
       }
 
+      if (!_isOffline && _onAfterFlush != null) {
+        unawaited(_onAfterFlush!());
+      }
+
       return totalSynced;
     } finally {
       _isSyncing = false;
@@ -508,6 +520,9 @@ class SyncEngine extends ChangeNotifier {
       unawaited(flushBatch().then((_) => checkRemoteVersions(force: true)));
     } else if (!_isSyncing) {
       unawaited(checkRemoteVersions());
+      if (!_isOffline && _onAfterFlush != null) {
+        unawaited(_onAfterFlush!());
+      }
     }
   }
 
@@ -526,6 +541,7 @@ class SyncEngine extends ChangeNotifier {
     _lastSyncedAt = null;
     _lastError = null;
     await OfflineStore.clearAll();
+    await SessionStateStore.clear();
     notifyListeners();
   }
 }

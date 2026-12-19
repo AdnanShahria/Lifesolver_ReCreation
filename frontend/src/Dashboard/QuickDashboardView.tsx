@@ -174,10 +174,12 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             <div className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>Lists · Kanban · Eisenhower Matrix</div>
           </div>
 
-          <div className={`p-4 space-y-2 rounded-2xl border transition-all ${
+          <div
+            onClick={() => navigate('/mind')}
+            className={`p-4 space-y-2 cursor-pointer rounded-2xl border transition-all group ${
             isDark
-              ? 'apple-glass-card border-violet-500/10'
-              : 'bg-white border-zinc-200/90 shadow-xs'
+              ? 'apple-glass-card border-violet-500/10 hover:border-indigo-500/50 hover:bg-zinc-800/40'
+              : 'bg-white border-zinc-200/90 hover:border-indigo-400 hover:shadow-md shadow-xs'
           }`}>
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span className={`font-semibold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-zinc-900'}`}>
@@ -213,10 +215,12 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             <div className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>Dual Ledgers · Budgets · Bills · Debt</div>
           </div>
 
-          <div className={`p-4 space-y-2 rounded-2xl border transition-all ${
+          <div
+            onClick={() => navigate('/focus')}
+            className={`p-4 space-y-2 cursor-pointer rounded-2xl border transition-all group ${
             isDark
-              ? 'apple-glass-card border-amber-500/10'
-              : 'bg-white border-zinc-200/90 shadow-xs'
+              ? 'apple-glass-card border-amber-500/10 hover:border-amber-500/50 hover:bg-zinc-800/40'
+              : 'bg-white border-zinc-200/90 hover:border-amber-400 hover:shadow-md shadow-xs'
           }`}>
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span className={`font-semibold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-zinc-900'}`}>
@@ -241,10 +245,10 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             <span>Vault Decrypted with Local Key · Offline-First Sync Listening</span>
           </div>
           <button
-            onClick={onBackToLanding}
-            className="text-violet-500 hover:text-violet-600 font-medium"
+            onClick={() => navigate('/copilot')}
+            className="px-3.5 py-1.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-500 border border-indigo-500/25 font-semibold transition-colors cursor-pointer"
           >
-            Review Landing Page & Missions &rarr;
+            Open Orbit Copilot (Ctrl+K) &rarr;
           </button>
         </div>
 

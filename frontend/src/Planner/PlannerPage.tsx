@@ -536,7 +536,7 @@ export const PlannerPage: React.FC = () => {
                 type="button"
                 aria-label="Open planner lists"
                 onClick={() => setIsMobileSidebarOpen(true)}
-                className="lg:hidden p-2 rounded-xl text-text-secondary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
+                className="md:hidden p-2 rounded-xl text-text-secondary transition-colors hover:text-text-primary hover:bg-background-secondary-default"
               >
                 <Menu className="size-5" />
               </button>

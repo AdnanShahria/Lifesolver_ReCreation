@@ -130,7 +130,8 @@ const List<LifeSolverModule> kLifeSolverModules = [
         'Cross-vertical daily planning briefings and natural-language capture across LifeSolver.',
     icon: LucideIcons.sparkles,
     accent: CyberNoirTheme.primaryViolet,
-    isAvailable: false,
+    isAvailable: true,
+    route: '/copilot',
     capabilities: [
       'Morning priority digest across Planner & Finance',
       'Natural-language task and expense drafting',

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../_core/responsive.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
@@ -353,6 +354,8 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
 
     final mq = MediaQuery.of(context);
     final screenWidth = mq.size.width;
+    final isTablet = isTabletOrDesktop(context);
+    final isFullDesktop = isWideDesktop(context);
     final drawerWidth = math.min(screenWidth * 0.82, 330.0);
     final bottomSafe = mq.padding.bottom;
     final viewInsetBottom = mq.viewInsets.bottom;
@@ -360,10 +363,14 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
     final floatingBottomOffset = bottomSafe > 0 ? bottomSafe + 4.0 : 10.0;
     final actionDockBottom = _isSearchOpen && viewInsetBottom > 0
         ? viewInsetBottom + 10.0
-        : bottomNavHeight + floatingBottomOffset + 10.0;
-    final bottomClearance = bottomNavHeight +
-        floatingBottomOffset +
-        (selectedTaskIds.isNotEmpty ? 132.0 : 76.0);
+        : (isTablet
+            ? floatingBottomOffset + 6.0
+            : bottomNavHeight + floatingBottomOffset + 10.0);
+    final bottomClearance = isTablet
+        ? floatingBottomOffset + (selectedTaskIds.isNotEmpty ? 132.0 : 76.0)
+        : bottomNavHeight +
+            floatingBottomOffset +
+            (selectedTaskIds.isNotEmpty ? 132.0 : 76.0);
 
     final todayIso = PlannerApiService.formatTodayIso();
 
@@ -596,8 +603,8 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
           ),
         ),
 
-        // Main Finance-Parity Bottom Navigation Pill
-        if (!_isSearchOpen || viewInsetBottom == 0)
+        // Main Finance-Parity Bottom Navigation Pill (phones only; tablets use DesktopSidebar in AppShell)
+        if (!isTablet && (!_isSearchOpen || viewInsetBottom == 0))
           Positioned(
             left: 0,
             right: 0,
@@ -630,7 +637,24 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                 context.go('/home');
               }
             },
-            child: AnimatedBuilder(
+            child: isTablet
+                ? Row(
+                    children: [
+                      SizedBox(
+                        width: isFullDesktop ? 244 : 210,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              right: BorderSide(color: c.separator),
+                            ),
+                          ),
+                          child: PlannerViewsDrawer(onClose: () {}),
+                        ),
+                      ),
+                      Expanded(child: canvasBody),
+                    ],
+                  )
+                : AnimatedBuilder(
               animation: _menuAnim,
               builder: (context, child) {
                 final t = _menuAnim.value;

@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '_core/offline/session_state_store.dart';
 import '_core/offline/sync_engine.dart';
 import '_core/router.dart';
 import '_core/theme.dart';
 import 'finance/theme/finance_theme.dart';
 import 'finance/providers/finance_providers.dart';
 import 'mind/providers/mind_providers.dart';
+import 'mind/services/mind_local_cache.dart';
+import 'mind/services/mind_media_sync.dart';
 import 'planner/providers/planner_providers.dart';
 
 class LifeSolverApp extends ConsumerStatefulWidget {
@@ -51,6 +54,9 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
       },
       onIdsRemapped: (remappedIds) {
         if (!mounted || remappedIds.isEmpty) return;
+        for (final entry in remappedIds.entries) {
+          unawaited(MindLocalCache.remapNoteId(entry.key, entry.value));
+        }
         final selectedFolderId = ref.read(mindSelectedFolderIdProvider);
         if (selectedFolderId != null &&
             remappedIds.containsKey(selectedFolderId)) {
@@ -62,8 +68,20 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
           ref.read(mindActiveNoteIdProvider.notifier).state =
               remappedIds[activeNoteId];
         }
+        final openNoteId = SessionStateStore.cached.openNoteId;
+        if (openNoteId != null && remappedIds.containsKey(openNoteId)) {
+          SessionStateStore.update(openNoteId: remappedIds[openNoteId]);
+        }
       },
+      onAfterFlush: () => MindMediaSyncWorker.instance.drainQueue(),
     );
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
   }
 
   @override
@@ -75,7 +93,9 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      unawaited(SessionStateStore.saveNow());
       SyncEngine.instance.onAppPaused();
     } else if (state == AppLifecycleState.resumed) {
       SyncEngine.instance.onAppResumed();
@@ -96,6 +116,7 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
       ),
       child: MaterialApp.router(
         title: 'LifeSolver',
+        restorationScopeId: 'app',
         debugShowCheckedModeBanner: false,
         theme: CyberNoirTheme.darkTheme,
         routerConfig: router,

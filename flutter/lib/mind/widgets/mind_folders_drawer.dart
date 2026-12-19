@@ -1017,14 +1017,18 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
                         color: isDark ? Colors.white : c.textPrimary,
                       ),
                       const SizedBox(width: 7),
-                      Text(
-                        widget.isEmbeddedSidebar
-                            ? 'LifeSolver Hub'
-                            : 'Back to LifeSolver Hub',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : c.textPrimary,
+                      Flexible(
+                        child: Text(
+                          widget.isEmbeddedSidebar
+                              ? 'LifeSolver Hub'
+                              : 'Back to LifeSolver Hub',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : c.textPrimary,
+                          ),
                         ),
                       ),
                     ],
