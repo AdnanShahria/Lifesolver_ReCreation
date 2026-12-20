@@ -158,6 +158,60 @@ export interface AdminOrbitMailBroadcastResult {
   }>;
 }
 
+export interface AdminUsageAnalytics {
+  filter: {
+    days: number;
+    cutoffDate: string;
+    userId: string | null;
+  };
+  summary: {
+    totalEvents: number;
+    activeUsers: number;
+    uniqueFeatures: number;
+  };
+  dailyUsagePerUser: Array<{
+    eventDate: string;
+    userId: string;
+    userName: string;
+    userEmail: string;
+    totalEvents: number;
+    uniqueFeatures: number;
+    featureKeys: string[];
+  }>;
+  featureBreakdown: Array<{
+    featureKey: string;
+    category: string;
+    count: number;
+    uniqueUsers: number;
+    lastUsedAt: string | null;
+  }>;
+  historicalLogs: Array<{
+    id: string;
+    userId: string;
+    userName: string;
+    userEmail: string;
+    featureKey: string;
+    category: string;
+    platform: string;
+    eventDate: string;
+    metadata: unknown;
+    createdAt: string | null;
+  }>;
+}
+
+export interface AdminFeatureRequestItem {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  title: string;
+  description: string;
+  category: string;
+  status: string;
+  platform: string;
+  createdAt: string | null;
+}
+
 // ── Hooks ────────────────────────────────────────────────────────
 
 export function useAdminMe() {
@@ -239,5 +293,30 @@ export function useBroadcastOverdueOrbitMail() {
         queryClient.invalidateQueries({ queryKey: ['admin', 'metrics'] });
       }
     }
+  });
+}
+
+export function useAdminUsageAnalytics(days = 30, userId = '', enabled = true) {
+  return useQuery({
+    queryKey: ['admin', 'usage-analytics', days, userId],
+    queryFn: () => {
+      const params = new URLSearchParams({ days: String(days) });
+      if (userId.trim()) params.set('userId', userId.trim());
+      return api.get<AdminUsageAnalytics>(`/api/admin/usage-analytics?${params.toString()}`);
+    },
+    enabled,
+    staleTime: 1000 * 30
+  });
+}
+
+export function useAdminFeatureRequests(enabled = true) {
+  return useQuery({
+    queryKey: ['admin', 'feature-requests'],
+    queryFn: () =>
+      api.get<{ featureRequests: AdminFeatureRequestItem[]; totalCount: number }>(
+        '/api/admin/feature-requests'
+      ),
+    enabled,
+    staleTime: 1000 * 30
   });
 }

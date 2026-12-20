@@ -100,7 +100,15 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
   // Multi-touch / palm rejection tracking (pointerId -> PointerDeviceKind)
   final Map<int, PointerDeviceKind> _activePointers = {};
+  final Set<int> _palmRejectedPointers = {};
+  final Map<int, double> _pointerStartRadius = {};
   int? _drawingPointerId;
+  int _activeStrokeStartMs = 0;
+  double _activeStrokeStartRadius = 0.0;
+
+  // Mobile header auto-hide state (Tasks 09 & 11)
+  bool _mobileHeaderVisible = true;
+  double _lastScrollOffset = 0.0;
 
   // Focus prompt trigger (single unified timer via StudyFocusCornerPrompt)
   final ValueNotifier<int> _focusPromptTrigger = ValueNotifier<int>(0);
@@ -299,8 +307,21 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     if (!_scrollCtrl.hasClients || _drawingPointerId != null || _doc.pages.isEmpty) {
       return;
     }
+    final offset = _scrollCtrl.offset;
+    final delta = offset - _lastScrollOffset;
+    _lastScrollOffset = offset;
+
+    // Auto-hide mobile header when scrolling down, restore on scrolling up or near top
+    if (offset < 24 && !_mobileHeaderVisible && mounted) {
+      setState(() => _mobileHeaderVisible = true);
+    } else if (delta > 14 && offset > 48 && _mobileHeaderVisible && mounted) {
+      setState(() => _mobileHeaderVisible = false);
+    } else if (delta < -14 && !_mobileHeaderVisible && mounted) {
+      setState(() => _mobileHeaderVisible = true);
+    }
+
     final viewportHeight = _scrollCtrl.position.viewportDimension;
-    final targetMid = _scrollCtrl.offset + viewportHeight * 0.42;
+    final targetMid = offset + viewportHeight * 0.42;
 
     double cursor = _lastTopPadding;
     int detectedIndex = 0;
@@ -506,9 +527,45 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
   // ── Pointer Handling (Drawing, Erasing, Lasso, Shape Snap, Laser, Comment) ─
 
+  /// Estimates contact radius in logical pixels for universal passive-stylus
+  /// palm rejection (disc/mesh tips have a compact contact footprint compared
+  /// to resting palms/knuckles).
+  double _contactRadius(PointerEvent event) {
+    final major = event.radiusMajor;
+    final minor = event.radiusMinor;
+    if (major > 0 || minor > 0) {
+      return math.max(major, minor);
+    }
+    // Fallback to normalized `size` when digitizer doesn't report radius.
+    if (event.size > 0 && event.size <= 1.0) {
+      return event.size * 40.0;
+    }
+    return 0.0;
+  }
+
+  bool _isLikelyPalm(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.touch) return false;
+    final radius = _contactRadius(event);
+    // Resting palms / side of hand typically report radius >= 15–18 logical px.
+    return radius >= 16.5;
+  }
+
   bool _shouldHandleDraw(PointerEvent event, bool stylusOnly) {
     if (_tool == StudyToolType.pan) return false;
-    if (stylusOnly && event.kind == PointerDeviceKind.touch) return false;
+    final inputMode = ref.read(mindInputModeProvider);
+    if (inputMode == StudyInputMode.stylus) {
+      return event.kind != PointerDeviceKind.touch;
+    }
+    if (inputMode == StudyInputMode.universal) {
+      if (event.kind != PointerDeviceKind.touch) return true;
+      if (_palmRejectedPointers.contains(event.pointer)) return false;
+      if (_isLikelyPalm(event)) {
+        _palmRejectedPointers.add(event.pointer);
+        return false;
+      }
+      return true;
+    }
+    // StudyInputMode.touch — hand draw mode
     return true;
   }
 
@@ -516,6 +573,12 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     if (_activePointers[event.pointer] == event.kind &&
         _activePointers.containsKey(event.pointer)) {
       return;
+    }
+    final radius = _contactRadius(event);
+    _pointerStartRadius[event.pointer] = radius;
+    final inputMode = ref.read(mindInputModeProvider);
+    if (inputMode == StudyInputMode.universal && _isLikelyPalm(event)) {
+      _palmRejectedPointers.add(event.pointer);
     }
     setState(() {
       _activePointers[event.pointer] = event.kind;
@@ -530,6 +593,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   }
 
   void _onGlobalPointerUpOrCancel(PointerEvent event) {
+    _palmRejectedPointers.remove(event.pointer);
+    _pointerStartRadius.remove(event.pointer);
     if (_activePointers.containsKey(event.pointer)) {
       setState(() {
         _activePointers.remove(event.pointer);
@@ -609,16 +674,26 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       return;
     }
 
+    final pressureEnabled = ref.read(mindPressureEnabledProvider);
+    final isInkWithPressure = pressureEnabled &&
+        (_tool == StudyToolType.ballpointPen ||
+            _tool == StudyToolType.pencil);
+
+    _activeStrokeStartMs = DateTime.now().millisecondsSinceEpoch;
+    _activeStrokeStartRadius = _contactRadius(event);
+
     final newStroke = StudyStroke(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       toolId: _tool,
       colorValue: _activeToolColor.toARGB32(),
       size: _activeToolSize,
       points: [StudyPoint(pos.dx, pos.dy, pressure)],
-      pressureEnabled: false,
+      pressureEnabled: isInkWithPressure,
       smoothing: _tool == StudyToolType.shapePen ? 0.0 : 0.58,
       streamline: _tool == StudyToolType.shapePen ? 0.0 : 0.58,
-      thinning: 0.0,
+      thinning: isInkWithPressure
+          ? (_tool == StudyToolType.ballpointPen ? 0.42 : 0.34)
+          : 0.0,
     );
 
     setState(() {
@@ -632,9 +707,34 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     int pageIndex,
     bool stylusOnly,
   ) {
-    if (stylusOnly && event.kind == PointerDeviceKind.touch) return;
+    final inputMode = ref.read(mindInputModeProvider);
+    if (inputMode == StudyInputMode.stylus &&
+        event.kind == PointerDeviceKind.touch) {
+      return;
+    }
     if (_activePointers.length > 1 || _drawingPointerId != event.pointer) {
       return;
+    }
+
+    // Blooming-stroke abort for resting palm in Universal Guard mode
+    if (inputMode == StudyInputMode.universal &&
+        event.kind == PointerDeviceKind.touch &&
+        _currentStroke != null) {
+      final elapsedMs =
+          DateTime.now().millisecondsSinceEpoch - _activeStrokeStartMs;
+      final radius = _contactRadius(event);
+      if (elapsedMs <= 140 &&
+          (radius >= 17.5 ||
+              (_activeStrokeStartRadius > 2.0 &&
+                  radius >= _activeStrokeStartRadius * 1.85))) {
+        _palmRejectedPointers.add(event.pointer);
+        _drawingPointerId = null;
+        setState(() {
+          _currentStroke = null;
+          _detectedShapePreview = null;
+        });
+        return;
+      }
     }
 
     final pos = event.localPosition;
@@ -678,13 +778,76 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     }
   }
 
+  /// Auto-straightens roughly linear strokes (pens & highlighters) and snaps
+  /// nearly horizontal/vertical/45° strokes cleanly.
+  StudyStroke _maybeAutoStraightenStroke(StudyStroke stroke) {
+    if (stroke.points.length < 4) return stroke;
+    final p0 = stroke.points.first.toOffset();
+    final p1 = stroke.points.last.toOffset();
+    final dx = p1.dx - p0.dx;
+    final dy = p1.dy - p0.dy;
+    final chordLen = math.sqrt(dx * dx + dy * dy);
+    if (chordLen < 42) return stroke;
+
+    // Measure max perpendicular distance from chord line
+    double maxDist = 0.0;
+    for (final pt in stroke.points) {
+      final px = pt.x - p0.dx;
+      final py = pt.y - p0.dy;
+      final dist = (px * dy - py * dx).abs() / chordLen;
+      if (dist > maxDist) maxDist = dist;
+    }
+    final tolerance =
+        stroke.toolId == StudyToolType.highlighter ? chordLen * 0.11 : chordLen * 0.065;
+    if (maxDist > tolerance.clamp(4.0, 26.0)) return stroke;
+
+    // Snap angle to nearest 45°/90°/0° when within 9°
+    final angle = math.atan2(dy, dx);
+    final deg = angle * 180.0 / math.pi;
+    final snappedDeg = (deg / 45.0).round() * 45.0;
+    final endPt = (deg - snappedDeg).abs() <= 9.0
+        ? Offset(
+            p0.dx + chordLen * math.cos(snappedDeg * math.pi / 180.0),
+            p0.dy + chordLen * math.sin(snappedDeg * math.pi / 180.0),
+          )
+        : p1;
+
+    final steps = math.max(12, (chordLen / 10).round());
+    final avgPressure = stroke.points.first.pressure;
+    final linePoints = <StudyPoint>[
+      for (int i = 0; i <= steps; i++)
+        StudyPoint(
+          p0.dx + (endPt.dx - p0.dx) * (i / steps),
+          p0.dy + (endPt.dy - p0.dy) * (i / steps),
+          avgPressure,
+        ),
+    ];
+
+    return StudyStroke(
+      id: stroke.id,
+      toolId: stroke.toolId,
+      colorValue: stroke.colorValue,
+      size: stroke.size,
+      points: linePoints,
+      pressureEnabled: false,
+      smoothing: 0.0,
+      streamline: 0.0,
+      thinning: 0.0,
+    );
+  }
+
   void _onPagePointerUpOrCancel(
     PointerEvent event,
     int pageIndex,
     bool stylusOnly,
   ) {
     _activePointers.remove(event.pointer);
-    if (stylusOnly && event.kind == PointerDeviceKind.touch) return;
+    _palmRejectedPointers.remove(event.pointer);
+    final inputMode = ref.read(mindInputModeProvider);
+    if (inputMode == StudyInputMode.stylus &&
+        event.kind == PointerDeviceKind.touch) {
+      return;
+    }
     if (_drawingPointerId != event.pointer) return;
     _drawingPointerId = null;
 
@@ -749,6 +912,11 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           shapeRadius: detected.radius,
         );
       }
+    } else if (ref.read(mindAutoStraightenProvider) &&
+        (_tool == StudyToolType.highlighter ||
+            _tool == StudyToolType.ballpointPen ||
+            _tool == StudyToolType.pencil)) {
+      finalStroke = _maybeAutoStraightenStroke(finished);
     }
 
     setState(() {
@@ -1625,6 +1793,30 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
   // ── Page Outline & Bookmarks Drawer Sheet ────────────────────────────
 
+  void _reorderPage(int oldIndex, int newIndex) {
+    if (oldIndex == newIndex || _doc.pages.length <= 1) return;
+    final pages = _doc.pages;
+    if (oldIndex < 0 || oldIndex >= pages.length) return;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    target = target.clamp(0, pages.length - 1);
+    if (target == oldIndex) return;
+
+    final activePageId = pages[_activePageIndex].id;
+    setState(() {
+      final moved = pages.removeAt(oldIndex);
+      pages.insert(target, moved);
+      final newActive = pages.indexWhere((p) => p.id == activePageId);
+      if (newActive >= 0) {
+        _activePageIndex = newActive;
+        _doc.activePageIndex = newActive;
+      }
+      _lassoPath = null;
+      _selectedStrokeIds.clear();
+    });
+    _scheduleAutoSave();
+  }
+
   void _openPageOutlineSheet(BuildContext themedCtx) {
     showMindModalSheet<void>(
       themedCtx,
@@ -1639,6 +1831,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         onToggleBookmark: (idx) => _togglePageBookmark(idx),
         onDuplicatePage: (idx) => _duplicatePage(idx),
         onDeletePage: (idx) => _deletePage(idx),
+        onReorderPage: _reorderPage,
         onAddPage: () {
           _addStudyPage(jumpToNew: false);
         },
@@ -2031,13 +2224,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     final surroundColor =
         studioSurroundDark ? const Color(0xFF06070B) : const Color(0xFFE5ECF5);
 
+    final inputMode = ref.watch(mindInputModeProvider);
     final hasTouchPointer =
         _activePointers.values.any((k) => k == PointerDeviceKind.touch);
     final isStylusDrawing = _drawingPointerId != null &&
         _activePointers[_drawingPointerId] != PointerDeviceKind.touch;
     final allowPanOrScroll = _tool == StudyToolType.pan ||
         _activePointers.length >= 2 ||
-        (stylusOnly &&
+        (inputMode == StudyInputMode.stylus &&
             !isStylusDrawing &&
             (_activePointers.isEmpty || hasTouchPointer));
 
@@ -2062,15 +2256,24 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                 children: [
                   Column(
                     children: [
-                      // ── Minimal GoodNotes-Style Top Header ───────────────
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
-                        child: FinanceGlassPill(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          child: Row(
+                      // ── Minimal GoodNotes-Style Top Header (Auto-hides on mobile scroll) ──
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        height: (isWide || _mobileHeaderVisible) ? null : 0,
+                        clipBehavior: Clip.hardEdge,
+                        decoration: const BoxDecoration(),
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 180),
+                          opacity: (isWide || _mobileHeaderVisible) ? 1.0 : 0.0,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+                            child: FinanceGlassPill(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              child: Row(
                             children: [
                               TdPressable(
                                 onTap: () async {
@@ -2226,6 +2429,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                           ),
                         ),
                       ),
+                        ),
+                      ),
 
                       // ── Multi-Page Vertical Scroll + Pinch-Zoom Study Canvas ──
                       Expanded(
@@ -2247,21 +2452,24 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   onPointerCancel: _onGlobalPointerUpOrCancel,
                                   child: InteractiveViewer(
                                     transformationController: _transformCtrl,
-                                    minScale: 0.45,
+                                    minScale: 0.55,
                                     maxScale: 4.5,
-                                    boundaryMargin: const EdgeInsets.all(140),
+                                    boundaryMargin: const EdgeInsets.symmetric(
+                                      horizontal: 96,
+                                      vertical: 20,
+                                    ),
                                     panEnabled: allowPanOrScroll,
                                     scaleEnabled: true,
                                     child: SingleChildScrollView(
                                       controller: _scrollCtrl,
                                       physics: allowPanOrScroll
-                                          ? const BouncingScrollPhysics()
+                                          ? const ClampingScrollPhysics()
                                           : const NeverScrollableScrollPhysics(),
                                       padding: EdgeInsets.fromLTRB(
-                                        isWide ? 82 : 16,
+                                        isWide ? 82 : 12,
                                         _lastTopPadding,
-                                        16,
-                                        isWide ? 90 : 155,
+                                        12,
+                                        isWide ? 56 : 96,
                                       ),
                                       child: Center(
                                         child: Column(
@@ -2472,28 +2680,79 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       ),
                     ),
 
-                  // ── Ergonomic Floating Studio Dock ─────────────────────
+                  // ── Floating Header Restore Chip on Mobile ────────────
+                  if (!isWide && !_mobileHeaderVisible)
+                    Positioned(
+                      top: 8,
+                      left: 12,
+                      child: TdPressable(
+                        onTap: () => setState(() => _mobileHeaderVisible = true),
+                        child: FinanceGlassPill(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(LucideIcons.chevronDown, size: 14, color: c.textPrimary),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${_activePageIndex + 1}/${_doc.pages.length}',
+                                style: FinanceTypography.mono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // ── Ergonomic Floating Studio Dock + Left Quick Controls ──
                   if (isWide)
                     Positioned(
                       left: 12,
-                      top: 76,
+                      top: 72,
                       bottom: 18,
-                      child: Center(
-                        child: SingleChildScrollView(
-                          child: AceternityFloatingDock(
-                            axis: Axis.vertical,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 10,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Moved from top-right Notebook Options into floating left rail (Image 1)
+                            AceternityFloatingDock(
+                              axis: Axis.vertical,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 8,
+                              ),
+                              children: _buildQuickControlItems(
+                                themedCtx: themedCtx,
+                                c: c,
+                                smartInvert: smartInvert,
+                                studioSurroundDark: studioSurroundDark,
+                                stylusOnly: stylusOnly,
+                                isVertical: true,
+                              ),
                             ),
-                            children: _buildDockItems(
-                              themedCtx: themedCtx,
-                              c: c,
-                              smartInvert: smartInvert,
-                              stylusOnly: stylusOnly,
-                              isVertical: true,
+                            const SizedBox(height: 10),
+                            AceternityFloatingDock(
+                              axis: Axis.vertical,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 10,
+                              ),
+                              children: _buildDockItems(
+                                themedCtx: themedCtx,
+                                c: c,
+                                smartInvert: smartInvert,
+                                stylusOnly: stylusOnly,
+                                isVertical: true,
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     )
@@ -2514,13 +2773,29 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                               scrollDirection: Axis.horizontal,
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
-                                children: _buildDockItems(
-                                  themedCtx: themedCtx,
-                                  c: c,
-                                  smartInvert: smartInvert,
-                                  stylusOnly: stylusOnly,
-                                  isVertical: false,
-                                ),
+                                children: [
+                                  ..._buildDockItems(
+                                    themedCtx: themedCtx,
+                                    c: c,
+                                    smartInvert: smartInvert,
+                                    stylusOnly: stylusOnly,
+                                    isVertical: false,
+                                  ),
+                                  Container(
+                                    width: 1,
+                                    height: 22,
+                                    color: c.separator,
+                                    margin: const EdgeInsets.symmetric(horizontal: 6),
+                                  ),
+                                  ..._buildQuickControlItems(
+                                    themedCtx: themedCtx,
+                                    c: c,
+                                    smartInvert: smartInvert,
+                                    studioSurroundDark: studioSurroundDark,
+                                    stylusOnly: stylusOnly,
+                                    isVertical: false,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -2633,6 +2908,146 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     );
   }
 
+  /// Floating left-rail quick controls moved out of the top-right Notebook
+  /// Options sheet (Image 1): Input Mode / Universal Palm Guard, Dark Paper,
+  /// Dark Surround, Auto-Straighten, Focus Timer reopen (Task 15), and Options.
+  List<Widget> _buildQuickControlItems({
+    required BuildContext themedCtx,
+    required FinanceColors c,
+    required bool smartInvert,
+    required bool studioSurroundDark,
+    required bool stylusOnly,
+    required bool isVertical,
+  }) {
+    final inputMode = ref.watch(mindInputModeProvider);
+    final autoStraighten = ref.watch(mindAutoStraightenProvider);
+
+    final IconData modeIcon = switch (inputMode) {
+      StudyInputMode.stylus => LucideIcons.penTool,
+      StudyInputMode.universal => LucideIcons.shieldCheck,
+      StudyInputMode.touch => LucideIcons.hand,
+    };
+    final Color modeColor = switch (inputMode) {
+      StudyInputMode.stylus => c.sky,
+      StudyInputMode.universal => c.emerald,
+      StudyInputMode.touch => c.amber,
+    };
+
+    Widget quickBtn({
+      required IconData icon,
+      required String tooltip,
+      required bool active,
+      required Color activeColor,
+      required VoidCallback onTap,
+    }) {
+      return Tooltip(
+        message: tooltip,
+        child: TdPressable(
+          onTap: onTap,
+          child: Container(
+            width: 34,
+            height: 34,
+            margin: isVertical
+                ? const EdgeInsets.symmetric(vertical: 2)
+                : const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: active
+                  ? activeColor.withValues(alpha: 0.16)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              border: active
+                  ? Border.all(color: activeColor.withValues(alpha: 0.48))
+                  : null,
+            ),
+            child: Icon(
+              icon,
+              size: 16,
+              color: active ? activeColor : c.textSecondary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return [
+      quickBtn(
+        icon: modeIcon,
+        tooltip: 'Input: ${inputMode.label} (tap to cycle)',
+        active: true,
+        activeColor: modeColor,
+        onTap: () {
+          final next = switch (inputMode) {
+            StudyInputMode.universal => StudyInputMode.stylus,
+            StudyInputMode.stylus => StudyInputMode.touch,
+            StudyInputMode.touch => StudyInputMode.universal,
+          };
+          ref.read(mindInputModeProvider.notifier).state = next;
+          ref.read(mindStylusOnlyProvider.notifier).state =
+              next == StudyInputMode.stylus;
+          ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
+            SnackBar(
+              duration: const Duration(milliseconds: 1400),
+              content: Text('${next.label}: ${next.subtitle}'),
+            ),
+          );
+        },
+      ),
+      quickBtn(
+        icon: smartInvert ? LucideIcons.stickyNote : LucideIcons.fileText,
+        tooltip: smartInvert ? 'Dark Paper: ON' : 'Dark Paper: OFF',
+        active: smartInvert,
+        activeColor: c.indigo,
+        onTap: () {
+          final next = !smartInvert;
+          ref.read(mindSmartInvertProvider.notifier).state = next;
+          setState(() => _doc.darkPaper = next);
+          _scheduleAutoSave();
+        },
+      ),
+      quickBtn(
+        icon: studioSurroundDark ? LucideIcons.moon : LucideIcons.sun,
+        tooltip: studioSurroundDark ? 'Dark Surround: ON' : 'Light Surround: ON',
+        active: studioSurroundDark,
+        activeColor: c.accent,
+        onTap: () {
+          ref.read(mindCanvasBackdropDarkProvider.notifier).state =
+              !studioSurroundDark;
+        },
+      ),
+      quickBtn(
+        icon: LucideIcons.ruler,
+        tooltip: autoStraighten
+            ? 'Auto-Straighten: ON'
+            : 'Auto-Straighten: OFF',
+        active: autoStraighten,
+        activeColor: c.cyan,
+        onTap: () {
+          ref.read(mindAutoStraightenProvider.notifier).state = !autoStraighten;
+        },
+      ),
+      quickBtn(
+        icon: LucideIcons.timer,
+        tooltip: 'Open Focus Timer',
+        active: false,
+        activeColor: c.emerald,
+        onTap: () => _focusPromptTrigger.value++,
+      ),
+      quickBtn(
+        icon: LucideIcons.slidersHorizontal,
+        tooltip: 'All Notebook Options',
+        active: false,
+        activeColor: c.textPrimary,
+        onTap: () => _showNotebookOptionsSheet(
+          themedCtx,
+          c: c,
+          smartInvert: smartInvert,
+          studioSurroundDark: studioSurroundDark,
+          stylusOnly: stylusOnly,
+        ),
+      ),
+    ];
+  }
+
   List<Widget> _buildDockItems({
     required BuildContext themedCtx,
     required FinanceColors c,
@@ -2727,7 +3142,6 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           builder: (ctx, setSheetState) {
             final curSmartInvert = ref.read(mindSmartInvertProvider);
             final curSurroundDark = ref.read(mindCanvasBackdropDarkProvider);
-            final curStylusOnly = ref.read(mindStylusOnlyProvider);
             return SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
@@ -2817,11 +3231,29 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       const SizedBox(height: 10),
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
+                        secondary: Icon(LucideIcons.shieldCheck, size: 18, color: c.emerald),
+                        title: const Text('Universal Palm Guard'),
+                        subtitle: const Text('Passive mesh/disc stylus draws · palm rejected'),
+                        value: ref.read(mindInputModeProvider) == StudyInputMode.universal,
+                        onChanged: (v) {
+                          final next = v
+                              ? StudyInputMode.universal
+                              : StudyInputMode.stylus;
+                          ref.read(mindInputModeProvider.notifier).state = next;
+                          ref.read(mindStylusOnlyProvider.notifier).state =
+                              next == StudyInputMode.stylus;
+                          setSheetState(() {});
+                        },
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
                         secondary: Icon(LucideIcons.hand, size: 18, color: c.sky),
                         title: const Text('Palm Rejection (Stylus Only)'),
                         subtitle: const Text('Single finger scrolls & pans safely'),
-                        value: curStylusOnly,
+                        value: ref.read(mindInputModeProvider) == StudyInputMode.stylus,
                         onChanged: (v) {
+                          ref.read(mindInputModeProvider.notifier).state =
+                              v ? StudyInputMode.stylus : StudyInputMode.touch;
                           ref.read(mindStylusOnlyProvider.notifier).state = v;
                           setSheetState(() {});
                         },
@@ -3709,6 +4141,7 @@ class _PageOutlineSheet extends StatefulWidget {
     required this.onToggleBookmark,
     required this.onDuplicatePage,
     required this.onDeletePage,
+    required this.onReorderPage,
     required this.onAddPage,
     required this.onImportPdf,
     required this.onOpenPaperSettings,
@@ -3721,6 +4154,7 @@ class _PageOutlineSheet extends StatefulWidget {
   final ValueChanged<int> onToggleBookmark;
   final ValueChanged<int> onDuplicatePage;
   final ValueChanged<int> onDeletePage;
+  final void Function(int oldIndex, int newIndex) onReorderPage;
   final VoidCallback onAddPage;
   final VoidCallback onImportPdf;
   final VoidCallback onOpenPaperSettings;
@@ -3861,6 +4295,47 @@ class _PageOutlineSheetState extends State<_PageOutlineSheet> {
                   style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                 ),
               ),
+            )
+          else if (_filter == 'all' && pages.length > 1)
+            ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: pages.length,
+              onReorder: (oldIndex, newIndex) {
+                widget.onReorderPage(oldIndex, newIndex);
+                setState(() {});
+              },
+              itemBuilder: (context, idx) {
+                return Padding(
+                  key: ValueKey('outline-page-${pages[idx].id}'),
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: Row(
+                    children: [
+                      ReorderableDragStartListener(
+                        index: idx,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(
+                            LucideIcons.gripVertical,
+                            size: 16,
+                            color: c.textTertiary,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildOutlinePageCard(
+                          c: c,
+                          idx: idx,
+                          page: pages[idx],
+                          isActive: idx == widget.activePageIndex,
+                          canDelete: pages.length > 1,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             )
           else
             for (final idx in visibleIndices) ...[

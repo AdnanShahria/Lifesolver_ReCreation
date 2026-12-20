@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -46,27 +47,60 @@ class _StudyFocusCornerPromptState
 
   bool _dismissed = false;
   bool _expandedPrompt = false;
+  bool _isEdgeDocked = false;
+  bool _stopwatchPingBright = false;
   int _selectedDurationIdx = 0;
   String _selectedPresetId = 'deep_sanctuary';
+  Timer? _autoDockTimer;
+  Timer? _stopwatchPingTimer;
 
   @override
   void initState() {
     super.initState();
     widget.reopenTrigger?.addListener(_onReopenTriggered);
+    _scheduleAutoDock();
+    _stopwatchPingTimer = Timer.periodic(const Duration(seconds: 7), (_) {
+      if (!mounted || !_isEdgeDocked) return;
+      setState(() => _stopwatchPingBright = true);
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (mounted) setState(() => _stopwatchPingBright = false);
+      });
+    });
   }
 
   @override
   void dispose() {
+    _autoDockTimer?.cancel();
+    _stopwatchPingTimer?.cancel();
     widget.reopenTrigger?.removeListener(_onReopenTriggered);
     super.dispose();
+  }
+
+  void _scheduleAutoDock() {
+    _autoDockTimer?.cancel();
+    _autoDockTimer = Timer(const Duration(seconds: 7), () {
+      if (!mounted) return;
+      final engine = ref.read(focusEngineProvider);
+      if (engine.phase != EnginePhase.idle && !_isEdgeDocked) {
+        setState(() => _isEdgeDocked = true);
+      }
+    });
+  }
+
+  void _expandFromEdgeDock() {
+    FocusSfx.instance.playTick();
+    setState(() => _isEdgeDocked = false);
+    _scheduleAutoDock();
   }
 
   void _onReopenTriggered() {
     if (!mounted) return;
     setState(() {
       _dismissed = false;
+      _isEdgeDocked = false;
       _expandedPrompt = true;
     });
+    _scheduleAutoDock();
   }
 
   @override
@@ -95,7 +129,134 @@ class _StudyFocusCornerPromptState
 
     if (isRunning) {
       final activeColor = parseFocusHexColor(notifier.resolveActiveColor());
-      return ClipRRect(
+      final isStopwatch = engine.mode == FocusMode.stopwatch;
+      final totalSeconds = engine.elapsedSeconds + engine.remainingSeconds;
+      final progress = (!isStopwatch && totalSeconds > 0)
+          ? (engine.elapsedSeconds / totalSeconds).clamp(0.0, 1.0)
+          : 0.0;
+
+      // Smart Magnetic Edge-Docked State (Task 07)
+      if (_isEdgeDocked) {
+        return GestureDetector(
+          onTap: _expandFromEdgeDock,
+          onHorizontalDragEnd: (details) {
+            if ((details.primaryVelocity ?? 0) < -40) {
+              _expandFromEdgeDock();
+            }
+          },
+          child: Tooltip(
+            message: 'Tap or pull outward to expand timer',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  width: 92,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.isDark
+                        ? const Color(0xDC09090B)
+                        : Colors.black.withValues(alpha: 0.80),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.30),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isStopwatch)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 450),
+                              width: _stopwatchPingBright ? 8 : 5,
+                              height: _stopwatchPingBright ? 8 : 5,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(
+                                  alpha: _stopwatchPingBright ? 1.0 : 0.45,
+                                ),
+                                shape: BoxShape.circle,
+                                boxShadow: _stopwatchPingBright
+                                    ? [
+                                        BoxShadow(
+                                          color: Colors.white.withValues(alpha: 0.8),
+                                          blurRadius: 8,
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              formatFocusClock(engine.elapsedSeconds),
+                              style: FinanceTypography.mono(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white.withValues(alpha: 0.92),
+                              ),
+                            ),
+                          ],
+                        )
+                      else ...[
+                        Container(
+                          width: double.infinity,
+                          height: 3.5,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: progress,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${(progress * 100).round()}% · ${formatFocusClock(engine.remainingSeconds)}',
+                          style: FinanceTypography.mono(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white.withValues(alpha: 0.9),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return GestureDetector(
+        onTap: _scheduleAutoDock,
+        onHorizontalDragEnd: (details) {
+          if ((details.primaryVelocity ?? 0) > 80) {
+            setState(() => _isEdgeDocked = true);
+          }
+        },
+        child: ClipRRect(
         borderRadius: BorderRadius.circular(999),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
@@ -218,6 +379,7 @@ class _StudyFocusCornerPromptState
               ],
             ),
           ),
+        ),
         ),
       );
     }

@@ -2,6 +2,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
   BookmarkCheck,
   Check,
   ChevronLeft,
@@ -9,14 +26,18 @@ import {
   Copy,
   Download,
   Eraser,
+  ExternalLink,
+  FileDown,
   FilePlus2,
   FileUp,
+  GripVertical,
   Hand,
   Highlighter,
   ImagePlus,
   Info,
   Lasso,
   Layers,
+  Link2,
   ListTree,
   Maximize2,
   MessageSquare,
@@ -24,17 +45,22 @@ import {
   Minimize2,
   Minus,
   Moon,
+  Palette,
+  Paperclip,
   Pen,
   PenTool,
   Pin,
   Plus,
   Quote,
   Redo2,
+  Share2,
   Shapes,
   ShieldCheck,
   Sparkles,
   Star,
+  StickyNote,
   Sun,
+  Timer,
   Trash2,
   Type,
   Undo2,
@@ -44,7 +70,14 @@ import {
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
 import { toast } from '@/components/base/toast/toast';
+import { api } from '../../_core/api';
 import { uploadStudyFile } from '../hooks/useMind';
+import {
+  createShareLink,
+  exportPagesToPdf,
+  shareNoteWithSystemSheet,
+} from '../utils/shareUtils';
+import { DailyShutdownBanner } from '../../Focus/components/DailyShutdownBanner';
 import {
   MAX_PDF_UPLOAD_BYTES,
   compressCanvasToOptimalDataUrl,
@@ -72,6 +105,7 @@ import {
   type CreateNoteInput,
   type NoteItem,
   type PaperPattern,
+  type PdfLineBox,
   type StudyCanvasData,
   type StudyPageData,
   type UpdateNoteInput,
@@ -87,7 +121,8 @@ type StudioTool =
   | 'text'
   | 'lasso'
   | 'comment'
-  | 'laser';
+  | 'laser'
+  | 'pan';
 
 type CanvasInputMode = 'stylus' | 'universal' | 'touch';
 
@@ -138,6 +173,169 @@ const HIGHLIGHTER_PALETTE = [
 
 const COMMENT_COLORS = ['#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#f43f5e'];
 
+interface StickyQuickNote {
+  id: string;
+  text: string;
+  pinned?: boolean;
+  createdAt: string;
+}
+
+interface MindFileAttachment {
+  id?: string;
+  key?: string;
+  name: string;
+  mimeType?: string;
+  size?: number;
+  url?: string;
+  createdAt?: string;
+}
+
+async function extractPdfLineBoxes(
+  pdfPage: pdfjsLib.PDFPageProxy,
+  viewport: pdfjsLib.PageViewport,
+  pageW: number,
+  pageH: number,
+): Promise<PdfLineBox[]> {
+  try {
+    const textContent = await pdfPage.getTextContent();
+    const scaleX = pageW / Math.max(1, viewport.width);
+    const scaleY = pageH / Math.max(1, viewport.height);
+
+    const rawItems: Array<{ x1: number; x2: number; y1: number; y2: number; h: number }> = [];
+    for (const item of textContent.items) {
+      if (!('str' in item) || !item.str || !item.str.trim()) continue;
+      if (!Array.isArray(item.transform) || item.transform.length < 6) continue;
+      const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const rawH = Math.max(4, Math.hypot(tx[2], tx[3]) || (item.height || 10) * viewport.scale);
+      const rawW = Math.max(1, (item.width || 0) * viewport.scale);
+      const x1 = tx[4] * scaleX;
+      const x2 = (tx[4] + rawW) * scaleX;
+      const yBottom = tx[5] * scaleY;
+      const h = Math.max(4, rawH * scaleY);
+      const y1 = yBottom - h;
+      const y2 = yBottom;
+      if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+        continue;
+      }
+      rawItems.push({ x1: Math.min(x1, x2), x2: Math.max(x1, x2), y1, y2, h });
+    }
+
+    if (!rawItems.length) return [];
+
+    // Sort top-to-bottom, then left-to-right
+    rawItems.sort((a, b) => a.y2 - b.y2 || a.x1 - b.x1);
+
+    const lines: Array<{ x1: number; x2: number; y1: number; y2: number; baseline: number; avgH: number; count: number }> = [];
+    for (const it of rawItems) {
+      const tol = Math.max(5, Math.min(18, it.h * 0.55));
+      let matched = false;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i];
+        if (Math.abs(line.baseline - it.y2) <= Math.max(tol, line.avgH * 0.55)) {
+          line.x1 = Math.min(line.x1, it.x1);
+          line.x2 = Math.max(line.x2, it.x2);
+          line.y1 = Math.min(line.y1, it.y1);
+          line.y2 = Math.max(line.y2, it.y2);
+          line.baseline = (line.baseline * line.count + it.y2) / (line.count + 1);
+          line.avgH = (line.avgH * line.count + it.h) / (line.count + 1);
+          line.count += 1;
+          matched = true;
+          break;
+        }
+        if (it.y2 - line.baseline > 30) break;
+      }
+      if (!matched) {
+        lines.push({
+          x1: it.x1,
+          x2: it.x2,
+          y1: it.y1,
+          y2: it.y2,
+          baseline: it.y2,
+          avgH: it.h,
+          count: 1,
+        });
+      }
+    }
+
+    return lines
+      .map((l) => ({
+        x: Math.max(0, Math.round(l.x1)),
+        y: Math.max(0, Math.round(l.y1)),
+        width: Math.max(1, Math.round(l.x2 - l.x1)),
+        height: Math.max(6, Math.round(l.y2 - l.y1)),
+      }))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+  } catch {
+    return [];
+  }
+}
+
+function snapHighlighterToLineBoxes(
+  stroke: CanvasStroke,
+  lineBoxes?: PdfLineBox[],
+): CanvasStroke {
+  if (stroke.tool !== 'highlighter' || !lineBoxes || lineBoxes.length === 0) {
+    return stroke;
+  }
+  const pts = stroke.points;
+  if (pts.length < 2) return stroke;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let sumY = 0;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+    sumY += p.y;
+  }
+  const avgY = sumY / pts.length;
+  const strokeH = maxY - minY;
+  const strokeW = maxX - minX;
+  if (strokeW < 10) return stroke;
+
+  // Find best overlapping text line near the stroke's vertical center
+  let bestLine: PdfLineBox | null = null;
+  let bestDist = Infinity;
+  for (const box of lineBoxes) {
+    const overlapX = Math.min(maxX, box.x + box.width) - Math.max(minX, box.x);
+    if (overlapX <= -18) continue;
+    const centerY = box.y + box.height / 2;
+    const dist = Math.abs(avgY - centerY);
+    const snapTolerance = Math.max(10, box.height * 0.95);
+    if (dist <= snapTolerance && dist < bestDist) {
+      bestDist = dist;
+      bestLine = box;
+    }
+  }
+
+  if (!bestLine) return stroke;
+
+  // Gently snap single-line (roughly horizontal) highlight strokes
+  if (strokeH <= Math.max(24, bestLine.height * 1.45)) {
+    const targetY = bestLine.y + bestLine.height * 0.5;
+    const targetSize = Math.max(12, Math.min(36, Math.round(bestLine.height * 1.18)));
+    const startX = pts[0].x;
+    const endX = pts[pts.length - 1].x;
+    const clampedStartX = Math.max(bestLine.x - 4, Math.min(bestLine.x + bestLine.width + 4, startX));
+    const clampedEndX = Math.max(bestLine.x - 4, Math.min(bestLine.x + bestLine.width + 4, endX));
+    const useClamped = Math.abs(clampedEndX - clampedStartX) >= 8;
+    return {
+      ...stroke,
+      size: targetSize,
+      points: [
+        { x: useClamped ? clampedStartX : startX, y: targetY, pressure: pts[0].pressure },
+        { x: useClamped ? clampedEndX : endX, y: targetY, pressure: pts[pts.length - 1].pressure },
+      ],
+    };
+  }
+
+  return stroke;
+}
+
 export async function rasterizePdfToStudyPages(
   file: File,
   maxPages = 40,
@@ -183,6 +381,7 @@ export async function rasterizePdfToStudyPages(
       400,
       Math.round((PAGE_WIDTH * viewport.height) / Math.max(1, viewport.width)),
     );
+    const lineBoxes = await extractPdfLineBoxes(pdfPage, viewport, pageW, pageH);
 
     pages.push({
       id: crypto.randomUUID(),
@@ -203,6 +402,7 @@ export async function rasterizePdfToStudyPages(
         },
       ],
       textBoxes: [],
+      lineBoxes: lineBoxes.length > 0 ? lineBoxes : undefined,
       isBookmarked: false,
       pdfPageNumber: i,
       outlineTitle: `Page ${i}`,
@@ -372,38 +572,106 @@ function drawStroke(
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = normalizeColorValue(stroke.color, darkPaper);
-  ctx.lineWidth = stroke.size || 3;
-  ctx.globalAlpha =
-    stroke.tool === 'highlighter'
-      ? Math.min(stroke.opacity ?? 0.35, 0.42)
-      : (stroke.opacity ?? 1);
+  const baseColor = normalizeColorValue(stroke.color, darkPaper);
+  const baseSize = stroke.size || 3;
+  ctx.strokeStyle = baseColor;
+  ctx.fillStyle = baseColor;
+
   if (stroke.tool === 'highlighter') {
-    ctx.globalCompositeOperation = darkPaper ? 'screen' : 'multiply';
+    // Keep highlights vividly visible in both light and dark modes (never disappear or turn black)
+    ctx.globalAlpha = darkPaper
+      ? Math.max(0.38, Math.min(stroke.opacity ?? 0.42, 0.48))
+      : Math.min(Math.max(stroke.opacity ?? 0.35, 0.25), 0.42);
+    ctx.globalCompositeOperation = darkPaper ? 'source-over' : 'multiply';
+  } else {
+    ctx.globalAlpha = stroke.opacity ?? 1;
   }
+
   if (isSelected) {
     ctx.shadowColor = 'rgba(59, 130, 246, 0.7)';
     ctx.shadowBlur = 10;
   }
 
-  ctx.beginPath();
   if (pts.length === 1) {
-    ctx.arc(pts[0].x, pts[0].y, (stroke.size || 3) / 2, 0, Math.PI * 2);
-    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath();
+    ctx.arc(pts[0].x, pts[0].y, baseSize / 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     return;
   }
 
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length - 1; i++) {
-    const midX = (pts[i].x + pts[i + 1].x) / 2;
-    const midY = (pts[i].y + pts[i + 1].y) / 2;
-    ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+  // Highlighter or snapped 2-point straight line: crisp uniform stroke
+  if (stroke.tool === 'highlighter' || pts.length <= 2) {
+    ctx.lineWidth = baseSize;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const midX = (pts[i].x + pts[i + 1].x) / 2;
+      const midY = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+    ctx.stroke();
+    ctx.restore();
+    return;
   }
-  const last = pts[pts.length - 1];
-  ctx.lineTo(last.x, last.y);
-  ctx.stroke();
+
+  // Simulated / native pressure sensitivity for pen strokes
+  let minP = Infinity;
+  let maxP = -Infinity;
+  for (const p of pts) {
+    const pv = p.pressure ?? 0.5;
+    if (pv < minP) minP = pv;
+    if (pv > maxP) maxP = pv;
+  }
+  const hasRealPressure = maxP - minP > 0.08;
+
+  let prevWidth = baseSize * (hasRealPressure ? 0.45 + (pts[0].pressure ?? 0.5) * 1.1 : 0.78);
+  let prevMidX = pts[0].x;
+  let prevMidY = pts[0].y;
+
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const segDist = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+
+    let factor: number;
+    if (hasRealPressure) {
+      const pr = Math.max(0.1, Math.min(1, curr.pressure ?? 0.5));
+      factor = 0.42 + pr * 1.12;
+    } else {
+      // Velocity-based width simulation for passive stylus / touch / mouse
+      const speedFactor = Math.max(0.58, Math.min(1.24, 1.24 - segDist / 28));
+      factor = speedFactor;
+    }
+
+    // Subtle taper at stroke start and end
+    const progress = i / Math.max(1, pts.length - 1);
+    const taper =
+      progress < 0.08
+        ? 0.65 + (progress / 0.08) * 0.35
+        : progress > 0.9
+          ? 0.6 + ((1 - progress) / 0.1) * 0.4
+          : 1;
+
+    const targetWidth = Math.max(0.8, baseSize * factor * taper);
+    const smoothWidth = prevWidth * 0.62 + targetWidth * 0.38;
+    prevWidth = smoothWidth;
+
+    const midX = i === pts.length - 1 ? curr.x : (prev.x + curr.x) / 2;
+    const midY = i === pts.length - 1 ? curr.y : (prev.y + curr.y) / 2;
+
+    ctx.lineWidth = smoothWidth;
+    ctx.beginPath();
+    ctx.moveTo(prevMidX, prevMidY);
+    ctx.quadraticCurveTo(prev.x, prev.y, midX, midY);
+    ctx.stroke();
+
+    prevMidX = midX;
+    prevMidY = midY;
+  }
+
   ctx.restore();
 }
 
@@ -479,7 +747,7 @@ function pointInPolygon(pt: CanvasPoint, poly: CanvasPoint[]): boolean {
   return inside;
 }
 
-function getStrokesBounds(strokes: CanvasStroke[]) {
+function getStrokesBounds(strokes: CanvasStroke[], textBoxes: CanvasTextBox[] = []) {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -492,6 +760,14 @@ function getStrokesBounds(strokes: CanvasStroke[]) {
       if (p.y > maxY) maxY = p.y;
     }
   }
+  for (const tb of textBoxes) {
+    const w = tb.width || 240;
+    const h = Math.max(30, (tb.fontSize || 16) * 1.6 * Math.max(1, (tb.text || '').split(/\r?\n/).length));
+    if (tb.x < minX) minX = tb.x;
+    if (tb.y < minY) minY = tb.y;
+    if (tb.x + w > maxX) maxX = tb.x + w;
+    if (tb.y + h > maxY) maxY = tb.y + h;
+  }
   if (!Number.isFinite(minX)) return null;
   return {
     minX: minX - 10,
@@ -501,9 +777,28 @@ function getStrokesBounds(strokes: CanvasStroke[]) {
   };
 }
 
+function snapLineAngle(first: CanvasPoint, last: CanvasPoint): CanvasPoint {
+  const dx = last.x - first.x;
+  const dy = last.y - first.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return last;
+  const angle = Math.atan2(dy, dx);
+  const step = Math.PI / 4; // 0°, ±45°, ±90°, ±135°, 180°
+  const nearest = Math.round(angle / step) * step;
+  const diffDeg = Math.abs((angle - nearest) * (180 / Math.PI));
+  if (diffDeg <= 8) {
+    return {
+      x: first.x + Math.cos(nearest) * len,
+      y: first.y + Math.sin(nearest) * len,
+      pressure: last.pressure,
+    };
+  }
+  return { x: last.x, y: last.y, pressure: last.pressure };
+}
+
 function trySnapShape(stroke: CanvasStroke): CanvasStroke {
   const pts = stroke.points;
-  if (stroke.tool !== 'pen' || pts.length < 4) return stroke;
+  if ((stroke.tool !== 'pen' && stroke.tool !== 'highlighter') || pts.length < 4) return stroke;
 
   const first = pts[0];
   const last = pts[pts.length - 1];
@@ -523,23 +818,27 @@ function trySnapShape(stroke: CanvasStroke): CanvasStroke {
   const bh = maxY - minY;
   const diag = Math.hypot(bw, bh);
 
-  // 1. Straight line snap
-  if (lineLen > 28) {
+  // 1. Straight line snap (works for both pen & highlighter, incl. H/V/45° angle snap)
+  if (lineLen > 24) {
     let maxDevSq = 0;
     for (const p of pts) {
       const dSq = distToSegmentSq(p, first, last);
       if (dSq > maxDevSq) maxDevSq = dSq;
     }
-    if (Math.sqrt(maxDevSq) / lineLen < 0.085) {
+    if (Math.sqrt(maxDevSq) / lineLen < 0.095) {
+      const snappedEnd = snapLineAngle(first, last);
       return {
         ...stroke,
         points: [
-          { x: first.x, y: first.y },
-          { x: last.x, y: last.y },
+          { x: first.x, y: first.y, pressure: first.pressure },
+          snappedEnd,
         ],
       };
     }
   }
+
+  // Only pen snaps to closed geometric shapes (circle/ellipse/rectangle)
+  if (stroke.tool !== 'pen') return stroke;
 
   // 2. Closed shape (circle/ellipse or rectangle)
   const closeGap = Math.hypot(last.x - first.x, last.y - first.y);
@@ -601,6 +900,174 @@ function trySnapShape(stroke: CanvasStroke): CanvasStroke {
   return stroke;
 }
 
+const LASSO_RECOLOR_SWATCHES = [
+  '#0f172a',
+  '#4f46e5',
+  '#0284c7',
+  '#059669',
+  '#dc2626',
+  '#d97706',
+  '#9333ea',
+  '#fde047',
+];
+
+interface SortableOutlinePageItemProps {
+  page: StudyPageData;
+  idx: number;
+  isCurr: boolean;
+  darkBackdrop: boolean;
+  darkPaper: boolean;
+  pagesLength: number;
+  onSelect: () => void;
+  onToggleBookmark: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}
+
+const SortableOutlinePageItem: React.FC<SortableOutlinePageItemProps> = ({
+  page,
+  idx,
+  isCurr,
+  darkBackdrop,
+  darkPaper,
+  pagesLength,
+  onSelect,
+  onToggleBookmark,
+  onDuplicate,
+  onDelete,
+}) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: page.id });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.65 : 1,
+    zIndex: isDragging ? 20 : undefined,
+  };
+
+  const thumbUrl = page.images[0]?.dataUrl;
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      onClick={onSelect}
+      className={cx(
+        'group relative flex items-center gap-2 rounded-xl border p-2 cursor-pointer transition-all',
+        isCurr
+          ? 'border-[#1d63ff] bg-[#1d63ff]/15 shadow-xs'
+          : darkBackdrop
+            ? 'border-white/10 bg-white/3 hover:bg-white/8'
+            : 'border-slate-200 bg-slate-50 hover:bg-slate-100',
+        isDragging && 'shadow-2xl ring-2 ring-blue-500/50',
+      )}
+    >
+      {/* Drag Handle */}
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        onClick={(e) => e.stopPropagation()}
+        title="Drag to reorder page"
+        className="flex size-5 shrink-0 cursor-grab items-center justify-center rounded opacity-45 hover:opacity-100 active:cursor-grabbing touch-none"
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+
+      {/* Thumbnail */}
+      <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md border border-white/15 bg-white">
+        {thumbUrl && !thumbUrl.startsWith(IDB_MEDIA_PREFIX) ? (
+          <img
+            src={thumbUrl}
+            alt={`Page ${idx + 1}`}
+            className={cx(
+              'h-full w-full object-cover',
+              darkPaper && page.pdfPageNumber && 'invert hue-rotate-180',
+            )}
+          />
+        ) : (
+          <div
+            className={cx(
+              'flex h-full w-full items-center justify-center text-[10px] font-bold',
+              darkPaper ? 'bg-[#111318] text-slate-400' : 'bg-white text-slate-400',
+            )}
+          >
+            {idx + 1}
+          </div>
+        )}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-xs font-semibold">
+            {page.outlineTitle || `Page ${idx + 1}`}
+          </span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-2 text-[10px] opacity-70 tabular-nums">
+          <span>{page.strokes.length} strokes</span>
+          {(page.comments?.length ?? 0) > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-amber-400">
+              <MessageSquare className="size-2.5" />
+              {page.comments?.length}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Page Quick Actions */}
+      <div className="flex flex-col items-center gap-1">
+        <button
+          type="button"
+          title={page.isBookmarked ? 'Unbookmark' : 'Bookmark'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleBookmark();
+          }}
+          className={cx(
+            'rounded p-0.5 transition-colors',
+            page.isBookmarked ? 'text-amber-400' : 'opacity-40 hover:opacity-100',
+          )}
+        >
+          <Star className={cx('size-3.5', page.isBookmarked && 'fill-current')} />
+        </button>
+        <div className="hidden group-hover:flex items-center gap-0.5">
+          <button
+            type="button"
+            title="Duplicate page"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDuplicate();
+            }}
+            className="rounded p-0.5 opacity-70 hover:opacity-100"
+          >
+            <Copy className="size-3" />
+          </button>
+          {pagesLength > 1 && (
+            <button
+              type="button"
+              title="Delete page"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              className="rounded p-0.5 text-rose-400 hover:bg-rose-500/20"
+            >
+              <Trash2 className="size-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface StudyPageSheetProps {
   page: StudyPageData;
   pageIndex: number;
@@ -621,7 +1088,9 @@ interface StudyPageSheetProps {
   } | null>;
   laserRef: React.MutableRefObject<LaserSegment[]>;
   selectedStrokeIds: string[];
+  selectedTextBoxIds: string[];
   isSelectedPage: boolean;
+  isLassoRecolorOpen: boolean;
   editingTextBox: {
     pageIndex: number;
     id: string;
@@ -651,6 +1120,10 @@ interface StudyPageSheetProps {
   ) => void;
   onDeleteComment: (pageIndex: number, commentId: string) => void;
   onDeleteSelectedStrokes: () => void;
+  onDuplicateSelected: () => void;
+  onToggleLassoRecolor: () => void;
+  onRecolorSelected: (color: string) => void;
+  onStartLassoResize: (e: React.PointerEvent<HTMLDivElement>) => void;
   onClearSelection: () => void;
 }
 
@@ -668,7 +1141,9 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
   lassoPolygonRef,
   laserRef,
   selectedStrokeIds,
+  selectedTextBoxIds,
   isSelectedPage,
+  isLassoRecolorOpen,
   editingTextBox,
   activeCommentId,
   renderTick,
@@ -687,6 +1162,10 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
   onUpdateComment,
   onDeleteComment,
   onDeleteSelectedStrokes,
+  onDuplicateSelected,
+  onToggleLassoRecolor,
+  onRecolorSelected,
+  onStartLassoResize,
   onClearSelection,
 }) => {
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -700,11 +1179,19 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
     [isSelectedPage, selectedStrokeIds],
   );
 
+  const selectedBoxSet = useMemo(
+    () => (isSelectedPage ? new Set(selectedTextBoxIds) : new Set<string>()),
+    [isSelectedPage, selectedTextBoxIds],
+  );
+
+  const totalSelectedCount = selectedStrokeIds.length + selectedTextBoxIds.length;
+
   const selectionBounds = useMemo(() => {
-    if (!isSelectedPage || selectedStrokeIds.length === 0) return null;
+    if (!isSelectedPage || totalSelectedCount === 0) return null;
     const selectedStrokes = page.strokes.filter((s) => selectedSet.has(s.id));
-    return getStrokesBounds(selectedStrokes);
-  }, [isSelectedPage, selectedStrokeIds.length, page.strokes, selectedSet]);
+    const selectedBoxes = page.textBoxes.filter((tb) => selectedBoxSet.has(tb.id));
+    return getStrokesBounds(selectedStrokes, selectedBoxes);
+  }, [isSelectedPage, totalSelectedCount, page.strokes, page.textBoxes, selectedSet, selectedBoxSet]);
 
   useEffect(() => {
     const canvas = localCanvasRef.current;
@@ -726,7 +1213,14 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
     for (const img of page.images) {
       const cached = imageCache.get(img.id);
       if (cached) {
-        ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+        if (darkPaper && page.pdfPageNumber) {
+          ctx.save();
+          ctx.filter = 'invert(1) hue-rotate(180deg)';
+          ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+          ctx.restore();
+        } else {
+          ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+        }
       }
     }
 
@@ -894,18 +1388,24 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
           style={{ width: '100%', height: '100%' }}
           className={cx(
             'block select-none',
-            inputMode === 'stylus' ? 'touch-pan-x touch-pan-y' : 'touch-none',
-            tool === 'text'
-              ? 'cursor-text'
-              : tool === 'comment'
-                ? 'cursor-copy'
-                : tool === 'lasso'
-                  ? 'cursor-default'
-                  : 'cursor-crosshair',
+            tool === 'pan'
+              ? 'touch-none cursor-grab active:cursor-grabbing'
+              : inputMode === 'stylus'
+                ? 'touch-pan-x touch-pan-y'
+                : 'touch-none',
+            tool === 'pan'
+              ? ''
+              : tool === 'text'
+                ? 'cursor-text'
+                : tool === 'comment'
+                  ? 'cursor-copy'
+                  : tool === 'lasso'
+                    ? 'cursor-default'
+                    : 'cursor-crosshair',
           )}
         />
 
-        {/* Lasso Selection Bounding Box + Action Pill */}
+        {/* Lasso Selection Bounding Box + Upgraded Action Pill + Corner Resize Handle */}
         {selectionBounds && (
           <div
             style={{
@@ -916,16 +1416,65 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
             }}
             className="pointer-events-none absolute z-10 rounded-lg border-2 border-dashed border-sky-400 bg-sky-400/10"
           >
-            <div className="pointer-events-auto absolute -top-9 left-0 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#111625]/95 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xl backdrop-blur-md whitespace-nowrap">
-              <span className="text-sky-300">{selectedStrokeIds.length} selected</span>
-              <span className="text-slate-400">· Drag to move</span>
+            <div className="pointer-events-auto absolute -top-10 left-0 flex items-center gap-1 rounded-xl border border-white/15 bg-[#111625]/95 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xl backdrop-blur-md whitespace-nowrap">
+              <span className="text-sky-300">{totalSelectedCount} selected</span>
+              <span className="hidden sm:inline text-slate-400">· Drag to move</span>
+              <div className="mx-1 h-3.5 w-px bg-white/15" />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDuplicateSelected();
+                }}
+                title="Duplicate selection"
+                className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 text-slate-100 hover:bg-white/20"
+              >
+                <Copy className="size-3" />
+                <span>Duplicate</span>
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleLassoRecolor();
+                  }}
+                  title="Recolor selection"
+                  className={cx(
+                    'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5',
+                    isLassoRecolorOpen
+                      ? 'bg-sky-500/30 text-sky-200'
+                      : 'bg-white/10 text-slate-100 hover:bg-white/20',
+                  )}
+                >
+                  <Palette className="size-3" />
+                  <span>Recolor</span>
+                </button>
+                {isLassoRecolorOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute left-0 top-full mt-1.5 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#111625]/98 p-1.5 shadow-2xl"
+                  >
+                    {LASSO_RECOLOR_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => onRecolorSelected(swatch)}
+                        style={{ backgroundColor: swatch }}
+                        title={`Recolor to ${swatch}`}
+                        className="size-4.5 rounded-full border border-white/30 transition-transform hover:scale-125"
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeleteSelectedStrokes();
                 }}
-                className="ml-1 inline-flex items-center gap-1 rounded-md bg-rose-500/20 px-1.5 py-0.5 text-rose-300 hover:bg-rose-500/35"
+                className="inline-flex items-center gap-1 rounded-md bg-rose-500/20 px-1.5 py-0.5 text-rose-300 hover:bg-rose-500/35"
               >
                 <Trash2 className="size-3" />
                 <span>Delete</span>
@@ -941,6 +1490,16 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
                 <X className="size-3" />
               </button>
             </div>
+
+            {/* Bottom-Right Corner Resize Handle */}
+            <div
+              title="Drag to resize selection"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onStartLassoResize(e);
+              }}
+              className="pointer-events-auto absolute -right-2 -bottom-2 flex size-4.5 cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-sky-500 shadow-lg hover:scale-125 transition-transform touch-none"
+            />
           </div>
         )}
 
@@ -1104,6 +1663,7 @@ interface StudyCanvasStudioProps {
   defaultTitle?: string;
   defaultDarkPaper?: boolean;
   onClose: () => void;
+  onOpenFocusTimer?: () => void;
   onCreateNote: (input: CreateNoteInput) => Promise<NoteItem>;
   onUpdateNote: (id: string, data: UpdateNoteInput) => Promise<NoteItem>;
   onSummarizeNote: (
@@ -1128,6 +1688,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   defaultTitle = 'Untitled Study Notebook',
   defaultDarkPaper = false,
   onClose,
+  onOpenFocusTimer,
   onCreateNote,
   onUpdateNote,
   onSummarizeNote,
@@ -1183,10 +1744,18 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const [highlightColor, setHighlightColor] = useState('#fde047');
   const [penSize, setPenSize] = useState(3.5);
   const [highlighterSize, setHighlighterSize] = useState(18);
+  const [eraserSize, setEraserSize] = useState(22);
 
   // Lasso selection state
   const [selectedPageIndex, setSelectedPageIndex] = useState<number | null>(null);
   const [selectedStrokeIds, setSelectedStrokeIds] = useState<string[]>([]);
+  const [selectedTextBoxIds, setSelectedTextBoxIds] = useState<string[]>([]);
+  const [isLassoRecolorOpen, setIsLassoRecolorOpen] = useState(false);
+
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   // Comment popover state
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
@@ -1200,6 +1769,17 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const [bookmarkedOnlyFilter, setBookmarkedOnlyFilter] = useState(false);
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
   const [isSnippetOpen, setIsSnippetOpen] = useState(false);
+  const [isStickyPanelOpen, setIsStickyPanelOpen] = useState(false);
+  const [stickyTab, setStickyTab] = useState<'notes' | 'attachments'>('notes');
+  const [stickyDraft, setStickyDraft] = useState('');
+  const [stickyNotes, setStickyNotes] = useState<StickyQuickNote[]>([]);
+  const [attachments, setAttachments] = useState<MindFileAttachment[]>([]);
+  const [isLoadingAttachments, setIsLoadingAttachments] = useState(false);
+  const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isSharingAction, setIsSharingAction] = useState<'link' | 'native' | 'pdf' | null>(null);
+  const [lastShareUrl, setLastShareUrl] = useState<string | null>(null);
+  const sharePopoverRef = useRef<HTMLDivElement | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [isGeneratingCards, setIsGeneratingCards] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -1254,6 +1834,27 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     lastPt: CanvasPoint;
     originalPage: StudyPageData;
     moved: boolean;
+  } | null>(null);
+  const lassoResizeRef = useRef<{
+    pageIndex: number;
+    anchorX: number;
+    anchorY: number;
+    startW: number;
+    startH: number;
+    startClientX: number;
+    startClientY: number;
+    scaleX: number;
+    scaleY: number;
+    originalPage: StudyPageData;
+    selStrokeIds: string[];
+    selBoxIds: string[];
+  } | null>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
   } | null>(null);
   const isDrawingRef = useRef(false);
   const drawingPageIndexRef = useRef<number>(0);
@@ -1373,7 +1974,9 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     setRedoMap({});
     setEditingTextBox(null);
     setSelectedStrokeIds([]);
+    setSelectedTextBoxIds([]);
     setSelectedPageIndex(null);
+    setIsLassoRecolorOpen(false);
     setActiveCommentId(null);
     setZoomScale(1);
     zoomScaleRef.current = 1;
@@ -2101,15 +2704,188 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   }, [currentPage, redoMap, activePageIndex]);
 
   const handleDeleteSelectedStrokes = useCallback(() => {
-    if (selectedPageIndex === null || selectedStrokeIds.length === 0) return;
-    const delSet = new Set(selectedStrokeIds);
+    if (
+      selectedPageIndex === null ||
+      (selectedStrokeIds.length === 0 && selectedTextBoxIds.length === 0)
+    ) {
+      return;
+    }
+    const delStrokes = new Set(selectedStrokeIds);
+    const delBoxes = new Set(selectedTextBoxIds);
     pushHistoryAndMutatePage(selectedPageIndex, (page) => ({
       ...page,
-      strokes: page.strokes.filter((s) => !delSet.has(s.id)),
+      strokes: page.strokes.filter((s) => !delStrokes.has(s.id)),
+      textBoxes: page.textBoxes.filter((tb) => !delBoxes.has(tb.id)),
     }));
     setSelectedStrokeIds([]);
+    setSelectedTextBoxIds([]);
     setSelectedPageIndex(null);
-  }, [selectedPageIndex, selectedStrokeIds, pushHistoryAndMutatePage]);
+    setIsLassoRecolorOpen(false);
+  }, [selectedPageIndex, selectedStrokeIds, selectedTextBoxIds, pushHistoryAndMutatePage]);
+
+  const handleDuplicateSelection = useCallback(() => {
+    if (
+      selectedPageIndex === null ||
+      (selectedStrokeIds.length === 0 && selectedTextBoxIds.length === 0)
+    ) {
+      return;
+    }
+    const selStrokes = new Set(selectedStrokeIds);
+    const selBoxes = new Set(selectedTextBoxIds);
+    const offset = 24;
+    const newStrokeIds: string[] = [];
+    const newBoxIds: string[] = [];
+    pushHistoryAndMutatePage(selectedPageIndex, (page) => {
+      const clonedStrokes = page.strokes
+        .filter((s) => selStrokes.has(s.id))
+        .map((s) => {
+          const id = crypto.randomUUID();
+          newStrokeIds.push(id);
+          return {
+            ...s,
+            id,
+            points: s.points.map((p) => ({ ...p, x: p.x + offset, y: p.y + offset })),
+          };
+        });
+      const clonedBoxes = page.textBoxes
+        .filter((tb) => selBoxes.has(tb.id))
+        .map((tb) => {
+          const id = crypto.randomUUID();
+          newBoxIds.push(id);
+          return { ...tb, id, x: tb.x + offset, y: tb.y + offset };
+        });
+      return {
+        ...page,
+        strokes: [...page.strokes, ...clonedStrokes],
+        textBoxes: [...page.textBoxes, ...clonedBoxes],
+      };
+    });
+    setSelectedStrokeIds(newStrokeIds);
+    setSelectedTextBoxIds(newBoxIds);
+    setIsLassoRecolorOpen(false);
+  }, [selectedPageIndex, selectedStrokeIds, selectedTextBoxIds, pushHistoryAndMutatePage]);
+
+  const handleRecolorSelection = useCallback(
+    (color: string) => {
+      if (
+        selectedPageIndex === null ||
+        (selectedStrokeIds.length === 0 && selectedTextBoxIds.length === 0)
+      ) {
+        return;
+      }
+      const selStrokes = new Set(selectedStrokeIds);
+      const selBoxes = new Set(selectedTextBoxIds);
+      pushHistoryAndMutatePage(selectedPageIndex, (page) => ({
+        ...page,
+        strokes: page.strokes.map((s) =>
+          selStrokes.has(s.id) ? { ...s, color } : s,
+        ),
+        textBoxes: page.textBoxes.map((tb) =>
+          selBoxes.has(tb.id) ? { ...tb, color } : tb,
+        ),
+      }));
+      setIsLassoRecolorOpen(false);
+    },
+    [selectedPageIndex, selectedStrokeIds, selectedTextBoxIds, pushHistoryAndMutatePage],
+  );
+
+  const handleStartLassoResize = useCallback(
+    (pageIndex: number, e: React.PointerEvent<HTMLDivElement>) => {
+      const page = pages[pageIndex];
+      const canvas = canvasRefs.current[pageIndex];
+      if (!page || !canvas) return;
+      const selStrokes = page.strokes.filter((s) => selectedStrokeIds.includes(s.id));
+      const selBoxes = page.textBoxes.filter((tb) => selectedTextBoxIds.includes(tb.id));
+      const bounds = getStrokesBounds(selStrokes, selBoxes);
+      if (!bounds) return;
+      const rect = canvas.getBoundingClientRect();
+      const pageW = page.width || PAGE_WIDTH;
+      const pageH = page.height || PAGE_HEIGHT;
+      lassoResizeRef.current = {
+        pageIndex,
+        anchorX: bounds.minX,
+        anchorY: bounds.minY,
+        startW: Math.max(20, bounds.maxX - bounds.minX),
+        startH: Math.max(20, bounds.maxY - bounds.minY),
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        scaleX: pageW / Math.max(1, rect.width),
+        scaleY: pageH / Math.max(1, rect.height),
+        originalPage: page,
+        selStrokeIds: [...selectedStrokeIds],
+        selBoxIds: [...selectedTextBoxIds],
+      };
+    },
+    [pages, selectedStrokeIds, selectedTextBoxIds],
+  );
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const rs = lassoResizeRef.current;
+      if (!rs) return;
+      const dx = (e.clientX - rs.startClientX) * rs.scaleX;
+      const dy = (e.clientY - rs.startClientY) * rs.scaleY;
+      const uniform = Math.max(
+        0.25,
+        Math.min(4, Math.max((rs.startW + dx) / rs.startW, (rs.startH + dy) / rs.startH)),
+      );
+      const selStrokes = new Set(rs.selStrokeIds);
+      const selBoxes = new Set(rs.selBoxIds);
+      setPages((prev) => {
+        const next = [...prev];
+        const orig = rs.originalPage;
+        next[rs.pageIndex] = {
+          ...orig,
+          strokes: orig.strokes.map((s) =>
+            selStrokes.has(s.id)
+              ? {
+                  ...s,
+                  size: Math.max(1, (s.size || 3) * uniform),
+                  points: s.points.map((p) => ({
+                    ...p,
+                    x: rs.anchorX + (p.x - rs.anchorX) * uniform,
+                    y: rs.anchorY + (p.y - rs.anchorY) * uniform,
+                  })),
+                }
+              : s,
+          ),
+          textBoxes: orig.textBoxes.map((tb) =>
+            selBoxes.has(tb.id)
+              ? {
+                  ...tb,
+                  x: rs.anchorX + (tb.x - rs.anchorX) * uniform,
+                  y: rs.anchorY + (tb.y - rs.anchorY) * uniform,
+                  width: Math.max(80, (tb.width || 240) * uniform),
+                  fontSize: Math.max(10, Math.round((tb.fontSize || 16) * uniform)),
+                }
+              : tb,
+          ),
+        };
+        return next;
+      });
+    };
+    const onUp = () => {
+      const rs = lassoResizeRef.current;
+      if (!rs) return;
+      lassoResizeRef.current = null;
+      setUndoMap((u) => ({
+        ...u,
+        [rs.originalPage.id]: [
+          ...(u[rs.originalPage.id] ?? []).slice(-24),
+          rs.originalPage,
+        ],
+      }));
+      setRedoMap((r) => ({ ...r, [rs.originalPage.id]: [] }));
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
 
   // Keyboard shortcuts for Delete selection, Undo/Redo & Fullscreen
   useEffect(() => {
@@ -2132,7 +2908,10 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
         toggleFullscreen();
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedStrokeIds.length > 0) {
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        (selectedStrokeIds.length > 0 || selectedTextBoxIds.length > 0)
+      ) {
         e.preventDefault();
         handleDeleteSelectedStrokes();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -2149,6 +2928,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     exitFullscreen,
     toggleFullscreen,
     selectedStrokeIds.length,
+    selectedTextBoxIds.length,
     handleDeleteSelectedStrokes,
     handleUndo,
     handleRedo,
@@ -2205,7 +2985,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const eraseAtPoint = (pageIndex: number, pt: CanvasPoint) => {
     const page = pages[pageIndex];
     if (!page) return;
-    const thresholdSq = 22 * 22;
+    const thresholdSq = eraserSize * eraserSize;
     const hitStrokeIds = new Set<string>();
     for (const s of page.strokes) {
       for (let i = 0; i < s.points.length; i++) {
@@ -2246,6 +3026,21 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
 
     if (pinchStateRef.current?.active) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    // 1-finger / mouse drag panning along both X and Y axes when Pan tool is active
+    if (tool === 'pan') {
+      const vp = scrollViewportRef.current;
+      if (!vp) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panDragRef.current = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startScrollLeft: vp.scrollLeft,
+        startScrollTop: vp.scrollTop,
+      };
+      return;
+    }
 
     if (inputModeRef.current === 'stylus' && e.pointerType === 'touch') {
       return;
@@ -2367,9 +3162,16 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
 
     if (tool === 'lasso') {
       // Check if starting inside existing selection bounding box to drag-move
-      if (selectedPageIndex === pageIndex && selectedStrokeIds.length > 0) {
+      if (
+        selectedPageIndex === pageIndex &&
+        (selectedStrokeIds.length > 0 || selectedTextBoxIds.length > 0)
+      ) {
         const selSet = new Set(selectedStrokeIds);
-        const bounds = getStrokesBounds(page.strokes.filter((s) => selSet.has(s.id)));
+        const selBoxSet = new Set(selectedTextBoxIds);
+        const bounds = getStrokesBounds(
+          page.strokes.filter((s) => selSet.has(s.id)),
+          page.textBoxes.filter((tb) => selBoxSet.has(tb.id)),
+        );
         if (
           bounds &&
           pt.x >= bounds.minX &&
@@ -2388,7 +3190,9 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
       }
 
       setSelectedStrokeIds([]);
+      setSelectedTextBoxIds([]);
       setSelectedPageIndex(null);
+      setIsLassoRecolorOpen(false);
       lassoPolygonRef.current = { pageIndex, points: [pt] };
       setRenderTick((t) => t + 1);
       return;
@@ -2433,6 +3237,15 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
       });
     }
 
+    if (tool === 'pan' && panDragRef.current && panDragRef.current.pointerId === e.pointerId) {
+      const vp = scrollViewportRef.current;
+      if (vp) {
+        vp.scrollLeft = panDragRef.current.startScrollLeft - (e.clientX - panDragRef.current.startClientX);
+        vp.scrollTop = panDragRef.current.startScrollTop - (e.clientY - panDragRef.current.startClientY);
+      }
+      return;
+    }
+
     if (!isDrawingRef.current || drawingPageIndexRef.current !== pageIndex) return;
     if (pinchStateRef.current?.active) return;
     if (
@@ -2470,6 +3283,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
         lassoDragRef.current.lastPt = pt;
         lassoDragRef.current.moved = true;
         const selSet = new Set(selectedStrokeIds);
+        const selBoxSet = new Set(selectedTextBoxIds);
         setPages((prev) => {
           const next = [...prev];
           const p = next[pageIndex];
@@ -2487,6 +3301,11 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                     })),
                   }
                 : s,
+            ),
+            textBoxes: p.textBoxes.map((tb) =>
+              selBoxSet.has(tb.id)
+                ? { ...tb, x: tb.x + dx, y: tb.y + dy }
+                : tb,
             ),
           };
           return next;
@@ -2528,6 +3347,10 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
 
   const handlePointerUp = (pageIndex: number, pointerId: number) => {
     activeTouchesRef.current.delete(pointerId);
+    if (panDragRef.current && panDragRef.current.pointerId === pointerId) {
+      panDragRef.current = null;
+      return;
+    }
     if (
       activeDrawingPointerIdRef.current !== null &&
       pointerId !== activeDrawingPointerIdRef.current
@@ -2567,9 +3390,18 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
               s.points.some((sp) => pointInPolygon(sp, poly.points)),
             )
             .map((s) => s.id);
-          if (hits.length > 0) {
+          const boxHits = page.textBoxes
+            .filter((tb) => {
+              const w = tb.width || 220;
+              const h = Math.max(24, (tb.fontSize || 16) * 1.4);
+              return pointInPolygon({ x: tb.x + w / 2, y: tb.y + h / 2 }, poly.points);
+            })
+            .map((tb) => tb.id);
+          if (hits.length > 0 || boxHits.length > 0) {
             setSelectedStrokeIds(hits);
+            setSelectedTextBoxIds(boxHits);
             setSelectedPageIndex(pageIndex);
+            setIsLassoRecolorOpen(false);
           }
         }
       }
@@ -2580,7 +3412,12 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     if (activeStrokeRef.current?.pageIndex === pageIndex) {
       const raw = activeStrokeRef.current.stroke;
       activeStrokeRef.current = null;
-      const finished = shapeSnap ? trySnapShape(raw) : raw;
+      const shapeAdjusted =
+        shapeSnap || raw.tool === 'highlighter' ? trySnapShape(raw) : raw;
+      const finished =
+        raw.tool === 'highlighter'
+          ? snapHighlighterToLineBoxes(shapeAdjusted, pages[pageIndex]?.lineBoxes)
+          : shapeAdjusted;
       pushHistoryAndMutatePage(pageIndex, (page) => ({
         ...page,
         strokes: [...page.strokes, finished],
@@ -2929,7 +3766,16 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     drawPaperBackground(ctx, currentPage, darkPaper);
     for (const img of currentPage.images) {
       const cached = imageCacheRef.current.get(img.id);
-      if (cached) ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+      if (cached) {
+        if (darkPaper && currentPage.pdfPageNumber) {
+          ctx.save();
+          ctx.filter = 'invert(1) hue-rotate(180deg)';
+          ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+          ctx.restore();
+        } else {
+          ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+        }
+      }
     }
     for (const stroke of currentPage.strokes) {
       drawStroke(ctx, stroke, darkPaper);
@@ -2947,6 +3793,225 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     link.href = offscreen.toDataURL('image/png');
     link.click();
     toast.success('Exported page as PNG');
+  };
+
+  // Load/persist per-note quick sticky notes in localStorage (Task 01)
+  const stickyStorageKey = `ls_study_sticky_notes_${noteId || 'draft'}`;
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(stickyStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setStickyNotes(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setStickyNotes([]);
+  }, [stickyStorageKey]);
+
+  const persistStickyNotes = useCallback(
+    (next: StickyQuickNote[]) => {
+      setStickyNotes(next);
+      try {
+        localStorage.setItem(stickyStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [stickyStorageKey],
+  );
+
+  const handleAddStickyNote = () => {
+    const trimmed = stickyDraft.trim();
+    if (!trimmed) return;
+    const item: StickyQuickNote = {
+      id: crypto.randomUUID(),
+      text: trimmed,
+      pinned: false,
+      createdAt: new Date().toISOString(),
+    };
+    persistStickyNotes([item, ...stickyNotes]);
+    setStickyDraft('');
+  };
+
+  const handleTogglePinSticky = (id: string) => {
+    persistStickyNotes(
+      stickyNotes.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n)),
+    );
+  };
+
+  const handleDeleteSticky = (id: string) => {
+    persistStickyNotes(stickyNotes.filter((n) => n.id !== id));
+  };
+
+  // Fetch attachments for active note from GET /api/mind/files?noteId=<noteId> (Task 01)
+  useEffect(() => {
+    if (!isStickyPanelOpen || !noteId) {
+      if (!noteId) setAttachments([]);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingAttachments(true);
+    setAttachmentsError(null);
+    api
+      .get<
+        | MindFileAttachment[]
+        | { files?: MindFileAttachment[]; data?: { files?: MindFileAttachment[] } | MindFileAttachment[] }
+      >(`/api/mind/files?noteId=${encodeURIComponent(noteId)}`)
+      .then((res) => {
+        if (cancelled) return;
+        let list: MindFileAttachment[] = [];
+        if (Array.isArray(res)) {
+          list = res;
+        } else if (Array.isArray(res?.files)) {
+          list = res.files;
+        } else if (Array.isArray(res?.data)) {
+          list = res.data;
+        } else if (res?.data && !Array.isArray(res.data) && Array.isArray(res.data.files)) {
+          list = res.data.files;
+        }
+        setAttachments(list);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAttachmentsError('Offline or unavailable — attachments could not be loaded.');
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAttachments(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isStickyPanelOpen, noteId]);
+
+  // Close Share popover on outside click or Escape (Task 22)
+  useEffect(() => {
+    if (!isShareOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (sharePopoverRef.current && !sharePopoverRef.current.contains(e.target as Node)) {
+        setIsShareOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsShareOpen(false);
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isShareOpen]);
+
+  const handleCopyShareLink = async () => {
+    if (!noteId) {
+      toast.info('Save this notebook first to generate a share link.');
+      return;
+    }
+    setIsSharingAction('link');
+    try {
+      const res = await createShareLink(noteId);
+      setLastShareUrl(res.shareUrl);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(res.shareUrl);
+      }
+      toast.success('Expiring share link copied to clipboard');
+      setIsShareOpen(false);
+    } catch {
+      toast.error('Could not create share link. Check your connection.');
+    } finally {
+      setIsSharingAction(null);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!noteId) {
+      toast.info('Save this notebook first to share it.');
+      return;
+    }
+    setIsSharingAction('native');
+    try {
+      let url = lastShareUrl;
+      if (!url) {
+        const res = await createShareLink(noteId);
+        url = res.shareUrl;
+        setLastShareUrl(url);
+      }
+      const outcome = await shareNoteWithSystemSheet({
+        title: title || 'LifeSolver Study Note',
+        text: studySubject ? `${title || 'Study Note'} — ${studySubject}` : title || 'Study Note',
+        url,
+      });
+      if (outcome === 'shared') {
+        toast.success('Shared note');
+        setIsShareOpen(false);
+      } else if (outcome === 'copied') {
+        toast.success('Share link copied to clipboard');
+        setIsShareOpen(false);
+      }
+    } catch {
+      toast.error('Could not open share sheet.');
+    } finally {
+      setIsSharingAction(null);
+    }
+  };
+
+  const handleExportAnnotatedPdf = async () => {
+    if (!pages.length) return;
+    setIsSharingAction('pdf');
+    try {
+      const rendered = pages.map((pg, idx) => {
+        const w = pg.width || PAGE_WIDTH;
+        const h = pg.height || PAGE_HEIGHT;
+        const offscreen = document.createElement('canvas');
+        offscreen.width = w;
+        offscreen.height = h;
+        const ctx = offscreen.getContext('2d');
+        if (ctx) {
+          drawPaperBackground(ctx, pg, darkPaper);
+          for (const img of pg.images) {
+            const cached = imageCacheRef.current.get(img.id);
+            if (cached) {
+              if (darkPaper && pg.pdfPageNumber) {
+                ctx.save();
+                ctx.filter = 'invert(1) hue-rotate(180deg)';
+                ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+                ctx.restore();
+              } else {
+                ctx.drawImage(cached, img.x, img.y, img.width, img.height);
+              }
+            }
+          }
+          for (const stroke of pg.strokes) {
+            drawStroke(ctx, stroke, darkPaper);
+          }
+          for (const box of pg.textBoxes) {
+            drawTextBox(ctx, box, darkPaper);
+          }
+        }
+        return {
+          title: pg.outlineTitle || `Page ${idx + 1}`,
+          dataUrl: offscreen.toDataURL('image/jpeg', 0.9),
+          width: w,
+          height: h,
+        };
+      });
+      const safeName = (title || 'LifeSolver-Study-Note')
+        .replace(/[^a-zA-Z0-9-_ ]+/g, '')
+        .trim()
+        .replace(/\s+/g, '-');
+      await exportPagesToPdf(rendered, `${safeName || 'LifeSolver-Study-Note'}.pdf`);
+      toast.success(`Exported ${rendered.length}-page annotated PDF`);
+      setIsShareOpen(false);
+    } catch {
+      toast.error('Failed to export PDF.');
+    } finally {
+      setIsSharingAction(null);
+    }
   };
 
   const handleAddPage = () => {
@@ -2985,6 +4050,32 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     setPages((prev) => prev.filter((_, i) => i !== idx));
     setActivePageIndex((i) => Math.max(0, Math.min(i, pages.length - 2)));
   };
+
+  const handleDragEndPages = useCallback(
+    (event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+      const oldIndex = pages.findIndex((p) => p.id === active.id);
+      const newIndex = pages.findIndex((p) => p.id === over.id);
+      if (oldIndex === -1 || newIndex === -1) return;
+
+      const activeId = pages[activePageIndex]?.id;
+      const selectedId =
+        selectedPageIndex !== null ? pages[selectedPageIndex]?.id : null;
+      const reordered = arrayMove(pages, oldIndex, newIndex);
+      setPages(reordered);
+
+      if (activeId) {
+        const nextActive = reordered.findIndex((p) => p.id === activeId);
+        if (nextActive !== -1) setActivePageIndex(nextActive);
+      }
+      if (selectedId) {
+        const nextSel = reordered.findIndex((p) => p.id === selectedId);
+        setSelectedPageIndex(nextSel !== -1 ? nextSel : null);
+      }
+    },
+    [pages, activePageIndex, selectedPageIndex],
+  );
 
   const handleFitZoom = () => {
     const viewport = scrollViewportRef.current;
@@ -3316,6 +4407,22 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             </span>
           </button>
 
+          {/* Focus Timer Reopen Button */}
+          {onOpenFocusTimer && (
+            <button
+              type="button"
+              onClick={onOpenFocusTimer}
+              title="Open / Restore Focus Timer"
+              className={cx(
+                'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+                controlBtn,
+              )}
+            >
+              <Timer className="size-3.5 text-violet-400" />
+              <span className="hidden xl:inline">Timer</span>
+            </button>
+          )}
+
           {/* Fullscreen Mode Toggle */}
           <button
             type="button"
@@ -3329,6 +4436,95 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             <Maximize2 className="size-3.5" />
             <span className="hidden xl:inline">Fullscreen</span>
           </button>
+
+          {/* Floating Sticky Notes & Attachments Panel Toggle (Task 01) */}
+          <button
+            type="button"
+            onClick={() => setIsStickyPanelOpen((o) => !o)}
+            title="Quick Sticky Notes & Attachments"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+              isStickyPanelOpen
+                ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                : controlBtn,
+            )}
+          >
+            <StickyNote className="size-3.5 text-amber-400" />
+            <span className="hidden xl:inline">Sticky</span>
+            {stickyNotes.length > 0 && (
+              <span className="rounded px-1 text-[10px] tabular-nums bg-amber-500/20 text-amber-300">
+                {stickyNotes.length}
+              </span>
+            )}
+          </button>
+
+          {/* Share Popover Button (Task 22) */}
+          <div ref={sharePopoverRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsShareOpen((o) => !o)}
+              title="Share or Export PDF"
+              className={cx(
+                'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+                isShareOpen
+                  ? 'border-[#1d63ff] bg-[#1d63ff] text-white shadow-sm shadow-blue-600/25'
+                  : controlBtn,
+              )}
+            >
+              <Share2 className="size-3.5" />
+              <span className="hidden lg:inline">Share</span>
+            </button>
+
+            {isShareOpen && (
+              <div
+                className={cx(
+                  'absolute right-0 top-10 z-50 w-60 rounded-2xl border p-1.5 shadow-2xl backdrop-blur-2xl td-popover-enter',
+                  barSurface,
+                )}
+              >
+                <button
+                  type="button"
+                  disabled={isSharingAction !== null}
+                  onClick={() => void handleCopyShareLink()}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-blue-500/15 disabled:opacity-50"
+                >
+                  <Link2 className="size-3.5 shrink-0 text-blue-400" />
+                  <span className="flex-1">
+                    {isSharingAction === 'link'
+                      ? 'Creating link...'
+                      : 'Copy Expiring Share Link'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSharingAction !== null}
+                  onClick={() => void handleNativeShare()}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-cyan-500/15 disabled:opacity-50"
+                >
+                  <Share2 className="size-3.5 shrink-0 text-cyan-400" />
+                  <span className="flex-1">
+                    {isSharingAction === 'native'
+                      ? 'Preparing share...'
+                      : 'Native Share Sheet'}
+                  </span>
+                </button>
+                <div className="my-1 h-px bg-current opacity-10" />
+                <button
+                  type="button"
+                  disabled={isSharingAction !== null}
+                  onClick={() => void handleExportAnnotatedPdf()}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-rose-500/15 disabled:opacity-50"
+                >
+                  <FileDown className="size-3.5 shrink-0 text-rose-400" />
+                  <span className="flex-1">
+                    {isSharingAction === 'pdf'
+                      ? 'Exporting PDF...'
+                      : 'Export Annotated PDF'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* PNG Download */}
           <button
@@ -3493,124 +4689,46 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
               </button>
             </div>
 
-            {/* Miniature Page Cards */}
+            {/* Miniature Page Cards (Drag-and-Drop Reorderable) */}
             <div className="flex-1 overflow-y-auto p-2.5 space-y-2 custom-scrollbar">
               {outlinePages.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-inherit p-4 text-center text-xs opacity-65">
                   No bookmarked pages yet. Click the star on any page to bookmark it.
                 </div>
               ) : (
-                outlinePages.map(({ page, idx }) => {
-                  const isCurr = idx === activePageIndex;
-                  const thumbUrl = page.images[0]?.dataUrl;
-                  return (
-                    <div
-                      key={page.id}
-                      onClick={() => scrollToPage(idx)}
-                      className={cx(
-                        'group relative flex items-center gap-2.5 rounded-xl border p-2 cursor-pointer transition-all',
-                        isCurr
-                          ? 'border-[#1d63ff] bg-[#1d63ff]/15 shadow-xs'
-                          : darkBackdrop
-                            ? 'border-white/10 bg-white/3 hover:bg-white/8'
-                            : 'border-slate-200 bg-slate-50 hover:bg-slate-100',
-                      )}
-                    >
-                      {/* Thumbnail */}
-                      <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md border border-white/15 bg-white">
-                        {thumbUrl && !thumbUrl.startsWith(IDB_MEDIA_PREFIX) ? (
-                          <img
-                            src={thumbUrl}
-                            alt={`Page ${idx + 1}`}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div
-                            className={cx(
-                              'flex h-full w-full items-center justify-center text-[10px] font-bold',
-                              darkPaper
-                                ? 'bg-[#111318] text-slate-400'
-                                : 'bg-white text-slate-400',
-                            )}
-                          >
-                            {idx + 1}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-semibold">
-                            {page.outlineTitle || `Page ${idx + 1}`}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-2 text-[10px] opacity-70 tabular-nums">
-                          <span>{page.strokes.length} strokes</span>
-                          {(page.comments?.length ?? 0) > 0 && (
-                            <span className="inline-flex items-center gap-0.5 text-amber-400">
-                              <MessageSquare className="size-2.5" />
-                              {page.comments?.length}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Page Quick Actions */}
-                      <div className="flex flex-col items-center gap-1">
-                        <button
-                          type="button"
-                          title={page.isBookmarked ? 'Unbookmark' : 'Bookmark'}
-                          onClick={(e) => {
-                            e.stopPropagation();
+                <DndContext
+                  sensors={dndSensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleDragEndPages}
+                >
+                  <SortableContext
+                    items={outlinePages.map(({ page }) => page.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <div className="space-y-2">
+                      {outlinePages.map(({ page, idx }) => (
+                        <SortableOutlinePageItem
+                          key={page.id}
+                          page={page}
+                          idx={idx}
+                          isCurr={idx === activePageIndex}
+                          darkBackdrop={darkBackdrop}
+                          darkPaper={darkPaper}
+                          pagesLength={pages.length}
+                          onSelect={() => scrollToPage(idx)}
+                          onToggleBookmark={() =>
                             pushHistoryAndMutatePage(idx, (p) => ({
                               ...p,
                               isBookmarked: !p.isBookmarked,
-                            }));
-                          }}
-                          className={cx(
-                            'rounded p-0.5 transition-colors',
-                            page.isBookmarked
-                              ? 'text-amber-400'
-                              : 'opacity-40 hover:opacity-100',
-                          )}
-                        >
-                          <Star
-                            className={cx(
-                              'size-3.5',
-                              page.isBookmarked && 'fill-current',
-                            )}
-                          />
-                        </button>
-                        <div className="hidden group-hover:flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            title="Duplicate page"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDuplicatePage(idx);
-                            }}
-                            className="rounded p-0.5 opacity-70 hover:opacity-100"
-                          >
-                            <Copy className="size-3" />
-                          </button>
-                          {pages.length > 1 && (
-                            <button
-                              type="button"
-                              title="Delete page"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeletePage(idx);
-                              }}
-                              className="rounded p-0.5 text-rose-400 hover:bg-rose-500/20"
-                            >
-                              <Trash2 className="size-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                            }))
+                          }
+                          onDuplicate={() => handleDuplicatePage(idx)}
+                          onDelete={() => handleDeletePage(idx)}
+                        />
+                      ))}
                     </div>
-                  );
-                })
+                  </SortableContext>
+                </DndContext>
               )}
             </div>
 
@@ -3630,13 +4748,13 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
         {/* Edge Floating Stylus Dock (Left on md+, Bottom on mobile) — Always Visible */}
         <aside
           className={cx(
-            'fixed bottom-3 left-1/2 z-30 -translate-x-1/2 md:absolute md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:flex md:flex-col md:justify-center pointer-events-none transition-all duration-300 ease-out',
+            'fixed bottom-3 left-1/2 z-30 -translate-x-1/2 max-w-[calc(100vw-20px)] md:max-w-none md:absolute md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:flex md:flex-col md:justify-center pointer-events-none transition-all duration-300 ease-out',
             showOutlineDrawer ? 'md:left-75' : 'md:left-3',
           )}
         >
           <div
             className={cx(
-              'pointer-events-auto flex md:flex-col items-center gap-1 rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl',
+              'pointer-events-auto flex md:flex-col items-center gap-1 overflow-x-auto max-w-[calc(100vw-20px)] no-scrollbar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:overflow-visible md:max-w-none rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl',
               darkBackdrop
                 ? 'border-white/14 bg-[#111522]/92 text-slate-200'
                 : 'border-slate-300 bg-white/92 text-slate-700',
@@ -3649,6 +4767,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                 { id: 'eraser', label: 'Eraser', icon: Eraser },
                 { id: 'text', label: 'Text Box', icon: Type },
                 { id: 'lasso', label: 'Lasso Select', icon: Lasso },
+                { id: 'pan', label: 'Pan / Hand', icon: Hand },
                 { id: 'comment', label: 'Comment Pin', icon: MessageSquarePlus },
                 { id: 'laser', label: 'Laser Pointer', icon: Zap },
               ] as const
@@ -3664,11 +4783,13 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                     setTool(item.id);
                     if (item.id !== 'lasso') {
                       setSelectedStrokeIds([]);
+                      setSelectedTextBoxIds([]);
                       setSelectedPageIndex(null);
+                      setIsLassoRecolorOpen(false);
                     }
                   }}
                   className={cx(
-                    'flex size-9 items-center justify-center rounded-xl transition-all',
+                    'flex size-9 shrink-0 items-center justify-center rounded-xl transition-all',
                     active
                       ? 'bg-[#1d63ff] text-white shadow-md shadow-blue-600/25'
                       : darkBackdrop
@@ -3747,8 +4868,41 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             </button>
           </div>
 
-          {/* Color & Stroke Pill next to / under dock */}
-          {(tool === 'pen' || tool === 'highlighter' || tool === 'text') && (
+          {/* Mobile Eraser Diameter Slider */}
+          {tool === 'eraser' && (
+            <div
+              className={cx(
+                'pointer-events-auto mb-2 flex md:hidden items-center justify-center gap-2 rounded-2xl border px-3 py-1.5 shadow-2xl backdrop-blur-xl mx-auto w-fit',
+                darkBackdrop
+                  ? 'border-white/14 bg-[#111522]/92 text-slate-200'
+                  : 'border-slate-300 bg-white/92 text-slate-800',
+              )}
+            >
+              <span
+                className="shrink-0 rounded-full border-2 border-rose-400 bg-rose-400/20"
+                style={{
+                  width: Math.min(24, Math.max(6, Math.round(eraserSize * 0.45))),
+                  height: Math.min(24, Math.max(6, Math.round(eraserSize * 0.45))),
+                }}
+              />
+              <input
+                type="range"
+                min={6}
+                max={60}
+                step={1}
+                value={eraserSize}
+                onChange={(e) => setEraserSize(Number(e.target.value))}
+                aria-label="Eraser diameter"
+                className="w-28 cursor-pointer accent-rose-500"
+              />
+              <span className="text-[10px] font-semibold tabular-nums">
+                {eraserSize}px
+              </span>
+            </div>
+          )}
+
+          {/* Color & Stroke Pill next to / under dock (also Eraser size slider) */}
+          {(tool === 'pen' || tool === 'highlighter' || tool === 'text' || tool === 'eraser') && (
             <div
               className={cx(
                 'pointer-events-auto mt-2 hidden md:flex flex-col items-center gap-1.5 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl',
@@ -3757,59 +4911,89 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                   : 'border-slate-300 bg-white/92',
               )}
             >
-              {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
-                const selected =
-                  tool === 'highlighter' ? highlightColor === c : inkColor === c;
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() =>
-                      tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
-                    }
-                    className={cx(
-                      'size-5 rounded-full border border-white/25 transition-transform',
-                      selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#111522]',
-                    )}
-                    style={{ backgroundColor: c }}
+              {tool === 'eraser' ? (
+                <div className="flex flex-col items-center gap-2 py-1">
+                  <div className="flex size-10 items-center justify-center rounded-xl bg-white/5">
+                    <span
+                      className="rounded-full border-2 border-rose-400 bg-rose-400/20"
+                      style={{
+                        width: Math.min(34, Math.max(6, Math.round(eraserSize * 0.56))),
+                        height: Math.min(34, Math.max(6, Math.round(eraserSize * 0.56))),
+                      }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={60}
+                    step={1}
+                    value={eraserSize}
+                    onChange={(e) => setEraserSize(Number(e.target.value))}
+                    aria-label="Eraser diameter"
+                    title={`Eraser diameter: ${eraserSize}px`}
+                    className="h-24 w-4 cursor-pointer accent-rose-500 [writing-mode:vertical-lr] [direction:rtl]"
                   />
-                );
-              })}
-
-              {tool !== 'text' && (
-                <div className="pt-1 border-t border-white/12 flex flex-col items-center gap-1">
-                  {(tool === 'highlighter' ? [12, 18, 28] : [2, 3.5, 6]).map((sz) => {
-                    const active =
-                      tool === 'highlighter'
-                        ? highlighterSize === sz
-                        : penSize === sz;
+                  <span className="text-[10px] font-semibold tabular-nums opacity-80">
+                    {eraserSize}px
+                  </span>
+                </div>
+              ) : (
+                <>
+                  {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
+                    const selected =
+                      tool === 'highlighter' ? highlightColor === c : inkColor === c;
                     return (
                       <button
-                        key={sz}
+                        key={c}
                         type="button"
                         onClick={() =>
-                          tool === 'highlighter'
-                            ? setHighlighterSize(sz)
-                            : setPenSize(sz)
+                          tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
                         }
                         className={cx(
-                          'flex size-6 items-center justify-center rounded-lg',
-                          active
-                            ? 'bg-blue-500/20 text-blue-400'
-                            : 'opacity-65 hover:opacity-100',
+                          'size-5 rounded-full border border-white/25 transition-transform',
+                          selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#111522]',
                         )}
-                      >
-                        <span
-                          className="rounded-full bg-current"
-                          style={{
-                            width: Math.min(14, Math.max(4, sz * 1.4)),
-                            height: Math.min(14, Math.max(4, sz * 1.4)),
-                          }}
-                        />
-                      </button>
+                        style={{ backgroundColor: c }}
+                      />
                     );
                   })}
-                </div>
+
+                  {tool !== 'text' && (
+                    <div className="pt-1 border-t border-white/12 flex flex-col items-center gap-1">
+                      {(tool === 'highlighter' ? [12, 18, 28] : [2, 3.5, 6]).map((sz) => {
+                        const active =
+                          tool === 'highlighter'
+                            ? highlighterSize === sz
+                            : penSize === sz;
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() =>
+                              tool === 'highlighter'
+                                ? setHighlighterSize(sz)
+                                : setPenSize(sz)
+                            }
+                            className={cx(
+                              'flex size-6 items-center justify-center rounded-lg',
+                              active
+                                ? 'bg-blue-500/20 text-blue-400'
+                                : 'opacity-65 hover:opacity-100',
+                            )}
+                          >
+                            <span
+                              className="rounded-full bg-current"
+                              style={{
+                                width: Math.min(14, Math.max(4, sz * 1.4)),
+                                height: Math.min(14, Math.max(4, sz * 1.4)),
+                              }}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -3900,7 +5084,9 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                 lassoPolygonRef={lassoPolygonRef}
                 laserRef={laserRef}
                 selectedStrokeIds={selectedStrokeIds}
+                selectedTextBoxIds={selectedTextBoxIds}
                 isSelectedPage={selectedPageIndex === idx}
+                isLassoRecolorOpen={isLassoRecolorOpen}
                 editingTextBox={editingTextBox}
                 activeCommentId={activeCommentId}
                 renderTick={renderTick}
@@ -3943,9 +5129,15 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                   setActiveCommentId(null);
                 }}
                 onDeleteSelectedStrokes={handleDeleteSelectedStrokes}
+                onDuplicateSelected={handleDuplicateSelection}
+                onToggleLassoRecolor={() => setIsLassoRecolorOpen((v) => !v)}
+                onRecolorSelected={handleRecolorSelection}
+                onStartLassoResize={(e) => handleStartLassoResize(idx, e)}
                 onClearSelection={() => {
                   setSelectedStrokeIds([]);
+                  setSelectedTextBoxIds([]);
                   setSelectedPageIndex(null);
+                  setIsLassoRecolorOpen(false);
                 }}
               />
             ))}
@@ -4162,6 +5354,214 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           >
             Fit
           </button>
+        </div>
+
+        {/* Secondary Floating Sticky Notes & Attachments Panel (Task 01) */}
+        {isStickyPanelOpen && (
+          <aside
+            onMouseEnter={handleChromeEnter}
+            onMouseLeave={handleChromeLeave}
+            className={cx(
+              'fixed top-16 right-4 z-40 flex max-h-[70vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl td-popover-enter',
+              showSummaryDrawer && 'md:right-100',
+              barSurface,
+            )}
+          >
+            <div className="flex items-center justify-between border-b border-inherit px-3.5 py-2.5">
+              <div className="flex items-center gap-2">
+                <StickyNote className="size-4 text-amber-400" />
+                <span className="text-xs font-semibold">Sticky Notes &amp; Files</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsStickyPanelOpen(false)}
+                className="rounded-lg p-1 opacity-70 hover:opacity-100"
+                title="Close panel"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+
+            <div className="flex gap-1 border-b border-inherit p-1.5">
+              <button
+                type="button"
+                onClick={() => setStickyTab('notes')}
+                className={cx(
+                  'flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors',
+                  stickyTab === 'notes'
+                    ? 'bg-amber-500/20 text-amber-400'
+                    : 'opacity-70 hover:opacity-100',
+                )}
+              >
+                <StickyNote className="size-3" />
+                <span>Notes ({stickyNotes.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStickyTab('attachments')}
+                className={cx(
+                  'flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors',
+                  stickyTab === 'attachments'
+                    ? 'bg-blue-500/20 text-blue-400'
+                    : 'opacity-70 hover:opacity-100',
+                )}
+              >
+                <Paperclip className="size-3" />
+                <span>Attachments ({attachments.length})</span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
+              {stickyTab === 'notes' ? (
+                <>
+                  {markedSnippet.trim() && (
+                    <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-2.5 text-[11px] leading-relaxed">
+                      <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-cyan-400">
+                        <Star className="size-3" />
+                        <span>Featured Snippet</span>
+                      </div>
+                      <p className="opacity-90">{markedSnippet}</p>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <textarea
+                      rows={2}
+                      value={stickyDraft}
+                      onChange={(e) => setStickyDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                          e.preventDefault();
+                          handleAddStickyNote();
+                        }
+                      }}
+                      placeholder="Add a quick sticky note or reminder..."
+                      className={cx(
+                        'w-full resize-none rounded-xl border p-2 text-xs outline-none focus:border-amber-400',
+                        darkBackdrop
+                          ? 'border-white/12 bg-white/5 text-white placeholder:text-slate-400'
+                          : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400',
+                      )}
+                    />
+                    <button
+                      type="button"
+                      disabled={!stickyDraft.trim()}
+                      onClick={handleAddStickyNote}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-40"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>Add Sticky Note</span>
+                    </button>
+                  </div>
+
+                  {stickyNotes.length === 0 ? (
+                    <p className="py-4 text-center text-[11px] opacity-60">
+                      No sticky notes yet. Capture quick key formulas or questions here.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {[...stickyNotes]
+                        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+                        .map((sn) => (
+                          <div
+                            key={sn.id}
+                            className={cx(
+                              'rounded-xl border p-2.5 text-xs leading-relaxed',
+                              sn.pinned
+                                ? 'border-amber-400/50 bg-amber-500/15'
+                                : darkBackdrop
+                                  ? 'border-white/10 bg-white/5'
+                                  : 'border-slate-200 bg-amber-50/70',
+                            )}
+                          >
+                            <p className="whitespace-pre-wrap break-words">{sn.text}</p>
+                            <div className="mt-2 flex items-center justify-between text-[10px] opacity-65">
+                              <span>
+                                {new Date(sn.createdAt).toLocaleTimeString([], {
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleTogglePinSticky(sn.id)}
+                                  title={sn.pinned ? 'Unpin note' : 'Pin note'}
+                                  className={cx(
+                                    'rounded p-1 hover:bg-white/15',
+                                    sn.pinned && 'text-amber-400 opacity-100',
+                                  )}
+                                >
+                                  <Pin className="size-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSticky(sn.id)}
+                                  title="Delete sticky note"
+                                  className="rounded p-1 hover:bg-rose-500/20 hover:text-rose-400"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </>
+              ) : isLoadingAttachments ? (
+                <p className="py-6 text-center text-xs opacity-70">Loading attachments...</p>
+              ) : !noteId ? (
+                <p className="py-6 text-center text-xs opacity-70">
+                  Save this notebook first to view linked attachments.
+                </p>
+              ) : attachmentsError ? (
+                <p className="py-6 text-center text-xs text-amber-400">{attachmentsError}</p>
+              ) : attachments.length === 0 ? (
+                <p className="py-6 text-center text-xs opacity-60">
+                  No attachments linked to this note yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {attachments.map((att, idx) => (
+                    <div
+                      key={att.id || att.key || `${att.name}-${idx}`}
+                      className={cx(
+                        'flex items-center gap-2.5 rounded-xl border p-2.5 text-xs',
+                        darkBackdrop
+                          ? 'border-white/10 bg-white/5'
+                          : 'border-slate-200 bg-slate-50',
+                      )}
+                    >
+                      <Paperclip className="size-3.5 shrink-0 text-blue-400" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{att.name}</p>
+                        {typeof att.size === 'number' && (
+                          <p className="text-[10px] opacity-60">{formatBytes(att.size)}</p>
+                        )}
+                      </div>
+                      {att.url && (
+                        <a
+                          href={att.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open attachment"
+                          className="shrink-0 rounded-lg p-1 text-blue-400 hover:bg-blue-500/15"
+                        >
+                          <ExternalLink className="size-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Daily Shutdown Curfew Banner (Task 17) */}
+        <div className="pointer-events-auto fixed bottom-4 left-1/2 z-50 w-[min(92vw,30rem)] -translate-x-1/2">
+          <DailyShutdownBanner compact />
         </div>
 
         {/* AI Summary Side Drawer */}

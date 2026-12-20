@@ -13,7 +13,9 @@ import {
   taskListsTable,
   taskFoldersTable,
   taskColumnsTable,
-  taskSubtasksTable
+  taskSubtasksTable,
+  featureUsageLogsTable,
+  featureRequestsTable
 } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { adminMiddleware } from '../_core/admin.middleware';
@@ -743,5 +745,224 @@ adminRouter.post('/ping', async (c) => {
   } catch (error: any) {
     console.error('D1 ping error:', error);
     return jsonError(c, 'D1 health probe failed', 'PING_FAILED', 500);
+  }
+});
+
+// ── 7. Feature-Usage Analytics (Daily per user, micro-features, logs) ─
+adminRouter.get('/usage-analytics', async (c) => {
+  try {
+    const db = getDb(c.env);
+    const daysParam = Number(c.req.query('days') || '30');
+    const days = Number.isFinite(daysParam) ? Math.min(Math.max(Math.round(daysParam), 1), 365) : 30;
+    const filterUserId = (c.req.query('userId') || '').trim();
+
+    const cutoffDate = new Date();
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (days - 1));
+    const cutoffStr = cutoffDate.toISOString().slice(0, 10);
+
+    const [users, logs] = await Promise.all([
+      db
+        .select({
+          id: usersTable.id,
+          name: usersTable.name,
+          email: usersTable.email
+        })
+        .from(usersTable)
+        .all()
+        .catch(() => []),
+      db
+        .select()
+        .from(featureUsageLogsTable)
+        .where(
+          filterUserId
+            ? sql`${featureUsageLogsTable.eventDate} >= ${cutoffStr} AND ${featureUsageLogsTable.userId} = ${filterUserId}`
+            : sql`${featureUsageLogsTable.eventDate} >= ${cutoffStr}`
+        )
+        .orderBy(sql`${featureUsageLogsTable.createdAt} DESC`)
+        .limit(1000)
+        .all()
+        .catch(() => [])
+    ]);
+
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    // 1. Daily usage per user
+    const dailyUserMap = new Map<
+      string,
+      {
+        eventDate: string;
+        userId: string;
+        userName: string;
+        userEmail: string;
+        totalEvents: number;
+        features: Set<string>;
+      }
+    >();
+
+    // 2. Micro-level feature breakdown
+    const featureCountMap = new Map<
+      string,
+      {
+        featureKey: string;
+        category: string;
+        count: number;
+        uniqueUsers: Set<string>;
+        lastUsedAt: string | null;
+      }
+    >();
+
+    for (const row of logs) {
+      const owner = userMap.get(row.userId);
+      const dayKey = `${row.eventDate}::${row.userId}`;
+      let dayBucket = dailyUserMap.get(dayKey);
+      if (!dayBucket) {
+        dayBucket = {
+          eventDate: row.eventDate,
+          userId: row.userId,
+          userName: owner?.name || 'Unknown User',
+          userEmail: owner?.email || '',
+          totalEvents: 0,
+          features: new Set<string>()
+        };
+        dailyUserMap.set(dayKey, dayBucket);
+      }
+      dayBucket.totalEvents++;
+      dayBucket.features.add(row.featureKey);
+
+      let featBucket = featureCountMap.get(row.featureKey);
+      if (!featBucket) {
+        featBucket = {
+          featureKey: row.featureKey,
+          category: row.category || 'other',
+          count: 0,
+          uniqueUsers: new Set<string>(),
+          lastUsedAt: row.createdAt || null
+        };
+        featureCountMap.set(row.featureKey, featBucket);
+      }
+      featBucket.count++;
+      featBucket.uniqueUsers.add(row.userId);
+      if (row.createdAt && (!featBucket.lastUsedAt || row.createdAt > featBucket.lastUsedAt)) {
+        featBucket.lastUsedAt = row.createdAt;
+      }
+    }
+
+    const dailyUsagePerUser = Array.from(dailyUserMap.values())
+      .map((d) => ({
+        eventDate: d.eventDate,
+        userId: d.userId,
+        userName: d.userName,
+        userEmail: d.userEmail,
+        totalEvents: d.totalEvents,
+        uniqueFeatures: d.features.size,
+        featureKeys: Array.from(d.features).slice(0, 12)
+      }))
+      .sort((a, b) => b.eventDate.localeCompare(a.eventDate) || b.totalEvents - a.totalEvents);
+
+    const featureBreakdown = Array.from(featureCountMap.values())
+      .map((f) => ({
+        featureKey: f.featureKey,
+        category: f.category,
+        count: f.count,
+        uniqueUsers: f.uniqueUsers.size,
+        lastUsedAt: f.lastUsedAt
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const historicalLogs = logs.slice(0, 250).map((row) => {
+      const owner = userMap.get(row.userId);
+      let metadata: unknown = null;
+      if (row.metadataJson) {
+        try {
+          metadata = JSON.parse(row.metadataJson);
+        } catch {
+          metadata = row.metadataJson;
+        }
+      }
+      return {
+        id: row.id,
+        userId: row.userId,
+        userName: owner?.name || 'Unknown User',
+        userEmail: owner?.email || '',
+        featureKey: row.featureKey,
+        category: row.category,
+        platform: row.platform,
+        eventDate: row.eventDate,
+        metadata,
+        createdAt: row.createdAt
+      };
+    });
+
+    const activeUsersSet = new Set(logs.map((r) => r.userId));
+
+    return jsonOk(c, {
+      filter: {
+        days,
+        cutoffDate: cutoffStr,
+        userId: filterUserId || null
+      },
+      summary: {
+        totalEvents: logs.length,
+        activeUsers: activeUsersSet.size,
+        uniqueFeatures: featureBreakdown.length
+      },
+      dailyUsagePerUser,
+      featureBreakdown,
+      historicalLogs
+    });
+  } catch (error: any) {
+    console.error('SysAdmin usage-analytics error:', error);
+    return jsonError(c, 'Failed to retrieve usage analytics', 'ADMIN_ANALYTICS_ERROR', 500);
+  }
+});
+
+// ── 8. User Feature Requests Inbox ───────────────────────────────
+adminRouter.get('/feature-requests', async (c) => {
+  try {
+    const db = getDb(c.env);
+    const [users, requests] = await Promise.all([
+      db
+        .select({
+          id: usersTable.id,
+          name: usersTable.name,
+          email: usersTable.email
+        })
+        .from(usersTable)
+        .all()
+        .catch(() => []),
+      db
+        .select()
+        .from(featureRequestsTable)
+        .orderBy(sql`${featureRequestsTable.createdAt} DESC`)
+        .limit(200)
+        .all()
+        .catch(() => [])
+    ]);
+
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const items = requests.map((r) => {
+      const owner = userMap.get(r.userId);
+      return {
+        id: r.id,
+        userId: r.userId,
+        userName: owner?.name || 'Unknown User',
+        userEmail: owner?.email || '',
+        title: r.title,
+        description: r.description,
+        category: r.category,
+        status: r.status,
+        platform: r.platform,
+        createdAt: r.createdAt
+      };
+    });
+
+    return jsonOk(c, {
+      featureRequests: items,
+      totalCount: items.length
+    });
+  } catch (error: any) {
+    console.error('SysAdmin feature-requests error:', error);
+    return jsonError(c, 'Failed to retrieve feature requests', 'ADMIN_FEEDBACK_ERROR', 500);
   }
 });

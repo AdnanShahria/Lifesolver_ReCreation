@@ -132,6 +132,19 @@ export const mindFilesTable = sqliteTable('mind_files', {
   index('idx_mind_files_user_note').on(table.userId, table.noteId)
 ]);
 
+export const noteShareLinksTable = sqliteTable('note_share_links', {
+  id: text('id').primaryKey(),
+  noteId: text('note_id').notNull().references(() => notesTable.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => usersTable.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  permission: text('permission').default('view').notNull(), // 'view'
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').default(sql`(datetime('now'))`)
+}, (table) => [
+  index('idx_note_share_links_note').on(table.noteId),
+  index('idx_note_share_links_user').on(table.userId)
+]);
+
 export type NoteFolder = typeof noteFoldersTable.$inferSelect;
 export type Note = typeof notesTable.$inferSelect;
 export type Bookmark = typeof bookmarksTable.$inferSelect;
@@ -139,3 +152,5 @@ export type Flashcard = typeof flashcardsTable.$inferSelect;
 export type JournalEntry = typeof journalEntriesTable.$inferSelect;
 export type McqItem = typeof mcqsTable.$inferSelect;
 export type MindFile = typeof mindFilesTable.$inferSelect;
+export type NoteShareLink = typeof noteShareLinksTable.$inferSelect;
+export type NewNoteShareLink = typeof noteShareLinksTable.$inferInsert;

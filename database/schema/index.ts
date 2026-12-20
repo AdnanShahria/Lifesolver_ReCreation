@@ -3,6 +3,8 @@ export * from './_core/users';
 export * from './_core/settings';
 export * from './_core/otps';
 export * from './_core/subscriptions';
+export * from './_core/analytics';
+export * from './_core/feedback';
 
 // 8 Core Verticals
 export * from './Planner/tasks';

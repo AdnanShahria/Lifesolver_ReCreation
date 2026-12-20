@@ -9,7 +9,8 @@ import {
   CalendarClock,
   Mail,
   Server,
-  LayoutGrid
+  LayoutGrid,
+  Activity
 } from 'lucide-react';
 import { Sidebar } from '../_core/Sidebar';
 import { useTheme } from '../_core/ThemeContext';
@@ -24,8 +25,9 @@ import { useAdminMe, useAdminPlannerOverview } from './hooks/useAdmin';
 import { PlannerTelemetryTab } from './components/PlannerTelemetryTab';
 import { OrbitMailControlTab } from './components/OrbitMailControlTab';
 import { SystemUsersTab } from './components/SystemUsersTab';
+import { FeatureAnalyticsTab } from './components/FeatureAnalyticsTab';
 
-type AdminTab = 'planner' | 'orbitmail' | 'system';
+type AdminTab = 'planner' | 'orbitmail' | 'analytics' | 'system';
 
 export const SuperAdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -170,6 +172,10 @@ export const SuperAdminPage: React.FC = () => {
                         <Mail className="size-3.5" />
                         <span>OrbitMail Dispatch</span>
                       </SegmentedControlItem>
+                      <SegmentedControlItem id="analytics">
+                        <Activity className="size-3.5" />
+                        <span>Feature Analytics</span>
+                      </SegmentedControlItem>
                       <SegmentedControlItem id="system">
                         <Server className="size-3.5" />
                         <span>System &amp; Users</span>
@@ -204,6 +210,8 @@ export const SuperAdminPage: React.FC = () => {
               {activeTab === 'orbitmail' && (
                 <OrbitMailControlTab overview={overview} isLoading={overviewLoading} />
               )}
+
+              {activeTab === 'analytics' && <FeatureAnalyticsTab />}
 
               {activeTab === 'system' && <SystemUsersTab />}
             </>

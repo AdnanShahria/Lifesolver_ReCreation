@@ -311,10 +311,14 @@ class StudyCanvasPainter extends CustomPainter {
       if (currentStroke!.toolId == StudyToolType.laserPointer) {
         _drawLaserStroke(canvas, currentStroke!);
       } else if (currentStroke!.toolId == StudyToolType.highlighter) {
-        final c = currentStroke!.color.withValues(alpha: 0.38).withSaberInversion(invert);
+        final c = currentStroke!.color
+            .withValues(alpha: invert ? 0.34 : 0.38)
+            .withSaberInversion(invert);
         canvas.drawPath(
           currentStroke!.getPath(isComplete: false),
-          Paint()..color = c,
+          Paint()
+            ..color = c
+            ..blendMode = BlendMode.srcOver,
         );
       } else {
         _drawSingleInkStroke(canvas, currentStroke!, isComplete: false);
@@ -364,11 +368,14 @@ class StudyCanvasPainter extends CustomPainter {
     }
   }
 
-  /// Saber's signature non-overlapping highlighter compositing algorithm.
+  /// Non-overlapping highlighter compositing that is immune to GPU/Impeller
+  /// `BlendMode.darken` black-box artifacts when toggling dark/light paper.
+  /// Strokes of the same color render opaque inside an isolated `saveLayer` and
+  /// composite once onto the canvas with `BlendMode.srcOver` group opacity.
   void _drawHighlighterStrokes(Canvas canvas, Rect canvasRect) {
     final layerPaint = Paint()
-      ..blendMode = invert ? BlendMode.lighten : BlendMode.darken
-      ..color = Colors.white.withAlpha(110);
+      ..blendMode = BlendMode.srcOver
+      ..color = Colors.white.withAlpha(invert ? 88 : 98);
 
     bool layerOpen = false;
     Color? lastColor;
@@ -376,7 +383,8 @@ class StudyCanvasPainter extends CustomPainter {
     for (final stroke in strokes) {
       if (stroke.toolId != StudyToolType.highlighter) continue;
 
-      final baseColor = stroke.color.withValues(alpha: 1.0).withSaberInversion(invert);
+      final baseColor =
+          stroke.color.withValues(alpha: 1.0).withSaberInversion(invert);
       final isSelected = selectedStrokeIds.contains(stroke.id);
       final paintColor =
           isSelected ? Color.lerp(baseColor, accentColor, 0.45)! : baseColor;
@@ -388,7 +396,12 @@ class StudyCanvasPainter extends CustomPainter {
         lastColor = paintColor;
       }
 
-      canvas.drawPath(stroke.getPath(), Paint()..color = paintColor);
+      canvas.drawPath(
+        stroke.getPath(),
+        Paint()
+          ..color = paintColor
+          ..isAntiAlias = true,
+      );
     }
 
     if (layerOpen) canvas.restore();

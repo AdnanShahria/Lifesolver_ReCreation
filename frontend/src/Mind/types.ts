@@ -89,6 +89,13 @@ export interface CanvasComment {
   createdAt: string;
 }
 
+export interface PdfLineBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface StudyPageData {
   id: string;
   width: number;
@@ -98,6 +105,7 @@ export interface StudyPageData {
   strokes: CanvasStroke[];
   images: CanvasImage[];
   textBoxes: CanvasTextBox[];
+  lineBoxes?: PdfLineBox[];
   isBookmarked?: boolean;
   pdfPageNumber?: number;
   outlineTitle?: string;
@@ -293,80 +301,80 @@ export const NOTE_COLOR_STYLES: Record<
     label: 'Obsidian',
     dot: 'bg-zinc-400',
     cardBg:
-      'bg-white/95 dark:bg-gradient-to-br dark:from-[#151a28]/95 dark:to-[#0d111b]/98',
-    cardBorder: 'border-slate-200 dark:border-white/12',
-    modalBg: 'bg-white dark:bg-[#111521]/98',
-    modalBorder: 'border-slate-200 dark:border-white/14',
+      'backdrop-blur-xl bg-white/65 dark:bg-gradient-to-br dark:from-[#151a28]/60 dark:to-[#0d111b]/65',
+    cardBorder: 'border-white/40 border-b-slate-200/70 dark:border-white/10 dark:border-t-white/20',
+    modalBg: 'backdrop-blur-2xl bg-white/90 dark:bg-[#111521]/92',
+    modalBorder: 'border-white/50 dark:border-white/14',
   },
   violet: {
     label: 'Violet',
     dot: 'bg-violet-500',
     cardBg:
-      'bg-gradient-to-br from-violet-50 to-white dark:from-violet-950/75 dark:via-[#17132e]/92 dark:to-[#0f101d]/96',
-    cardBorder: 'border-violet-200 dark:border-violet-400/30',
+      'backdrop-blur-xl bg-gradient-to-br from-violet-100/60 via-violet-50/45 to-white/55 dark:from-violet-900/40 dark:via-[#17132e]/50 dark:to-[#0f101d]/60',
+    cardBorder: 'border-violet-300/45 border-t-white/60 dark:border-violet-400/25 dark:border-t-violet-300/35',
     modalBg:
-      'bg-gradient-to-br from-violet-50 via-white to-white dark:from-[#1b1436]/98 dark:via-[#131526]/98 dark:to-[#0e111b]/98',
-    modalBorder: 'border-violet-300 dark:border-violet-400/35',
+      'backdrop-blur-2xl bg-gradient-to-br from-violet-50/95 via-white/90 to-white/92 dark:from-[#1b1436]/94 dark:via-[#131526]/94 dark:to-[#0e111b]/95',
+    modalBorder: 'border-violet-300/60 dark:border-violet-400/35',
   },
   cyan: {
     label: 'Cyan',
     dot: 'bg-cyan-500',
     cardBg:
-      'bg-gradient-to-br from-cyan-50 to-white dark:from-cyan-950/70 dark:via-[#0d1d2a]/92 dark:to-[#0c111d]/96',
-    cardBorder: 'border-cyan-200 dark:border-cyan-400/30',
+      'backdrop-blur-xl bg-gradient-to-br from-cyan-100/60 via-cyan-50/45 to-white/55 dark:from-cyan-900/38 dark:via-[#0d1d2a]/50 dark:to-[#0c111d]/60',
+    cardBorder: 'border-cyan-300/45 border-t-white/60 dark:border-cyan-400/25 dark:border-t-cyan-300/35',
     modalBg:
-      'bg-gradient-to-br from-cyan-50 via-white to-white dark:from-[#0f232f]/98 dark:via-[#101826]/98 dark:to-[#0d111b]/98',
-    modalBorder: 'border-cyan-300 dark:border-cyan-400/35',
+      'backdrop-blur-2xl bg-gradient-to-br from-cyan-50/95 via-white/90 to-white/92 dark:from-[#0f232f]/94 dark:via-[#101826]/94 dark:to-[#0d111b]/95',
+    modalBorder: 'border-cyan-300/60 dark:border-cyan-400/35',
   },
   emerald: {
     label: 'Emerald',
     dot: 'bg-emerald-500',
     cardBg:
-      'bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/70 dark:via-[#0d221c]/92 dark:to-[#0c111a]/96',
-    cardBorder: 'border-emerald-200 dark:border-emerald-400/30',
+      'backdrop-blur-xl bg-gradient-to-br from-emerald-100/60 via-emerald-50/45 to-white/55 dark:from-emerald-900/38 dark:via-[#0d221c]/50 dark:to-[#0c111a]/60',
+    cardBorder: 'border-emerald-300/45 border-t-white/60 dark:border-emerald-400/25 dark:border-t-emerald-300/35',
     modalBg:
-      'bg-gradient-to-br from-emerald-50 via-white to-white dark:from-[#0f2620]/98 dark:via-[#101823]/98 dark:to-[#0d111a]/98',
-    modalBorder: 'border-emerald-300 dark:border-emerald-400/35',
+      'backdrop-blur-2xl bg-gradient-to-br from-emerald-50/95 via-white/90 to-white/92 dark:from-[#0f2620]/94 dark:via-[#101823]/94 dark:to-[#0d111a]/95',
+    modalBorder: 'border-emerald-300/60 dark:border-emerald-400/35',
   },
   amber: {
     label: 'Amber',
     dot: 'bg-amber-500',
     cardBg:
-      'bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/65 dark:via-[#23190e]/92 dark:to-[#11121a]/96',
-    cardBorder: 'border-amber-200 dark:border-amber-400/30',
+      'backdrop-blur-xl bg-gradient-to-br from-amber-100/60 via-amber-50/45 to-white/55 dark:from-amber-900/35 dark:via-[#23190e]/50 dark:to-[#11121a]/60',
+    cardBorder: 'border-amber-300/45 border-t-white/60 dark:border-amber-400/25 dark:border-t-amber-300/35',
     modalBg:
-      'bg-gradient-to-br from-amber-50 via-white to-white dark:from-[#261c10]/98 dark:via-[#151521]/98 dark:to-[#0e111a]/98',
-    modalBorder: 'border-amber-300 dark:border-amber-400/35',
+      'backdrop-blur-2xl bg-gradient-to-br from-amber-50/95 via-white/90 to-white/92 dark:from-[#261c10]/94 dark:via-[#151521]/94 dark:to-[#0e111a]/95',
+    modalBorder: 'border-amber-300/60 dark:border-amber-400/35',
   },
   rose: {
     label: 'Rose',
     dot: 'bg-rose-500',
     cardBg:
-      'bg-gradient-to-br from-rose-50 to-white dark:from-rose-950/65 dark:via-[#26121b]/92 dark:to-[#11121a]/96',
-    cardBorder: 'border-rose-200 dark:border-rose-400/30',
+      'backdrop-blur-xl bg-gradient-to-br from-rose-100/60 via-rose-50/45 to-white/55 dark:from-rose-900/35 dark:via-[#26121b]/50 dark:to-[#11121a]/60',
+    cardBorder: 'border-rose-300/45 border-t-white/60 dark:border-rose-400/25 dark:border-t-rose-300/35',
     modalBg:
-      'bg-gradient-to-br from-rose-50 via-white to-white dark:from-[#28131d]/98 dark:via-[#161321]/98 dark:to-[#0e111a]/98',
-    modalBorder: 'border-rose-300 dark:border-rose-400/35',
+      'backdrop-blur-2xl bg-gradient-to-br from-rose-50/95 via-white/90 to-white/92 dark:from-[#28131d]/94 dark:via-[#161321]/94 dark:to-[#0e111a]/95',
+    modalBorder: 'border-rose-300/60 dark:border-rose-400/35',
   },
   indigo: {
     label: 'Indigo',
     dot: 'bg-indigo-500',
     cardBg:
-      'bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950/75 dark:via-[#131833]/92 dark:to-[#0d101c]/96',
-    cardBorder: 'border-indigo-200 dark:border-indigo-400/30',
+      'backdrop-blur-xl bg-gradient-to-br from-indigo-100/60 via-indigo-50/45 to-white/55 dark:from-indigo-900/40 dark:via-[#131833]/52 dark:to-[#0d101c]/62',
+    cardBorder: 'border-indigo-300/45 border-t-white/60 dark:border-indigo-400/25 dark:border-t-indigo-300/35',
     modalBg:
-      'bg-gradient-to-br from-indigo-50 via-white to-white dark:from-[#151a38]/98 dark:via-[#111525]/98 dark:to-[#0d101b]/98',
-    modalBorder: 'border-indigo-300 dark:border-indigo-400/35',
+      'backdrop-blur-2xl bg-gradient-to-br from-indigo-50/95 via-white/90 to-white/92 dark:from-[#151a38]/94 dark:via-[#111525]/94 dark:to-[#0d101b]/95',
+    modalBorder: 'border-indigo-300/60 dark:border-indigo-400/35',
   },
   slate: {
     label: 'Slate',
     dot: 'bg-slate-500',
     cardBg:
-      'bg-gradient-to-br from-slate-100 to-white dark:from-slate-800/80 dark:via-[#141a26]/94 dark:to-[#0d1118]/97',
-    cardBorder: 'border-slate-300 dark:border-slate-400/25',
+      'backdrop-blur-xl bg-gradient-to-br from-slate-200/55 via-slate-100/45 to-white/55 dark:from-slate-800/50 dark:via-[#141a26]/55 dark:to-[#0d1118]/65',
+    cardBorder: 'border-white/40 border-b-slate-300/60 dark:border-slate-400/20 dark:border-t-white/20',
     modalBg:
-      'bg-gradient-to-br from-slate-50 via-white to-white dark:from-[#18202d]/98 dark:via-[#121622]/98 dark:to-[#0d1119]/98',
-    modalBorder: 'border-slate-300 dark:border-slate-400/30',
+      'backdrop-blur-2xl bg-gradient-to-br from-slate-50/95 via-white/90 to-white/92 dark:from-[#18202d]/94 dark:via-[#121622]/94 dark:to-[#0d1119]/95',
+    modalBorder: 'border-slate-300/60 dark:border-slate-400/30',
   },
 };
 

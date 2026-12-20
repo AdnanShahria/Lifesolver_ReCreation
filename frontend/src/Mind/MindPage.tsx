@@ -249,6 +249,7 @@ export const MindPage: React.FC = () => {
     defaultDarkPaper?: boolean;
   }>({ open: false, note: null });
   const [isWhiteboardPickerOpen, setIsWhiteboardPickerOpen] = useState(false);
+  const [focusReopenTrigger, setFocusReopenTrigger] = useState(0);
 
   const [openExternalCardModal, setOpenExternalCardModal] = useState(false);
   const [openExternalMcqModal, setOpenExternalMcqModal] = useState(false);
@@ -463,13 +464,13 @@ export const MindPage: React.FC = () => {
 
     const cardSurfaceClass =
       isChecklist && (!note.color || note.color === 'default')
-        ? 'bg-gradient-to-br from-emerald-50/90 via-white to-cyan-50/85 dark:from-[#0c2325]/95 dark:via-[#101824]/96 dark:to-[#0c111b]/98'
+        ? 'backdrop-blur-xl bg-gradient-to-br from-emerald-100/55 via-white/55 to-cyan-100/50 dark:from-[#0c2325]/60 dark:via-[#101824]/55 dark:to-[#0c111b]/65'
         : colorStyle.cardBg;
 
     const cardBorderClass = isSelected
       ? 'border-blue-500 ring-2 ring-blue-500/35'
       : isChecklist && (!note.color || note.color === 'default')
-        ? 'border-emerald-200 dark:border-emerald-400/28'
+        ? 'border-emerald-300/45 border-t-white/60 dark:border-emerald-400/25 dark:border-t-emerald-300/35'
         : colorStyle.cardBorder;
 
     return (
@@ -485,7 +486,7 @@ export const MindPage: React.FC = () => {
                 : 'rgba(139, 92, 246, 0.14)'
           }
           className={cx(
-            'group relative cursor-pointer rounded-2xl border p-4 shadow-card transition-all td-card-interactive',
+            'group relative cursor-pointer rounded-2xl border p-4 backdrop-blur-xl shadow-[0_8px_30px_rgba(15,23,42,0.06),inset_0_1px_0_0_rgba(255,255,255,0.45)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.35),inset_0_1px_0_0_rgba(255,255,255,0.12)] transition-all td-card-interactive',
             cardSurfaceClass,
             cardBorderClass,
           )}
@@ -1480,6 +1481,7 @@ export const MindPage: React.FC = () => {
             defaultTitle={studyStudioState.defaultTitle}
             defaultDarkPaper={studyStudioState.defaultDarkPaper}
             onClose={() => setStudyStudioState({ open: false, note: null })}
+            onOpenFocusTimer={() => setFocusReopenTrigger((n) => n + 1)}
             onCreateNote={(input) => mind.createNote.mutateAsync(input)}
             onUpdateNote={(id, data) => mind.updateNote.mutateAsync({ id, data })}
             onSummarizeNote={(id, extraText) =>
@@ -1648,6 +1650,7 @@ export const MindPage: React.FC = () => {
       </CommandPalette>
 
       <StudyFocusCornerPrompt
+        reopenTrigger={focusReopenTrigger}
         studyContext={(() => {
           if (studyStudioState.open) {
             return {

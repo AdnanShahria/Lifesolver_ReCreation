@@ -8,6 +8,7 @@ import {
   flashcardsTable,
   mcqsTable,
   mindFilesTable,
+  noteShareLinksTable,
   type Note
 } from '@lifesolver/database';
 import { callAi } from '../_routers/AiRouter';
@@ -1054,6 +1055,75 @@ mindNotesRoute.post('/:id/summarize', async (c) => {
   } catch (err) {
     console.error('POST /api/mind/notes/:id/summarize error:', err);
     return jsonError(c, 'Failed to summarize note', 'NOTE_SUMMARIZE_ERROR', 500);
+  }
+});
+
+// ── POST /api/mind/notes/:id/share ──────────────────
+mindNotesRoute.post('/:id/share', async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const id = c.req.param('id');
+    const db = getDb(c.env);
+
+    let body: { expiresInDays?: number } = {};
+    try {
+      body = await c.req.json();
+    } catch {
+      // optional body
+    }
+
+    const existing = await db
+      .select({ id: notesTable.id, title: notesTable.title })
+      .from(notesTable)
+      .where(and(eq(notesTable.id, id), eq(notesTable.userId, userId)))
+      .get();
+
+    if (!existing) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
+
+    const rawDays = Number(body?.expiresInDays ?? 7);
+    const expiresInDays = Number.isFinite(rawDays)
+      ? Math.min(Math.max(Math.round(rawDays), 1), 90)
+      : 7;
+
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+    const now = new Date();
+    const expiresAtDate = new Date(now.getTime() + expiresInDays * 24 * 60 * 60 * 1000);
+    const expiresAt = expiresAtDate.toISOString();
+    const shareId = crypto.randomUUID();
+
+    await db.insert(noteShareLinksTable).values({
+      id: shareId,
+      noteId: existing.id,
+      userId,
+      token,
+      permission: 'view',
+      expiresAt,
+      createdAt: now.toISOString()
+    });
+
+    const origin = c.env.FRONTEND_URL || new URL(c.req.url).origin;
+    const shareUrl = `${origin.replace(/\/$/, '')}/mind/shared/${token}`;
+
+    return jsonOk(
+      c,
+      {
+        id: shareId,
+        noteId: existing.id,
+        token,
+        permission: 'view',
+        expiresAt,
+        shareUrl
+      },
+      201
+    );
+  } catch (err) {
+    console.error('POST /api/mind/notes/:id/share error:', err);
+    return jsonError(c, 'Failed to create share link', 'NOTE_SHARE_ERROR', 500);
   }
 });
 

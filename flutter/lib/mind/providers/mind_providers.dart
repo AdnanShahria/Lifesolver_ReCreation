@@ -39,9 +39,34 @@ final mindCanvasBackdropDarkProvider = StateProvider<bool>((ref) => true);
 /// Currently active note ID highlighted in the Mind Tree File Explorer.
 final mindActiveNoteIdProvider = StateProvider<String?>((ref) => null);
 
-/// Saber-inspired stylus-only / palm-rejection toggle (ON by default so single-finger
-/// touch pans/scrolls safely while stylus draws).
+/// Input & palm-rejection mode for Study Canvas:
+/// - [stylus]: active stylus only; single-finger touch scrolls/pans safely.
+/// - [universal]: passive capacitive stylus (mesh/disc tip) + heuristic palm guard
+///   using contact-area/radius filtering and blooming-stroke abort.
+/// - [touch]: any finger/touch draws freely.
+enum StudyInputMode {
+  stylus('Stylus Only', 'Active pen draws · finger scrolls'),
+  universal('Universal Guard', 'Passive pen/disc tip · palm rejected'),
+  touch('Hand Draw', 'Touch & finger draw freely');
+
+  const StudyInputMode(this.label, this.subtitle);
+  final String label;
+  final String subtitle;
+}
+
+/// Active canvas input mode (defaults to [StudyInputMode.universal] so both
+/// active pens and passive mesh/disc styluses work out of the box with palm guard).
+final mindInputModeProvider =
+    StateProvider<StudyInputMode>((ref) => StudyInputMode.universal);
+
+/// Saber-inspired stylus-only / palm-rejection toggle (kept in sync for legacy callers).
 final mindStylusOnlyProvider = StateProvider<bool>((ref) => true);
+
+/// Enable pressure-sensitive / velocity-simulated tapering strokes on Study Canvas.
+final mindPressureEnabledProvider = StateProvider<bool>((ref) => true);
+
+/// Enable auto-straightening for roughly straight pen & highlighter strokes.
+final mindAutoStraightenProvider = StateProvider<bool>((ref) => true);
 
 /// Unfiltered active notes list used by the nested File Explorer tree so every
 /// expanded folder shows its files regardless of the active folder/view filter.

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Headphones,
@@ -28,7 +28,13 @@ export interface StudyFocusContextInfo {
 
 interface StudyFocusCornerPromptProps {
   studyContext: StudyFocusContextInfo | null;
+  reopenTrigger?: number;
 }
+
+type DockEdge = 'top' | 'bottom' | 'left' | 'right';
+
+const INACTIVITY_DOCK_MS = 7000;
+const EDGE_MARGIN = 16;
 
 const QUICK_DURATIONS: Array<{ label: string; minutes: number; mode: FocusMode }> = [
   { label: '25m', minutes: 25, mode: 'pomodoro' },
@@ -39,9 +45,11 @@ const QUICK_DURATIONS: Array<{ label: string; minutes: number; mode: FocusMode }
 
 export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
   studyContext,
+  reopenTrigger,
 }) => {
   const {
     phase,
+    mode,
     remainingSeconds,
     progressFraction,
     activeLabel,
@@ -63,7 +71,85 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
   const [selectedPresetId, setSelectedPresetId] = useState<string>('deep_sanctuary');
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
 
+  // Magnetic 4-edge docking & dragging state
+  const [dockedEdge, setDockedEdge] = useState<DockEdge | null>(null);
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [stopwatchPing, setStopwatchPing] = useState(false);
+
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const inactivityTimerRef = useRef<number | null>(null);
+  const isHoveringRef = useRef(false);
+  const lastReopenTriggerRef = useRef<number | undefined>(reopenTrigger);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const dockPullRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    pulled: boolean;
+  } | null>(null);
+
   const contextKey = studyContext ? `${studyContext.kind}:${studyContext.id ?? studyContext.title}` : null;
+
+  const isRunning = phase !== 'idle';
+  const showIdlePrompt = !isRunning && Boolean(studyContext) && dismissedKey !== contextKey;
+  const showActiveCapsule = isRunning;
+  const visible = showIdlePrompt || showActiveCapsule;
+
+  const clampPosition = useCallback((x: number, y: number) => {
+    const rect = cardRef.current?.getBoundingClientRect();
+    const w = rect?.width ?? 320;
+    const h = rect?.height ?? (showActiveCapsule ? 60 : 250);
+    const maxX = Math.max(EDGE_MARGIN, window.innerWidth - w - EDGE_MARGIN);
+    const maxY = Math.max(EDGE_MARGIN, window.innerHeight - h - EDGE_MARGIN);
+    return {
+      x: Math.min(maxX, Math.max(EDGE_MARGIN, x)),
+      y: Math.min(maxY, Math.max(EDGE_MARGIN, y)),
+    };
+  }, [showActiveCapsule]);
+
+  const clearInactivityTimer = useCallback(() => {
+    if (inactivityTimerRef.current !== null) {
+      window.clearTimeout(inactivityTimerRef.current);
+      inactivityTimerRef.current = null;
+    }
+  }, []);
+
+  const dockToNearestEdge = useCallback(() => {
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect) {
+      setDockedEdge('right');
+      return;
+    }
+    const cxPt = rect.left + rect.width / 2;
+    const cyPt = rect.top + rect.height / 2;
+    const dists: Array<{ edge: DockEdge; d: number }> = [
+      { edge: 'top', d: cyPt },
+      { edge: 'bottom', d: Math.max(0, window.innerHeight - cyPt) },
+      { edge: 'left', d: cxPt },
+      { edge: 'right', d: Math.max(0, window.innerWidth - cxPt) },
+    ];
+    dists.sort((a, b) => a.d - b.d);
+    setShowAudioMixer(false);
+    setDockedEdge(dists[0].edge);
+  }, []);
+
+  const resetInactivityTimer = useCallback(() => {
+    clearInactivityTimer();
+    if (!visible || dockedEdge !== null || showAudioMixer || isDragging) return;
+    inactivityTimerRef.current = window.setTimeout(() => {
+      inactivityTimerRef.current = null;
+      if (isHoveringRef.current || dragStateRef.current) return;
+      dockToNearestEdge();
+    }, INACTIVITY_DOCK_MS);
+  }, [clearInactivityTimer, visible, dockedEdge, showAudioMixer, isDragging, dockToNearestEdge]);
 
   // Reset dismissal when opening a different note / study deck
   useEffect(() => {
@@ -72,13 +158,140 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
     }
   }, [contextKey, studyContext]);
 
-  const isRunning = phase !== 'idle';
-  const showIdlePrompt = !isRunning && Boolean(studyContext) && dismissedKey !== contextKey;
-  const showActiveCapsule = isRunning;
-  const visible = showIdlePrompt || showActiveCapsule;
+  // Handle external reopenTrigger (e.g., toolbar Timer button)
+  useEffect(() => {
+    if (reopenTrigger === undefined) return;
+    if (lastReopenTriggerRef.current === reopenTrigger) return;
+    lastReopenTriggerRef.current = reopenTrigger;
+    setDismissedKey(null);
+    setDockedEdge(null);
+    focusSfx.playPop(true);
+    resetInactivityTimer();
+  }, [reopenTrigger, resetInactivityTimer]);
+
+  // Keep position inside viewport on resize
+  useEffect(() => {
+    const onResize = () => {
+      setPosition((prev) => (prev ? clampPosition(prev.x, prev.y) : prev));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [clampPosition]);
+
+  // Start/reset 7-second inactivity auto-dock timer when visible
+  useEffect(() => {
+    if (visible && dockedEdge === null && !showAudioMixer && !isDragging) {
+      resetInactivityTimer();
+    } else {
+      clearInactivityTimer();
+    }
+    return () => clearInactivityTimer();
+  }, [visible, dockedEdge, showAudioMixer, isDragging, resetInactivityTimer, clearInactivityTimer]);
+
+  // Subtle white dot ping every 7 seconds when docked in Stopwatch mode
+  useEffect(() => {
+    if (!dockedEdge || mode !== 'stopwatch' || !visible) {
+      setStopwatchPing(false);
+      return;
+    }
+    const triggerPing = () => {
+      setStopwatchPing(true);
+      window.setTimeout(() => setStopwatchPing(false), 1200);
+    };
+    triggerPing();
+    const id = window.setInterval(triggerPing, INACTIVITY_DOCK_MS);
+    return () => window.clearInterval(id);
+  }, [dockedEdge, mode, visible]);
+
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, select, [role="slider"]')) {
+      resetInactivityTimer();
+      return;
+    }
+    const rect = cardRef.current?.getBoundingClientRect();
+    const origX = position?.x ?? rect?.left ?? Math.max(EDGE_MARGIN, window.innerWidth - 340);
+    const origY = position?.y ?? rect?.top ?? Math.max(EDGE_MARGIN, window.innerHeight - 120);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX,
+      origY,
+      moved: false,
+    };
+    clearInactivityTimer();
+    setIsDragging(true);
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ds = dragStateRef.current;
+    if (!ds || ds.pointerId !== e.pointerId) return;
+    const dx = e.clientX - ds.startX;
+    const dy = e.clientY - ds.startY;
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      ds.moved = true;
+    }
+    if (ds.moved) {
+      setPosition(clampPosition(ds.origX + dx, ds.origY + dy));
+    }
+  };
+
+  const handleCardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ds = dragStateRef.current;
+    if (!ds || ds.pointerId !== e.pointerId) return;
+    dragStateRef.current = null;
+    setIsDragging(false);
+    resetInactivityTimer();
+  };
+
+  const handleDockTabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dockPullRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      pulled: false,
+    };
+  };
+
+  const handleDockTabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const dp = dockPullRef.current;
+    if (!dp || dp.pointerId !== e.pointerId || dp.pulled || !dockedEdge) return;
+    const dx = e.clientX - dp.startX;
+    const dy = e.clientY - dp.startY;
+    const threshold = 16;
+    const pulledOutward =
+      (dockedEdge === 'left' && dx > threshold) ||
+      (dockedEdge === 'right' && dx < -threshold) ||
+      (dockedEdge === 'top' && dy > threshold) ||
+      (dockedEdge === 'bottom' && dy < -threshold);
+    if (pulledOutward) {
+      dp.pulled = true;
+      setDockedEdge(null);
+      focusSfx.playPop(true);
+      resetInactivityTimer();
+    }
+  };
+
+  const handleDockTabPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const dp = dockPullRef.current;
+    if (!dp || dp.pointerId !== e.pointerId) return;
+    const wasPulled = dp.pulled;
+    dockPullRef.current = null;
+    if (!wasPulled) {
+      // Tap to expand smoothly
+      setDockedEdge(null);
+      focusSfx.playPop(true);
+      resetInactivityTimer();
+    }
+  };
 
   const chosenDuration = QUICK_DURATIONS[selectedDurationIdx] ?? QUICK_DURATIONS[0];
   const circ = 2 * Math.PI * 14;
+  const clampedProgress = Math.max(0, Math.min(1, progressFraction || 0));
+  const isStopwatchMode = mode === 'stopwatch';
 
   const handleStart = () => {
     if (!studyContext) return;
@@ -90,18 +303,130 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
       presetId: selectedPresetId,
     });
     setShowAudioMixer(false);
+    resetInactivityTimer();
   };
+
+  const dockHandleStyle: React.CSSProperties = (() => {
+    if (!dockedEdge) return {};
+    if (dockedEdge === 'left') {
+      const top = position ? Math.min(window.innerHeight - 120, Math.max(24, position.y)) : undefined;
+      return {
+        left: 0,
+        top: top !== undefined ? top : '50%',
+        transform: top !== undefined ? undefined : 'translateY(-50%)',
+      };
+    }
+    if (dockedEdge === 'right') {
+      const top = position ? Math.min(window.innerHeight - 120, Math.max(24, position.y)) : undefined;
+      return {
+        right: 0,
+        top: top !== undefined ? top : '50%',
+        transform: top !== undefined ? undefined : 'translateY(-50%)',
+      };
+    }
+    if (dockedEdge === 'top') {
+      const left = position ? Math.min(window.innerWidth - 140, Math.max(24, position.x)) : undefined;
+      return {
+        top: 0,
+        left: left !== undefined ? left : '50%',
+        transform: left !== undefined ? undefined : 'translateX(-50%)',
+      };
+    }
+    const left = position ? Math.min(window.innerWidth - 140, Math.max(24, position.x)) : undefined;
+    return {
+      bottom: 0,
+      left: left !== undefined ? left : '50%',
+      transform: left !== undefined ? undefined : 'translateX(-50%)',
+    };
+  })();
+
+  const isVerticalEdge = dockedEdge === 'left' || dockedEdge === 'right';
 
   return (
     <AnimatePresence>
-      {visible && (
+      {visible && dockedEdge !== null && (
+        <motion.button
+          key={`docked-focus-${dockedEdge}`}
+          type="button"
+          aria-label="Expand focus timer"
+          title="Tap or pull outward to expand focus timer"
+          onPointerDown={handleDockTabPointerDown}
+          onPointerMove={handleDockTabPointerMove}
+          onPointerUp={handleDockTabPointerUp}
+          onPointerCancel={handleDockTabPointerUp}
+          initial={{ opacity: 0, scale: 0.7 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.7 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+          style={dockHandleStyle}
+          className={cx(
+            'fixed z-115 flex items-center justify-center bg-zinc-950/88 border-white/20 backdrop-blur-xl shadow-2xl cursor-pointer select-none transition-colors hover:bg-zinc-900',
+            dockedEdge === 'left' && 'w-3 h-28 rounded-r-full border-y border-r',
+            dockedEdge === 'right' && 'w-3 h-28 rounded-l-full border-y border-l',
+            dockedEdge === 'top' && 'h-3 w-28 rounded-b-full border-x border-b',
+            dockedEdge === 'bottom' && 'h-3 w-28 rounded-t-full border-x border-t',
+          )}
+        >
+          {isStopwatchMode ? (
+            <span className="relative flex size-2 items-center justify-center">
+              {stopwatchPing && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-80" />
+              )}
+              <span
+                className={cx(
+                  'relative inline-flex size-1.5 rounded-full bg-white transition-transform duration-500',
+                  stopwatchPing ? 'scale-125 opacity-100' : 'opacity-70',
+                )}
+              />
+            </span>
+          ) : isVerticalEdge ? (
+            <div className="relative h-20 w-0.5 overflow-hidden rounded-full bg-white/20">
+              <div
+                style={{ height: `${Math.round(clampedProgress * 100)}%` }}
+                className="absolute bottom-0 inset-x-0 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)] transition-all duration-500"
+              />
+            </div>
+          ) : (
+            <div className="relative w-20 h-0.5 overflow-hidden rounded-full bg-white/20">
+              <div
+                style={{ width: `${Math.round(clampedProgress * 100)}%` }}
+                className="absolute left-0 inset-y-0 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)] transition-all duration-500"
+              />
+            </div>
+          )}
+        </motion.button>
+      )}
+
+      {visible && dockedEdge === null && (
         <motion.div
+          ref={cardRef}
           key={showActiveCapsule ? 'active-study-focus' : 'idle-study-prompt'}
           initial={{ opacity: 0, y: 24, scale: 0.94, filter: 'blur(4px)' }}
           animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
           exit={{ opacity: 0, y: 20, scale: 0.94, filter: 'blur(4px)' }}
           transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-115 max-w-85 w-[calc(100vw-2rem)] sm:w-auto select-none"
+          onPointerEnter={() => {
+            isHoveringRef.current = true;
+            clearInactivityTimer();
+          }}
+          onPointerLeave={() => {
+            isHoveringRef.current = false;
+            resetInactivityTimer();
+          }}
+          onPointerDown={handleCardPointerDown}
+          onPointerMove={handleCardPointerMove}
+          onPointerUp={handleCardPointerUp}
+          onPointerCancel={handleCardPointerUp}
+          style={
+            position
+              ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' }
+              : undefined
+          }
+          className={cx(
+            'fixed z-115 max-w-85 w-[calc(100vw-2rem)] sm:w-auto select-none touch-none',
+            !position && 'bottom-4 right-4 sm:bottom-5 sm:right-5',
+            isDragging ? 'cursor-grabbing' : 'cursor-grab',
+          )}
         >
           {showIdlePrompt && studyContext ? (
             <div className="rounded-2xl border border-violet-500/35 bg-zinc-950/92 text-zinc-100 p-4 shadow-2xl backdrop-blur-xl">
@@ -141,6 +466,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                     onClick={() => {
                       focusSfx.playTick(1280, 0.03);
                       setSelectedDurationIdx(idx);
+                      resetInactivityTimer();
                     }}
                     className={cx(
                       'td-pressable rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer',
@@ -171,6 +497,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                       onClick={() => {
                         focusSfx.playPop(true);
                         setSelectedPresetId(preset.id);
+                        resetInactivityTimer();
                       }}
                       className={cx(
                         'td-pressable rounded-full border px-2.5 py-1 text-[10px] font-medium cursor-pointer',

@@ -5,10 +5,14 @@ import {
   RiDatabase2Line,
   RiDeleteBin6Line,
   RiDownloadCloud2Line,
+  RiGlobalLine,
+  RiLightbulbFlashLine,
   RiLogoutBoxRLine,
+  RiMapPinLine,
   RiMoneyDollarCircleLine,
   RiMoonLine,
   RiRefreshLine,
+  RiSendPlaneLine,
   RiSettings3Line,
   RiShieldUserLine,
   RiSunLine,
@@ -19,11 +23,14 @@ import {
 import { Sidebar } from '../_core/Sidebar';
 import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
+import { useLanguage } from '../_core/LanguageContext';
+import type { Language } from '../_core/translations';
 import { usePwa } from '../_core/pwa/PwaContext';
 import { useOfflineSyncState } from '../_core/offline/syncQueue';
 import { clearOfflineQueryCache, getStorageEstimate, type StorageHealthInfo } from '../_core/offline/idbPersister';
-import { clearApiEtagCache } from '../_core/api';
+import { api, clearApiEtagCache } from '../_core/api';
 import { clearSwApiCache } from '../_core/offline/registerSw';
+import { DailyShutdownBanner, useDailyShutdown } from '../Focus/components/DailyShutdownBanner';
 import {
   FINANCE_CURRENCY_STORAGE_KEY,
   formatCurrency,
@@ -61,16 +68,48 @@ export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const { theme, setTheme, toggleTheme } = useTheme();
   const { user, subscription, refreshUser, logout } = useAuth();
+  const { language, setLanguage, autoDetectLanguage, t } = useLanguage();
   const [currency, setCurrency] = useFinanceCurrency();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isAutoDetecting, setIsAutoDetecting] = useState(false);
   const { canInstall, isStandalone, promptInstall, updateAvailable, applyUpdate } = usePwa();
   const { isOnline, pendingCount, isSyncing, lastSyncedAt, syncNow } = useOfflineSyncState();
+  const dailyShutdown = useDailyShutdown();
   const [storageInfo, setStorageInfo] = useState<StorageHealthInfo | null>(null);
   const [isClearingCache, setIsClearingCache] = useState(false);
+
+  // Feature Request Form State
+  const [reqTitle, setReqTitle] = useState('');
+  const [reqCategory, setReqCategory] = useState('general');
+  const [reqDescription, setReqDescription] = useState('');
+  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
 
   useEffect(() => {
     void getStorageEstimate().then(setStorageInfo);
   }, []);
+
+  // Sync currency & language from backend /api/settings on mount
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ currency?: string; language?: string }>('/api/settings')
+      .then((res) => {
+        if (cancelled || !res) return;
+        const allowedCurrencies: FinanceCurrency[] = ['BDT', 'USD', 'EUR', 'INR', 'GBP'];
+        if (res.currency && allowedCurrencies.includes(res.currency as FinanceCurrency)) {
+          setCurrency(res.currency as FinanceCurrency);
+        }
+        if (res.language === 'en' || res.language === 'bn') {
+          setLanguage(res.language);
+        }
+      })
+      .catch(() => {
+        // Offline or unauthenticated fallback uses localStorage
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setCurrency, setLanguage]);
 
   const handleInstallPwa = async () => {
     const accepted = await promptInstall();
@@ -128,10 +167,74 @@ export const SettingsPage: React.FC = () => {
   const handleCurrencyChange = (next: FinanceCurrency) => {
     if (next === currency) return;
     setCurrency(next);
+    void api.put('/api/settings', { currency: next }).catch(() => {});
     const meta = CURRENCY_OPTIONS.find((item) => item.code === next);
     toast.success(`Currency set to ${meta?.label ?? next}`, {
       description: `Finance amounts will format in ${meta?.name ?? next}.`,
     });
+  };
+
+  const handleLanguageChange = (next: Language) => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+    toast.success(next === 'bn' ? 'ভাষা বাংলায় সেট করা হয়েছে' : 'Language set to English');
+  };
+
+  const handleAutoDetectLocale = async () => {
+    setIsAutoDetecting(true);
+    try {
+      const defaults = await autoDetectLanguage();
+      if (!defaults) {
+        toast.error('Could not detect country defaults');
+        return;
+      }
+      const allowedCurrencies: FinanceCurrency[] = ['BDT', 'USD', 'EUR', 'INR', 'GBP'];
+      const detectedCurrency = allowedCurrencies.includes(defaults.currency as FinanceCurrency)
+        ? (defaults.currency as FinanceCurrency)
+        : 'USD';
+      const detectedLang: Language = defaults.language === 'bn' ? 'bn' : 'en';
+
+      setCurrency(detectedCurrency);
+      setLanguage(detectedLang);
+      await api
+        .put('/api/settings', { currency: detectedCurrency, language: detectedLang })
+        .catch(() => {});
+
+      toast.success(`Detected ${defaults.country}`, {
+        description: `Applied ${detectedCurrency} (${defaults.currencySymbol}) and ${detectedLang === 'bn' ? 'বাংলা (Bengali)' : 'English'}.`,
+      });
+    } finally {
+      setIsAutoDetecting(false);
+    }
+  };
+
+  const handleSubmitFeatureRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedTitle = reqTitle.trim();
+    const trimmedDesc = reqDescription.trim();
+    if (!trimmedTitle || !trimmedDesc) {
+      toast.error('Please enter both a title and description');
+      return;
+    }
+
+    setIsSubmittingRequest(true);
+    try {
+      await api.post('/api/feedback/feature-requests', {
+        title: trimmedTitle,
+        description: trimmedDesc,
+        category: reqCategory,
+        platform: 'web',
+      });
+      setReqTitle('');
+      setReqDescription('');
+      setReqCategory('general');
+      toast.success(t('featureRequestSuccess'));
+    } catch {
+      toast.error('Failed to submit feature request. Please try again.');
+    } finally {
+      setIsSubmittingRequest(false);
+    }
   };
 
   const handleThemeSelect = (next: 'light' | 'dark') => {
@@ -171,9 +274,9 @@ export const SettingsPage: React.FC = () => {
                 <RiSettings3Line className="size-5" aria-hidden />
               </div>
               <div>
-                <h1 className="text-title-1-semibold text-text-primary">Settings</h1>
+                <h1 className="text-title-1-semibold text-text-primary">{t('settings')}</h1>
                 <p className="text-body-regular text-text-secondary">
-                  Configure your Finance currency, appearance, and account profile.
+                  {t('settingsSubtitle')}
                 </p>
               </div>
             </div>
@@ -183,9 +286,12 @@ export const SettingsPage: React.FC = () => {
               leadingIcon={RiWallet3Line}
               onClick={() => navigate('/finance')}
             >
-              Open Finance
+              {t('openFinance')}
             </Button>
           </header>
+
+          {/* Daily Shutdown Curfew Banner (when past cutoff) */}
+          <DailyShutdownBanner />
 
           {/* Finance Currency Preference */}
           <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
@@ -197,17 +303,28 @@ export const SettingsPage: React.FC = () => {
                   </div>
                   <div className="space-y-0.5">
                     <h2 className="text-title-3-semibold text-text-primary">
-                      Finance Currency Preference
+                      {t('currencyPreference')}
                     </h2>
                     <p className="text-body-regular text-text-secondary">
-                      Select the default currency symbol used for quick entry and persisted across tabs.
+                      {t('currencyPreferenceDesc')}
                     </p>
                   </div>
                 </div>
 
-                <Chip variant="subtle" color="cyan">
-                  Sample: {formatCurrency(12450.5, currency)}
-                </Chip>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiMapPinLine}
+                    disabled={isAutoDetecting}
+                    onClick={() => void handleAutoDetectLocale()}
+                  >
+                    {isAutoDetecting ? t('autoDetecting') : t('autoDetectCountry')}
+                  </Button>
+                  <Chip variant="subtle" color="cyan">
+                    Sample: {formatCurrency(12450.5, currency)}
+                  </Chip>
+                </div>
               </div>
 
               <Divider />
@@ -253,6 +370,48 @@ export const SettingsPage: React.FC = () => {
                     ))}
                   </Select>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Language & Localization */}
+          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+            <div className="flex flex-col gap-5">
+              <div className="flex items-start gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-background-tertiary-default text-foreground-icon-secondary">
+                  <RiGlobalLine className="size-5" aria-hidden />
+                </div>
+                <div className="space-y-0.5">
+                  <h2 className="text-title-3-semibold text-text-primary">
+                    {t('languagePreference')}
+                  </h2>
+                  <p className="text-body-regular text-text-secondary">
+                    {t('languagePreferenceDesc')}
+                  </p>
+                </div>
+              </div>
+
+              <Divider />
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <p className="text-body-medium text-text-primary">Interface language</p>
+                  <p className="text-body-2-regular text-text-tertiary">
+                    Active: {language === 'bn' ? 'বাংলা (Bengali)' : 'English'}
+                  </p>
+                </div>
+
+                <SegmentedControl
+                  aria-label="Interface language"
+                  selectedKeys={new Set([language])}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as Language | undefined;
+                    if (next) handleLanguageChange(next);
+                  }}
+                >
+                  <SegmentedControlItem id="en">English</SegmentedControlItem>
+                  <SegmentedControlItem id="bn">বাংলা (Bengali)</SegmentedControlItem>
+                </SegmentedControl>
               </div>
             </div>
           </section>
@@ -303,6 +462,98 @@ export const SettingsPage: React.FC = () => {
                     <span>Dark</span>
                   </SegmentedControlItem>
                 </SegmentedControl>
+              </div>
+            </div>
+          </section>
+
+          {/* Daily Shutdown Curfew Timer */}
+          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-background-tertiary-default text-foreground-icon-secondary">
+                    <RiMoonLine className="size-5" aria-hidden />
+                  </div>
+                  <div className="space-y-0.5">
+                    <h2 className="text-title-3-semibold text-text-primary">
+                      Daily Shutdown Curfew
+                    </h2>
+                    <p className="text-body-regular text-text-secondary">
+                      Set a gentle bedtime cutoff to remind you to wrap up studying and rest.
+                    </p>
+                  </div>
+                </div>
+
+                <Chip
+                  variant="subtle"
+                  color={
+                    !dailyShutdown.settings.enabled
+                      ? 'neutral'
+                      : dailyShutdown.isPastCutoff
+                        ? 'purple'
+                        : 'blue'
+                  }
+                >
+                  {!dailyShutdown.settings.enabled
+                    ? 'Off'
+                    : dailyShutdown.isPastCutoff
+                      ? 'Curfew active'
+                      : `In ${dailyShutdown.countdownLabel}`}
+                </Chip>
+              </div>
+
+              <Divider />
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <p className="text-body-medium text-text-primary">Wind-down reminder</p>
+                  <p className="text-body-2-regular text-text-tertiary tabular-nums">
+                    {dailyShutdown.settings.enabled
+                      ? dailyShutdown.isPastCutoff
+                        ? `Past your ${dailyShutdown.displayCutoff} cutoff time.`
+                        : `Countdown to ${dailyShutdown.displayCutoff}: ${dailyShutdown.countdownLabel}`
+                      : `Saved locally under ls_daily_shutdown (default 11:00 PM).`}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-2 text-body-2-regular text-text-secondary">
+                    <span>Cutoff</span>
+                    <input
+                      type="time"
+                      aria-label="Daily shutdown cutoff time"
+                      value={dailyShutdown.settings.cutoffTime}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val) {
+                          dailyShutdown.updateSettings({ cutoffTime: val });
+                          dailyShutdown.resetDismiss();
+                        }
+                      }}
+                      className="h-9 rounded-xl border border-border-button-default bg-background-secondary-default px-3 text-body-regular text-text-primary tabular-nums focus:outline-none"
+                    />
+                  </label>
+
+                  <SegmentedControl
+                    aria-label="Daily shutdown curfew"
+                    selectedKeys={new Set([dailyShutdown.settings.enabled ? 'on' : 'off'])}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0] as 'on' | 'off' | undefined;
+                      if (!next) return;
+                      const enabled = next === 'on';
+                      dailyShutdown.updateSettings({ enabled });
+                      if (enabled) dailyShutdown.resetDismiss();
+                      toast.success(
+                        enabled
+                          ? `Daily shutdown curfew enabled (${dailyShutdown.settings.cutoffTime})`
+                          : 'Daily shutdown curfew paused',
+                      );
+                    }}
+                  >
+                    <SegmentedControlItem id="off">Off</SegmentedControlItem>
+                    <SegmentedControlItem id="on">On</SegmentedControlItem>
+                  </SegmentedControl>
+                </div>
               </div>
             </div>
           </section>
@@ -415,6 +666,101 @@ export const SettingsPage: React.FC = () => {
                 </Button>
               </div>
             </div>
+          </section>
+
+          {/* Feature Request Submission */}
+          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+            <form onSubmit={(e) => void handleSubmitFeatureRequest(e)} className="flex flex-col gap-5">
+              <div className="flex items-start gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-background-tertiary-default text-foreground-icon-secondary">
+                  <RiLightbulbFlashLine className="size-5" aria-hidden />
+                </div>
+                <div className="space-y-0.5">
+                  <h2 className="text-title-3-semibold text-text-primary">
+                    {t('featureRequest')}
+                  </h2>
+                  <p className="text-body-regular text-text-secondary">
+                    {t('featureRequestDesc')}
+                  </p>
+                </div>
+              </div>
+
+              <Divider />
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="feature-req-title"
+                    className="mb-1.5 block text-caption-1-medium text-text-secondary"
+                  >
+                    {t('featureRequestTitle')}
+                  </label>
+                  <input
+                    id="feature-req-title"
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={reqTitle}
+                    onChange={(e) => setReqTitle(e.target.value)}
+                    placeholder={t('featureRequestTitlePlaceholder')}
+                    className="h-10 w-full rounded-xl border border-border-button-default bg-background-secondary-default px-3 text-body-regular text-text-primary placeholder:text-text-tertiary focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="feature-req-category"
+                    className="mb-1.5 block text-caption-1-medium text-text-secondary"
+                  >
+                    {t('featureRequestCategory')}
+                  </label>
+                  <select
+                    id="feature-req-category"
+                    value={reqCategory}
+                    onChange={(e) => setReqCategory(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-border-button-default bg-background-secondary-default px-3 text-body-regular text-text-primary focus:outline-none"
+                  >
+                    <option value="general">General</option>
+                    <option value="mind">Mind &amp; Study Canvas</option>
+                    <option value="focus">Focus Timer</option>
+                    <option value="planner">Planner &amp; Tasks</option>
+                    <option value="finance">Finance</option>
+                    <option value="settings">Settings &amp; i18n</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="feature-req-description"
+                  className="mb-1.5 block text-caption-1-medium text-text-secondary"
+                >
+                  {t('featureRequestDetails')}
+                </label>
+                <textarea
+                  id="feature-req-description"
+                  required
+                  rows={3}
+                  maxLength={4000}
+                  value={reqDescription}
+                  onChange={(e) => setReqDescription(e.target.value)}
+                  placeholder={t('featureRequestDetailsPlaceholder')}
+                  className="w-full resize-y rounded-xl border border-border-button-default bg-background-secondary-default p-3 text-body-regular text-text-primary placeholder:text-text-tertiary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="small"
+                  leadingIcon={RiSendPlaneLine}
+                  disabled={isSubmittingRequest}
+                >
+                  {isSubmittingRequest ? t('featureRequestSubmitting') : t('featureRequestSubmit')}
+                </Button>
+              </div>
+            </form>
           </section>
 
           {/* Account & Data */}

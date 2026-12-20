@@ -1,7 +1,13 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { sql } from 'drizzle-orm';
-import { tasksTable } from '@lifesolver/database';
+import { sql, eq } from 'drizzle-orm';
+import {
+  tasksTable,
+  featureUsageLogsTable,
+  featureRequestsTable,
+  notesTable,
+  noteShareLinksTable
+} from '@lifesolver/database';
 import type { Env, AppVariables } from './types';
 import { getDb } from './_core/db';
 import { authMiddleware } from './_core/auth.middleware';
@@ -14,6 +20,7 @@ import { mindRouter } from './Mind';
 import { focusRouter } from './Focus';
 import { copilotRouter } from './Copilot';
 import { adminRouter } from './Admin/AdminRouter';
+import { settingsRouter } from './Settings/SettingsRouter';
 import { createSyncBatchRouter } from './Sync/BatchRouter';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -182,6 +189,205 @@ app.get('/api/system/download-apk', async (c) => {
 
 // ── Auth Module ───────────────────────────────────
 app.route('/api/auth', authRouter);
+
+// ── Settings & Locale Defaults ────────────────────
+app.route('/api/settings', settingsRouter);
+
+// ── Analytics Tracking (fire-and-forget safe) ─────
+app.post('/api/analytics/track', authMiddleware, async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const body = (await c.req.json().catch(() => null)) as {
+      featureKey?: string;
+      category?: string;
+      platform?: string;
+      metadata?: unknown;
+      eventDate?: string;
+    } | null;
+
+    const featureKey = typeof body?.featureKey === 'string' ? body.featureKey.trim().slice(0, 120) : '';
+    if (!featureKey) {
+      return jsonOk(c, { tracked: false });
+    }
+
+    const allowedCategories = new Set(['mind', 'focus', 'finance', 'planner', 'settings', 'other']);
+    const rawCat = typeof body?.category === 'string' ? body.category.trim().toLowerCase() : 'other';
+    const category = allowedCategories.has(rawCat) ? rawCat : 'other';
+    const platform = body?.platform === 'flutter' ? 'flutter' : 'web';
+    const rawDate = typeof body?.eventDate === 'string' ? body.eventDate.trim() : '';
+    const eventDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate
+      : new Date().toISOString().slice(0, 10);
+
+    let metadataJson: string | null = null;
+    if (body?.metadata !== undefined && body?.metadata !== null) {
+      try {
+        metadataJson = JSON.stringify(body.metadata).slice(0, 2000);
+      } catch {
+        metadataJson = null;
+      }
+    }
+
+    const db = getDb(c.env);
+    await db.insert(featureUsageLogsTable).values({
+      id: crypto.randomUUID(),
+      userId,
+      featureKey,
+      category,
+      platform,
+      eventDate,
+      metadataJson,
+      createdAt: new Date().toISOString()
+    });
+
+    return jsonOk(c, { tracked: true });
+  } catch (err) {
+    console.warn('POST /api/analytics/track skipped:', err);
+    return jsonOk(c, { tracked: false });
+  }
+});
+
+// ── Feature Request Submission (Authenticated) ────
+app.post('/api/feedback/feature-requests', authMiddleware, async (c) => {
+  try {
+    const userId = c.get('userId')!;
+    const body = (await c.req.json().catch(() => null)) as {
+      title?: string;
+      description?: string;
+      category?: string;
+      platform?: string;
+    } | null;
+
+    const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 160) : '';
+    const description = typeof body?.description === 'string' ? body.description.trim().slice(0, 4000) : '';
+    if (!title || !description) {
+      return jsonError(c, 'Title and description are required', 'VALIDATION_ERROR', 400);
+    }
+
+    const category =
+      typeof body?.category === 'string' && body.category.trim()
+        ? body.category.trim().slice(0, 48)
+        : 'general';
+    const platform = body?.platform === 'flutter' ? 'flutter' : 'web';
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+
+    const db = getDb(c.env);
+    await db.insert(featureRequestsTable).values({
+      id,
+      userId,
+      title,
+      description,
+      category,
+      status: 'open',
+      platform,
+      createdAt
+    });
+
+    return jsonOk(
+      c,
+      {
+        id,
+        userId,
+        title,
+        description,
+        category,
+        status: 'open',
+        platform,
+        createdAt
+      },
+      201
+    );
+  } catch (err) {
+    console.error('POST /api/feedback/feature-requests error:', err);
+    return jsonError(c, 'Failed to submit feature request', 'FEEDBACK_CREATE_ERROR', 500);
+  }
+});
+
+// ── Public Expiring Note Share View (Before authMiddleware) ──
+app.get('/api/mind/shared/:token', async (c) => {
+  try {
+    const token = c.req.param('token')?.trim();
+    if (!token) {
+      return jsonError(c, 'Invalid share token', 'INVALID_TOKEN', 400);
+    }
+
+    const db = getDb(c.env);
+    const link = await db
+      .select()
+      .from(noteShareLinksTable)
+      .where(eq(noteShareLinksTable.token, token))
+      .get();
+
+    if (!link) {
+      return jsonError(c, 'Shared note link not found', 'NOT_FOUND', 404);
+    }
+
+    const nowMs = Date.now();
+    const expiresMs = Date.parse(link.expiresAt);
+    if (Number.isFinite(expiresMs) && expiresMs < nowMs) {
+      return jsonError(c, 'This share link has expired', 'LINK_EXPIRED', 404);
+    }
+
+    const note = await db
+      .select({
+        id: notesTable.id,
+        title: notesTable.title,
+        content: notesTable.content,
+        noteType: notesTable.noteType,
+        checklistJson: notesTable.checklistJson,
+        canvasJson: notesTable.canvasJson,
+        paperPattern: notesTable.paperPattern,
+        paperColor: notesTable.paperColor,
+        studySubject: notesTable.studySubject,
+        aiSummary: notesTable.aiSummary,
+        markedSnippet: notesTable.markedSnippet,
+        tags: notesTable.tags,
+        updatedAt: notesTable.updatedAt,
+        createdAt: notesTable.createdAt
+      })
+      .from(notesTable)
+      .where(eq(notesTable.id, link.noteId))
+      .get();
+
+    if (!note) {
+      return jsonError(c, 'Shared note no longer exists', 'NOT_FOUND', 404);
+    }
+
+    const parseJson = <T>(raw: string | null | undefined, fallback: T): T => {
+      if (!raw) return fallback;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return fallback;
+      }
+    };
+
+    return jsonOk(c, {
+      permission: link.permission,
+      expiresAt: link.expiresAt,
+      note: {
+        id: note.id,
+        title: note.title,
+        content: note.content || '',
+        noteType: note.noteType,
+        checklist: parseJson(note.checklistJson, []),
+        canvasData: parseJson(note.canvasJson, null),
+        paperPattern: note.paperPattern || 'none',
+        paperColor: note.paperColor || '#FFFFFF',
+        studySubject: note.studySubject || null,
+        aiSummary: note.aiSummary || null,
+        markedSnippet: note.markedSnippet || null,
+        tags: parseJson(note.tags, []),
+        updatedAt: note.updatedAt,
+        createdAt: note.createdAt
+      }
+    });
+  } catch (err) {
+    console.error('GET /api/mind/shared/:token error:', err);
+    return jsonError(c, 'Failed to load shared note', 'SHARED_NOTE_ERROR', 500);
+  }
+});
 
 // ── 8 Core Verticals (Protected) ─────────────────
 
