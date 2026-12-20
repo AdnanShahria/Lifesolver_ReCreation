@@ -1,0 +1,78 @@
+name: DB Schema Verify & Sync (D1 & Turso)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'database/schema/**'
+      - 'database/migrations/**'
+      - 'database/drizzle.config.*'
+      - '.github/workflows/db-sync.yml'
+  workflow_dispatch:
+    inputs:
+      apply_remote:
+        description: 'Apply migrations to remote Cloudflare D1 & Turso'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  verify-and-sync-db:
+    name: Verify Schema & Sync D1 / Turso
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - name: Setup Node.js (22.x)
+        uses: setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck Database Schema
+        run: pnpm --filter @lifesolver/database check
+
+      - name: Verify Drizzle Migrations Are Generated
+        working-directory: database
+        run: |
+          if [ -d "migrations" ] && [ "$(ls -A migrations/*.sql 2>/dev/null)" ]; then
+            echo "Found SQL migrations:"
+            ls -la migrations/*.sql
+          else
+            echo "::warning::No SQL migration files found in database/migrations/. Run 'cd database && npx drizzle-kit generate' locally and commit."
+          fi
+
+      - name: Apply Migrations to Cloudflare D1 (Remote)
+        if: ${{ github.event_name == 'push' || inputs.apply_remote == true }}
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not set. Skipping remote D1 sync."
+            exit 0
+          fi
+          npx --yes wrangler@4 d1 migrations apply lifesolver-d1 --remote
+
+      - name: Push Schema & Verify Turso Replica
+        if: ${{ github.event_name == 'push' || inputs.apply_remote == true }}
+        working-directory: database
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: |
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "::warning::TURSO_DATABASE_URL or TURSO_AUTH_TOKEN secret is not set. Skipping remote Turso sync."
+            exit 0
+          fi
+          npx drizzle-kit push --force

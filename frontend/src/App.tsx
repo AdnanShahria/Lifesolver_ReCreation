@@ -76,13 +76,9 @@ const RouteChromeSync: React.FC = () => {
 };
 
 const RouteSkeleton: React.FC = () => (
-  <div
-    className="flex h-screen w-screen items-center justify-center"
-    style={{ backgroundColor: 'var(--ls-statusbar-bg, var(--apple-bg-base))' }}
-  >
-    <div className="flex flex-col items-center gap-3">
-      <div className="size-8 rounded-full border-2 border-cyan-500/30 border-t-cyan-400 animate-spin" />
-      <span className="text-xs font-medium text-zinc-400 tracking-wide">Loading LifeSolver...</span>
+  <div className="fixed inset-x-0 top-0 z-[200] pointer-events-none">
+    <div className="h-0.5 w-full bg-cyan-500/15 overflow-hidden">
+      <div className="h-full w-1/3 bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-[ls-route-progress_900ms_ease-in-out_infinite]" />
     </div>
   </div>
 );
@@ -91,10 +87,15 @@ function AppRoutes() {
   const { isAuthenticated } = useAuth();
   const { isStandalone } = usePwa();
   const navigate = useNavigate();
+  const location = useLocation();
 
   return (
     <Suspense fallback={<RouteSkeleton />}>
-      <Routes>
+      <div
+        key={location.pathname}
+        className="animate-[ls-page-enter_200ms_cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity]"
+      >
+        <Routes location={location}>
         <Route
           path="/"
           element={
@@ -203,6 +204,7 @@ function AppRoutes() {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </div>
     </Suspense>
   );
 }

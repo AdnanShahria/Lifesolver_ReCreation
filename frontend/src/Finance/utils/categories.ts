@@ -270,7 +270,6 @@ export function useFinanceCategories(extraNames: string[] = []): FinanceCategory
   const extraKey = extraNames.join('|');
   return useMemo(
     () => getStoredCategories(extraNames),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [version, extraKey]
   );
 }

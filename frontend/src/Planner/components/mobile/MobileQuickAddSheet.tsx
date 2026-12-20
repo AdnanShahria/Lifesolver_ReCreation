@@ -451,7 +451,7 @@ export const MobileQuickAddSheet: React.FC<MobileQuickAddSheetProps> = ({
       setImageUrlError('Enter a valid http:// or https:// image URL');
       return;
     }
-    const cleanCaption = imageCaptionInput.trim().replace(/[\[\]]/g, '') || 'Attachment';
+    const cleanCaption = imageCaptionInput.trim().replace(/[[\]]/g, '') || 'Attachment';
     const md = `![${cleanCaption}](${safeUrl})`;
     setAttachedImageMarkdown(md);
     setNotes((prev) => (prev ? `${prev}\n\n${md}` : md));

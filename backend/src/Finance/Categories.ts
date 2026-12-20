@@ -31,7 +31,7 @@ const updateCategorySchema = createCategorySchema.partial().extend({
 });
 
 export async function fetchCategoriesData(db: ReturnType<typeof getDb>, userId: string) {
-  let [categories, txStats] = await Promise.all([
+  const [categories, txStats] = await Promise.all([
     db
       .select()
       .from(financeCategoriesTable)

@@ -109,7 +109,7 @@ export function DatePicker({
       setPendingValue(committedValue);
       setOpenKey((k) => k + 1);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync on the open transition only, not every committedValue change
+    // resync on the open transition only, not every committedValue change
   }, [isOpen]);
 
   const outOfRange =

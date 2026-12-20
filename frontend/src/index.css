@@ -938,3 +938,23 @@ html.light .ls-landing-root .text-text-white {
   -webkit-app-region: no-drag;
 }
 
+
+@keyframes ls-page-enter {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ls-route-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}

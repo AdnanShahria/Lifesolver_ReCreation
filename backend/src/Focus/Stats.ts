@@ -193,8 +193,8 @@ statsRoute.get('/', async (c) => {
 
   for (const s of rangeSessions) {
     const mins = getEffectiveMinutes(s);
-    let key = 'unassigned';
-    let name = s.label || 'Quick Focus';
+    let key: string;
+    let name: string;
     let color = '#8b5cf6';
 
     if (groupBy === 'task') {

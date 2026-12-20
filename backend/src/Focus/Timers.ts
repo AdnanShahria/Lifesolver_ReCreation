@@ -394,7 +394,7 @@ timersRoute.get('/:id/stats', async (c) => {
   }
 
   const bars: Array<{ key: string; label: string; minutes: number }> = [];
-  let rangeLabel = '';
+  let rangeLabel: string;
 
   if (period === 'week') {
     const utcDay = anchorDate.getUTCDay(); // 0=Sun
