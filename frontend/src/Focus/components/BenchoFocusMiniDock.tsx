@@ -1,16 +1,19 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Maximize2, Pause, PictureInPicture2, Play, Square } from 'lucide-react';
+import { GripVertical, Maximize2, Pause, PictureInPicture2, Play, Square } from 'lucide-react';
 import { cx } from '@/utils/cx';
-import { FlipCounter } from '@/components/libraries/obsidian/MagneticButton';
 import { useFocusEngine } from '../context/FocusContext';
 import { formatClock } from '../types';
+
+const MINI_DOCK_POS_KEY = 'ls_focus_mini_dock_pos_v1';
+const EDGE_MARGIN = 12;
 
 /**
  * Bencho-inspired persistent floating mini-player dock.
  * Appears across every LifeSolver vertical whenever a Focus session is active/paused
  * outside the main Timer Stage, keeping live countdown & one-tap controls within reach.
+ * Freely draggable to any position (left, right, top, bottom) with smooth tabular digits (no flashing).
  */
 export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ activeFocusView }) => {
   const location = useLocation();
@@ -28,6 +31,95 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
     settings,
   } = useFocusEngine();
 
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem(MINI_DOCK_POS_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+        return { x: parsed.x, y: parsed.y };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [isDragging, setIsDragging] = useState(false);
+
+  const clampPosition = useCallback((x: number, y: number) => {
+    const rect = dockRef.current?.getBoundingClientRect();
+    const w = rect?.width ?? 280;
+    const h = rect?.height ?? 56;
+    const maxX = Math.max(EDGE_MARGIN, window.innerWidth - w - EDGE_MARGIN);
+    const maxY = Math.max(EDGE_MARGIN, window.innerHeight - h - EDGE_MARGIN);
+    return {
+      x: Math.min(maxX, Math.max(EDGE_MARGIN, x)),
+      y: Math.min(maxY, Math.max(EDGE_MARGIN, y)),
+    };
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPosition((prev) => (prev ? clampPosition(prev.x, prev.y) : null));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [clampPosition]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const rect = dockRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
+    setPosition(clampPosition(d.origX + dx, d.origY + dy));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    setIsDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    if (d.moved && position) {
+      try {
+        localStorage.setItem(MINI_DOCK_POS_KEY, JSON.stringify(position));
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const isOnFocusStage =
     (location.pathname.startsWith('/focus') && (!activeFocusView || activeFocusView === 'stage')) ||
     location.pathname.startsWith('/mind');
@@ -35,19 +127,32 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
 
   const circ = 2 * Math.PI * 14;
 
+  const stylePos: React.CSSProperties = position
+    ? { left: position.x, top: position.y, transform: 'none' }
+    : { bottom: 20, left: '50%', transform: 'translateX(-50%)' };
+
   return (
     <AnimatePresence>
       {visible && (
         <motion.div
-          initial={{ y: 36, opacity: 0, scale: 0.92, filter: 'blur(4px)' }}
-          animate={{ y: 0, opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          exit={{ y: 32, opacity: 0, scale: 0.92, filter: 'blur(4px)' }}
-          transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+          ref={dockRef}
+          initial={{ opacity: 0, scale: 0.94 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          style={stylePos}
           className={cx(
-            'fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-full px-3.5 py-2',
-            'border border-violet-500/30 bg-zinc-950/92 text-zinc-100 backdrop-blur-xl shadow-2xl'
+            'fixed z-50 flex items-center gap-2.5 rounded-full px-3 py-2 select-none touch-none',
+            'border border-white/15 bg-zinc-950/85 text-zinc-100 backdrop-blur-2xl shadow-[0_14px_40px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)]',
+            isDragging ? 'cursor-grabbing' : 'cursor-grab'
           )}
         >
+          <GripVertical className="size-3.5 text-zinc-500 shrink-0" />
+
           {/* Compact SVG Progress Ring */}
           <button
             type="button"
@@ -81,8 +186,8 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
               <span className="max-w-30 truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                 {activeLabel}
               </span>
-              <span className="font-mono text-base font-bold leading-tight tabular-nums">
-                <FlipCounter value={formatClock(remainingSeconds)} />
+              <span className="font-mono text-base font-bold leading-tight tabular-nums text-white">
+                {formatClock(remainingSeconds)}
               </span>
             </div>
           </button>

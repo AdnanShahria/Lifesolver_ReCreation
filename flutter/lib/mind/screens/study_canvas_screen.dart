@@ -32,6 +32,8 @@ import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
 import '../services/mind_local_cache.dart';
 import '../services/mind_media_sync.dart';
+import '../widgets/floating_canvas_sheet.dart';
+import '../widgets/floating_study_note_panel.dart';
 import '../widgets/mind_ui_library.dart';
 
 const double _kPageVerticalSpacing = 18.0;
@@ -112,6 +114,11 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
   // Focus prompt trigger (single unified timer via StudyFocusCornerPrompt)
   final ValueNotifier<int> _focusPromptTrigger = ValueNotifier<int>(0);
+
+  // Floating Study Note (MCQ/Cards JSON) & Floating White Canvas overlays
+  bool _showFloatingNote = false;
+  bool _showFloatingCanvas = false;
+  Offset? _floatingTimerPos;
 
   // Save & UI state
   Timer? _autoSaveTimer;
@@ -2803,17 +2810,128 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       ),
                     ),
 
-                  // Floating Study Focus Corner Prompt (single unified timer)
+                  // Floating quick-launch pills for Floating Study Note (MCQ/Cards) & Floating White Canvas
                   Positioned(
                     right: 14,
-                    bottom: isWide ? 18 : 76,
-                    child: StudyFocusCornerPrompt(
-                      studyTitle: _titleController.text.trim().isNotEmpty
-                          ? _titleController.text.trim()
-                          : 'Study Notebook',
-                      mindNoteId: _note.id,
-                      studyKind: 'canvas',
-                      reopenTrigger: _focusPromptTrigger,
+                    bottom: isWide ? 82 : 140,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Material(
+                          color: _showFloatingCanvas
+                              ? const Color(0xFF06B6D4)
+                              : const Color(0xCC0F172A),
+                          borderRadius: BorderRadius.circular(999),
+                          elevation: 6,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => setState(() {
+                              _showFloatingCanvas = !_showFloatingCanvas;
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.penTool,
+                                    size: 14,
+                                    color: _showFloatingCanvas ? const Color(0xFF0F172A) : Colors.cyanAccent,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Canvas',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: _showFloatingCanvas ? const Color(0xFF0F172A) : Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Material(
+                          color: _showFloatingNote
+                              ? const Color(0xFFF59E0B)
+                              : const Color(0xCC0F172A),
+                          borderRadius: BorderRadius.circular(999),
+                          elevation: 6,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => setState(() {
+                              _showFloatingNote = !_showFloatingNote;
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.stickyNote,
+                                    size: 14,
+                                    color: _showFloatingNote ? const Color(0xFF0F172A) : Colors.amberAccent,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Notes',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: _showFloatingNote ? const Color(0xFF0F172A) : Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (_showFloatingNote)
+                    FloatingStudyNoteOverlay(
+                      noteId: _note.id,
+                      pageNumber: _activePageIndex + 1,
+                      onClose: () => setState(() => _showFloatingNote = false),
+                    ),
+
+                  if (_showFloatingCanvas)
+                    FloatingCanvasOverlay(
+                      storageKey: '${_note.id}_p${_activePageIndex + 1}',
+                      title: 'Rough Work · Page ${_activePageIndex + 1}',
+                      onClose: () => setState(() => _showFloatingCanvas = false),
+                    ),
+
+                  // Floating Study Focus Corner Prompt (single unified timer — freely draggable anywhere!)
+                  Positioned(
+                    left: _floatingTimerPos?.dx,
+                    top: _floatingTimerPos?.dy,
+                    right: _floatingTimerPos == null ? 14 : null,
+                    bottom: _floatingTimerPos == null ? (isWide ? 18 : 76) : null,
+                    child: GestureDetector(
+                      onPanUpdate: (d) {
+                        final size = MediaQuery.sizeOf(context);
+                        final base = _floatingTimerPos ??
+                            Offset(size.width - 240, size.height - (isWide ? 96 : 154));
+                        setState(() {
+                          _floatingTimerPos = Offset(
+                            (base.dx + d.delta.dx).clamp(8.0, (size.width - 96).clamp(8.0, double.infinity)),
+                            (base.dy + d.delta.dy).clamp(40.0, (size.height - 64).clamp(40.0, double.infinity)),
+                          );
+                        });
+                      },
+                      child: StudyFocusCornerPrompt(
+                        studyTitle: _titleController.text.trim().isNotEmpty
+                            ? _titleController.text.trim()
+                            : 'Study Notebook',
+                        mindNoteId: _note.id,
+                        studyKind: 'canvas',
+                        reopenTrigger: _focusPromptTrigger,
+                      ),
                     ),
                   ),
                 ],

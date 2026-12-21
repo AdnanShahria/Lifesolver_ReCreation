@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -32,7 +33,6 @@ import {
 import { cx } from '@/utils/cx';
 import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
-import { Sidebar } from '../_core/Sidebar';
 import { PillTab, PillTabList } from '@/components/base/tabs/pill-tab';
 import {
   SegmentedControl,
@@ -53,6 +53,7 @@ import { MIND_KEYS, fetchMindNoteDetail, uploadStudyFile, useMind } from './hook
 import { FoldersSidebar } from './components/FoldersSidebar';
 import { KeepNoteModal } from './components/KeepNoteModal';
 import { dehydrateCanvasForCloud } from './utils/studyCache';
+import { buildMindPath, resolveMindPath } from './utils/mindUrl';
 import { MAX_PDF_UPLOAD_BYTES } from './utils/studyMedia';
 import { MindBatchDock } from './components/MindBatchDock';
 import {
@@ -218,7 +219,10 @@ export const MindPage: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
   const mind = useMind();
+  const hasResolvedInitialUrlRef = useRef(false);
 
   // Layout & UI state
   const [layoutMode, setLayoutMode] = useState<'masonry' | 'list'>('masonry');
@@ -408,14 +412,36 @@ export const MindPage: React.FC = () => {
         }
       }
       setStudyStudioState({ open: true, note: resolvedNote });
+      navigate(buildMindPath(mind.folders, resolvedNote.folderId, resolvedNote), { replace: false });
     } else {
       setKeepModalState({
         open: true,
         note,
         mode: note.noteType === 'checklist' ? 'checklist' : 'note',
       });
+      navigate(buildMindPath(mind.folders, note.folderId, note), { replace: false });
     }
   };
+
+  // Resolve deep-linked `/mind/<folder>/<subfolder>/<file.pdf>` securely against ONLY the current user's data
+  useEffect(() => {
+    if (hasResolvedInitialUrlRef.current) return;
+    if (mind.folders.length === 0 && mind.notes.length === 0) return;
+    if (location.pathname.toLowerCase() === '/mind' || location.pathname.toLowerCase() === '/mind/') {
+      hasResolvedInitialUrlRef.current = true;
+      return;
+    }
+    const { folder, note } = resolveMindPath(location.pathname, mind.folders, mind.notes);
+    hasResolvedInitialUrlRef.current = true;
+    if (folder) {
+      mind.setActiveFolderId(folder.id);
+    }
+    if (note) {
+      void openNoteItem(note);
+    } else if (!folder) {
+      navigate('/mind', { replace: true });
+    }
+  }, [mind.folders, mind.notes, location.pathname]);
 
   const activeFolder = useMemo(
     () => mind.folders.find((f) => f.id === mind.activeFolderId) ?? null,
@@ -825,7 +851,7 @@ export const MindPage: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden font-sans bg-slate-100 text-slate-900 dark:bg-[#07090f] dark:text-slate-100 selection:bg-blue-500/20">
+    <div className="flex h-full w-full overflow-hidden font-sans bg-slate-100 text-slate-900 dark:bg-[#07090f] dark:text-slate-100 selection:bg-blue-500/20">
       {/* Hidden Global PDF Upload Input */}
       <input
         ref={pdfUploadInputRef}
@@ -838,9 +864,6 @@ export const MindPage: React.FC = () => {
         }}
         className="hidden"
       />
-
-      {/* Column 1: Global LifeSolver App Rail */}
-      <Sidebar currentVertical="mind" theme={theme} onToggleTheme={toggleTheme} />
 
       {/* Column 2: Mind Study Explorer Secondary Sidebar */}
       <FoldersSidebar
@@ -1480,7 +1503,10 @@ export const MindPage: React.FC = () => {
             defaultPaperPattern={studyStudioState.defaultPaperPattern}
             defaultTitle={studyStudioState.defaultTitle}
             defaultDarkPaper={studyStudioState.defaultDarkPaper}
-            onClose={() => setStudyStudioState({ open: false, note: null })}
+            onClose={() => {
+              setStudyStudioState({ open: false, note: null });
+              navigate(buildMindPath(mind.folders, mind.activeFolderId), { replace: true });
+            }}
             onOpenFocusTimer={() => setFocusReopenTrigger((n) => n + 1)}
             onCreateNote={(input) => mind.createNote.mutateAsync(input)}
             onUpdateNote={(id, data) => mind.updateNote.mutateAsync({ id, data })}

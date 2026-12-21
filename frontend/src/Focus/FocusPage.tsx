@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Sidebar } from '../_core/Sidebar';
 import { focusSfx } from './audio/focusSfx';
 import { useFocusEngine } from './context/FocusContext';
 import { useFocusStats } from './hooks/useFocusQueries';
@@ -101,8 +100,7 @@ export const FocusPage: React.FC = () => {
   }, [activeView, phase, startSession, pauseSession, resumeSession, isZenFullscreen, setZenFullscreen, toggleSoundMute]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background-full text-text-primary">
-      <Sidebar currentVertical="focus" />
+    <div className="flex h-full w-full overflow-hidden bg-background-full text-text-primary">
 
       <FocusSidebar
         activeView={activeView}

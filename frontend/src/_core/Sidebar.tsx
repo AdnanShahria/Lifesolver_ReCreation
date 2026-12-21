@@ -4,6 +4,8 @@ import { useAuth } from './AuthContext';
 import { useTheme } from './ThemeContext';
 import { usePwa } from './pwa/PwaContext';
 import { useOfflineSyncState } from './offline/syncQueue';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './api';
 import { prefetchRoute } from '../App';
 import {
   LayoutGrid,
@@ -63,7 +65,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, subscription, logout } = useAuth();
+  const { user, subscription, logout, isAuthenticated } = useAuth();
+  const { data: isAdminUser = false } = useQuery({
+    queryKey: ['admin', 'me-check', user?.id ?? 'anon'],
+    queryFn: async () => {
+      try {
+        const res = await api.get<{ isAdmin?: boolean }>('/api/admin/me');
+        return Boolean(res?.isAdmin);
+      } catch {
+        return false;
+      }
+    },
+    enabled: Boolean(isAuthenticated && user?.id),
+    retry: false,
+    staleTime: 1000 * 60 * 5,
+  });
   const globalTheme = useTheme();
   const { canInstall, isStandalone, promptInstall } = usePwa();
   const { isOnline, pendingCount, isSyncing, syncNow } = useOfflineSyncState();
@@ -281,9 +297,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   ];
 
-  // ── System & Utilities ──
+  // ── System & Utilities (SysAdmin strictly hidden from non-admin users) ──
   const systemItems = [
-    { id: 'admin', label: 'SysAdmin', icon: ShieldCheck, path: '/admin' },
+    ...(isAdminUser
+      ? [{ id: 'admin', label: 'SysAdmin', icon: ShieldCheck, path: '/admin' }]
+      : []),
     { id: 'settings', label: 'Settings', icon: Settings, path: '/settings' },
     { id: 'support', label: 'Support & Docs', icon: HelpCircle, path: '/support' }
   ];
@@ -900,7 +918,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-separator-border">
+            <div className={`grid gap-2 pt-2 border-t border-separator-border ${systemItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {systemItems.map((sys) => {
                 const Icon = sys.icon;
                 return (

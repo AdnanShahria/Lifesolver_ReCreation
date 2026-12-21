@@ -27,7 +27,6 @@ import {
   LayoutGrid,
   Mail
 } from 'lucide-react';
-import { Sidebar } from '../_core/Sidebar';
 import { PlannerSidebar } from './components/PlannerSidebar';
 import { QuickAddTaskInput } from './components/QuickAddTaskInput';
 import { TaskListView } from './components/TaskListView';
@@ -391,9 +390,7 @@ export const PlannerPage: React.FC = () => {
   const contentWidthClass = isPlannerSidebarCollapsed ? 'max-w-7xl' : 'max-w-6xl';
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden font-sans bg-background-secondary-default text-text-primary selection:bg-accent-500/20">
-      {/* ── Column 1: Global LifeSolver App Rail ── */}
-      <Sidebar currentVertical="planner" theme={theme} onToggleTheme={toggleTheme} />
+    <div className="flex h-full w-full overflow-hidden font-sans bg-background-secondary-default text-text-primary selection:bg-accent-500/20">
 
       {/* ── Column 2: Planner Secondary Sidebar ── */}
       <PlannerSidebar

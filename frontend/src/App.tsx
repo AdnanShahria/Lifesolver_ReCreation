@@ -5,6 +5,7 @@ import { useTheme } from './_core/ThemeContext';
 import { usePwa } from './_core/pwa/PwaContext';
 import { applyDocumentChromeColors } from './_core/pwa/themeColorConfig';
 import { OfflineSyncBanner } from './_core/pwa/OfflineSyncBanner';
+import { AppLayout } from './_core/AppLayout';
 import { FocusProvider } from './Focus/context/FocusContext';
 import { BenchoFocusMiniDock } from './Focus/components/BenchoFocusMiniDock';
 import { CopilotOmnibar } from './Copilot/CopilotOmnibar';
@@ -87,15 +88,10 @@ function AppRoutes() {
   const { isAuthenticated } = useAuth();
   const { isStandalone } = usePwa();
   const navigate = useNavigate();
-  const location = useLocation();
 
   return (
     <Suspense fallback={<RouteSkeleton />}>
-      <div
-        key={location.pathname}
-        className="animate-[ls-page-enter_200ms_cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity]"
-      >
-        <Routes location={location}>
+      <Routes>
         <Route
           path="/"
           element={
@@ -119,92 +115,84 @@ function AppRoutes() {
         <Route path="/forgot-password" element={<Navigate to="/auth?mode=forgot-password" replace />} />
         <Route path="/reset-password" element={<Navigate to="/auth?mode=reset-password" replace />} />
 
-        {/* ── Protected / Executive Dashboard View ── */}
-        <Route
-          path="/dashboard"
-          element={
-            isAuthenticated ? (
-              <QuickDashboardView onBackToLanding={() => navigate('/')} />
-            ) : (
-              <Navigate to="/auth?mode=login" replace />
-            )
-          }
-        />
+        {/* ── Persistent Authenticated App Shell (Sidebar & Nav stay mounted!) ── */}
+        <Route element={<AppLayout />}>
+          <Route
+            path="/dashboard"
+            element={
+              isAuthenticated ? (
+                <QuickDashboardView onBackToLanding={() => navigate('/')} />
+              ) : (
+                <Navigate to="/auth?mode=login" replace />
+              )
+            }
+          />
 
-        {/* ── Vertical 1: Planner OS ── */}
-        <Route
-          path="/planner"
-          element={
-            isAuthenticated ? <PlannerPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
+          <Route
+            path="/planner"
+            element={
+              isAuthenticated ? <PlannerPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
 
-        {/* ── Vertical 2: Mind OS ── */}
-        <Route
-          path="/mind"
-          element={
-            isAuthenticated ? <MindPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
+          <Route
+            path="/mind/*"
+            element={
+              isAuthenticated ? <MindPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
 
-        {/* ── Vertical 3: Finance OS ── */}
-        <Route
-          path="/finance"
-          element={
-            isAuthenticated ? <FinancePage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
+          <Route
+            path="/finance"
+            element={
+              isAuthenticated ? <FinancePage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
 
-        {/* ── Vertical 4: Health OS ── */}
-        <Route path="/health" element={<VerticalPlaceholderPage />} />
+          <Route path="/health" element={<VerticalPlaceholderPage />} />
 
-        {/* ── Vertical 5: Focus OS ── */}
-        <Route
-          path="/focus"
-          element={
-            isAuthenticated ? <FocusPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
+          <Route
+            path="/focus"
+            element={
+              isAuthenticated ? <FocusPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
 
-        {/* ── Vertical 6: Assets OS ── */}
-        <Route path="/assets" element={<VerticalPlaceholderPage />} />
+          <Route path="/assets" element={<VerticalPlaceholderPage />} />
 
-        {/* ── Vertical 7: Network OS ── */}
-        <Route path="/network" element={<VerticalPlaceholderPage />} />
+          <Route path="/network" element={<VerticalPlaceholderPage />} />
 
-        {/* ── Vertical 8: Copilot OS ── */}
-        <Route
-          path="/copilot"
-          element={
-            isAuthenticated ? <CopilotPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
+          <Route
+            path="/copilot"
+            element={
+              isAuthenticated ? <CopilotPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
 
-        {/* ── System & Utilities ── */}
-        <Route
-          path="/admin"
-          element={
-            isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
-        <Route
-          path="/sysadmin"
-          element={
-            isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
-        <Route
-          path="/settings"
-          element={
-            isAuthenticated ? <SettingsPage /> : <Navigate to="/auth?mode=login" replace />
-          }
-        />
-        <Route path="/support" element={<VerticalPlaceholderPage />} />
+          <Route
+            path="/admin"
+            element={
+              isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
+          <Route
+            path="/sysadmin"
+            element={
+              isAuthenticated ? <SuperAdminPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              isAuthenticated ? <SettingsPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
+          <Route path="/support" element={<VerticalPlaceholderPage />} />
+        </Route>
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      </div>
     </Suspense>
   );
 }

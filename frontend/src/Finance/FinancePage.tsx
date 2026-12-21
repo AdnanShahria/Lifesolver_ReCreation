@@ -17,7 +17,6 @@ import {
 
 import type { SavingsPot, Loan, FinancialAccount, Transaction, Budget, Bill } from './types';
 
-import { Sidebar } from '../_core/Sidebar';
 import { FinanceSidebar, type FinanceTab } from './components/FinanceSidebar';
 import { FinanceTopNav } from './components/FinanceTopNav';
 import { FinanceActionDock } from './components/FinanceActionDock';
@@ -373,15 +372,9 @@ export const FinancePage: React.FC = () => {
   const activeLoansCount = loansData?.summary?.totalLoansCount ?? bootstrapData?.counts?.activeLoansCount ?? 0;
 
   return (
-    <div className={`h-screen w-screen overflow-hidden flex font-sans ${
+    <div className={`h-full w-full overflow-hidden flex font-sans ${
       isDark ? 'bg-[#06070c] text-zinc-100' : 'bg-[#e9eef5] text-zinc-900'
     }`}>
-      {/* ── Column 1: Global LifeSolver App Rail ── */}
-      <Sidebar
-        currentVertical="finance"
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
 
       {/* ── Column 2: Finance Views Sidebar ── */}
       <FinanceSidebar

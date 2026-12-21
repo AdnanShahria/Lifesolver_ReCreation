@@ -21,7 +21,6 @@ import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../../focus/widgets/study_focus_corner_prompt.dart';
-import '../../home/widgets/desktop_sidebar.dart';
 import '../canvas/study_canvas_thumbnail.dart';
 import '../models/flashcard.dart';
 import '../models/mcq_item.dart';
@@ -1809,7 +1808,6 @@ class _MindScreenState extends ConsumerState<MindScreen>
     final Widget responsiveBody = isWideLandscape
         ? Row(
             children: [
-              const DesktopSidebar(currentVertical: 'mind'),
               if (_isTabletSidebarVisible)
                 SizedBox(
                   width: isFullDesktop ? 276 : 228,

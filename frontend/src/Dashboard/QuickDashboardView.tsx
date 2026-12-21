@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../_core/AuthContext';
 import { useTheme } from '../_core/ThemeContext';
-import { Sidebar } from '../_core/Sidebar';
 import { ExecutiveFinanceWidget } from './ExecutiveFinanceWidget';
 import { ExecutivePlannerWidget } from './ExecutivePlannerWidget';
 import { 
@@ -49,13 +48,7 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
   const { theme, isDark, toggleTheme } = useTheme();
 
   return (
-    <div className={`min-h-screen flex transition-colors duration-200 ${isDark ? 'bg-[#08080a] text-zinc-100' : 'bg-[#f4f7fb] text-zinc-900'}`}>
-      {/* ── Global Unified Sidebar ── */}
-      <Sidebar
-        currentVertical="dashboard"
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+    <div className={`min-h-full flex transition-colors duration-200 ${isDark ? 'bg-[#08080a] text-zinc-100' : 'bg-[#f4f7fb] text-zinc-900'}`}>
 
       {/* ── Main Dashboard Content Viewport ── */}
       <main className="flex-1 min-w-0 p-4 sm:p-8 overflow-y-auto">

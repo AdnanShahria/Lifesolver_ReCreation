@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
-import { FlipCounter, MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
+import { MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
 import { focusSfx } from '../audio/focusSfx';
 import { SOUND_LAYERS, STUDY_SOUND_PRESETS } from '../audio/soundscapeEngine';
 import { useFocusEngine } from '../context/FocusContext';
@@ -623,7 +623,7 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                     {activeLabel}
                   </div>
                   <div className="font-mono text-sm font-bold tabular-nums leading-tight">
-                    <FlipCounter value={formatClock(remainingSeconds)} />
+                    <span className="font-mono font-bold tabular-nums">{formatClock(remainingSeconds)}</span>
                   </div>
                 </div>
 

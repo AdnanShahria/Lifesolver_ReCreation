@@ -111,6 +111,8 @@ import {
   type UpdateNoteInput,
 } from '../types';
 import { PAPER_PATTERN_LABELS, STUDY_SUBJECT_PRESETS } from '../types';
+import { FloatingCanvasWidget } from './FloatingCanvasWidget';
+import { PageStudyItemsPanel } from './PageStudyItemsPanel';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -1770,7 +1772,8 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
   const [isSnippetOpen, setIsSnippetOpen] = useState(false);
   const [isStickyPanelOpen, setIsStickyPanelOpen] = useState(false);
-  const [stickyTab, setStickyTab] = useState<'notes' | 'attachments'>('notes');
+  const [stickyTab, setStickyTab] = useState<'notes' | 'quiz' | 'attachments'>('notes');
+  const [isFloatingCanvasOpen, setIsFloatingCanvasOpen] = useState(false);
   const [stickyDraft, setStickyDraft] = useState('');
   const [stickyNotes, setStickyNotes] = useState<StickyQuickNote[]>([]);
   const [attachments, setAttachments] = useState<MindFileAttachment[]>([]);
@@ -4437,7 +4440,23 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             <span className="hidden xl:inline">Fullscreen</span>
           </button>
 
-          {/* Floating Sticky Notes & Attachments Panel Toggle (Task 01) */}
+          {/* Floating White Canvas (Rough Work / Math Scratchpad) Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsFloatingCanvasOpen((o) => !o)}
+            title="Open Floating White Canvas (Math / Rough Work)"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+              isFloatingCanvasOpen
+                ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                : controlBtn,
+            )}
+          >
+            <PenTool className="size-3.5 text-cyan-400" />
+            <span className="hidden xl:inline">Canvas</span>
+          </button>
+
+          {/* Floating Sticky Notes, Page MCQ/Cards & Attachments Panel Toggle (Task 01) */}
           <button
             type="button"
             onClick={() => setIsStickyPanelOpen((o) => !o)}
@@ -5398,6 +5417,19 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setStickyTab('quiz')}
+                className={cx(
+                  'flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors',
+                  stickyTab === 'quiz'
+                    ? 'bg-violet-500/20 text-violet-300'
+                    : 'opacity-70 hover:opacity-100',
+                )}
+              >
+                <Sparkles className="size-3" />
+                <span>MCQ/Cards</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setStickyTab('attachments')}
                 className={cx(
                   'flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors',
@@ -5509,6 +5541,12 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                     </div>
                   )}
                 </>
+              ) : stickyTab === 'quiz' ? (
+                <PageStudyItemsPanel
+                  noteId={noteId || note?.id || 'draft'}
+                  pageNumber={activePageIndex + 1}
+                  darkBackdrop={darkBackdrop}
+                />
               ) : isLoadingAttachments ? (
                 <p className="py-6 text-center text-xs opacity-70">Loading attachments...</p>
               ) : !noteId ? (
@@ -5558,6 +5596,14 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             </div>
           </aside>
         )}
+
+        {/* Floating White Canvas (Math / Rough Work Scratchpad with Draggable Glassmorphic Toolbar) */}
+        <FloatingCanvasWidget
+          open={isFloatingCanvasOpen}
+          onClose={() => setIsFloatingCanvasOpen(false)}
+          storageKey={`${noteId || note?.id || 'draft'}:p${activePageIndex + 1}`}
+          title={`Rough Work · Page ${activePageIndex + 1}`}
+        />
 
         {/* Daily Shutdown Curfew Banner (Task 17) */}
         <div className="pointer-events-auto fixed bottom-4 left-1/2 z-50 w-[min(92vw,30rem)] -translate-x-1/2">

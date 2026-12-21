@@ -18,7 +18,6 @@ import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../../focus/models/focus_enums.dart';
 import '../../focus/providers/focus_providers.dart';
-import '../../home/widgets/desktop_sidebar.dart';
 import '../../mind/providers/mind_providers.dart';
 import '../../planner/providers/planner_providers.dart';
 import '../models/copilot_models.dart';
@@ -908,7 +907,6 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const DesktopSidebar(currentVertical: 'copilot'),
                 if (wide && _showThreadsRail)
                   SizedBox(
                     width: 228,

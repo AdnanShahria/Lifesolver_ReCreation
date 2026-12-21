@@ -34,12 +34,21 @@ class AppShell extends ConsumerWidget {
     final isDark = brightness == Brightness.dark;
     final index = navigationShell.currentIndex;
     final useDesktopShell = isTabletOrDesktop(context);
-    // Planner hosts its own floating pill nav + action dock on phones.
-    final hideShellBottomBar = useDesktopShell || index == 1;
+    // Planner, Finance, Mind, Focus & Copilot host their own floating pill nav on phones.
+    final hideShellBottomBar = useDesktopShell ||
+        index == 1 ||
+        index == 3 ||
+        index == 4 ||
+        index == 5 ||
+        index == 6;
     final currentVertical = switch (index) {
       0 => 'home',
       1 => 'planner',
       2 => 'profile',
+      3 => 'finance',
+      4 => 'mind',
+      5 => 'focus',
+      6 => 'copilot',
       _ => 'home',
     };
 
@@ -144,16 +153,16 @@ class _ShellDock extends ConsumerWidget {
                 child: _Slot(
                   icon: LucideIcons.walletCards,
                   label: 'Finance',
-                  isActive: false,
-                  onTap: () => context.push('/finance'),
+                  isActive: index == 3,
+                  onTap: () => navigationShell.goBranch(3),
                 ),
               ),
               Expanded(
                 child: _Slot(
                   icon: LucideIcons.brain,
                   label: 'Mind',
-                  isActive: false,
-                  onTap: () => context.push('/mind'),
+                  isActive: index == 4,
+                  onTap: () => navigationShell.goBranch(4),
                 ),
               ),
               Expanded(

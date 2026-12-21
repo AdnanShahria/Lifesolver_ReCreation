@@ -950,6 +950,15 @@ html.light .ls-landing-root .text-text-white {
   }
 }
 
+@keyframes ls-content-enter {
+  from {
+    opacity: 0.88;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes ls-route-progress {
   0% {
     transform: translateX(-100%);

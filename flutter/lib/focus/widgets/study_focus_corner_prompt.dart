@@ -307,12 +307,14 @@ class _StudyFocusCornerPromptState
                         ),
                       ),
                     ),
-                    FocusFlipDigit(
-                      value: formatFocusClock(engine.remainingSeconds),
+                    Text(
+                      formatFocusClock(engine.remainingSeconds),
                       style: FinanceTypography.mono(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: c.textPrimary,
+                      ).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],

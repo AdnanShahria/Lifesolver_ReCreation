@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../_core/responsive.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
-import '../../home/widgets/desktop_sidebar.dart';
 import '../models/focus_enums.dart';
 import '../models/focus_settings.dart';
 import '../models/focus_stats.dart';
@@ -293,7 +292,6 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                     if (isTablet)
                       Row(
                         children: [
-                          const DesktopSidebar(currentVertical: 'focus'),
                           if (isWide && _isTabletSidebarVisible)
                             SizedBox(
                               width: 248,

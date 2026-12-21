@@ -70,15 +70,16 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
 
-      - name: Build Release APK
+      - name: Build Release APK (split-per-abi for ~30MB arm64 size instead of ~87MB fat universal APK)
         working-directory: flutter
         run: |
-          flutter build apk --release \
+          flutter build apk --release --split-per-abi \
             --build-name="${{ steps.meta.outputs.version }}" \
             --build-number="${{ steps.meta.outputs.build }}" \
             --dart-define=USE_PROD_API=true \
             --dart-define=APP_VERSION="${{ steps.meta.outputs.version }}" \
             --dart-define=APP_BUILD_NUMBER="${{ steps.meta.outputs.build }}"
+          ls -lh build/app/outputs/flutter-apk/
 
       - name: Generate version.json
         run: |
@@ -105,5 +106,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@4 r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file=../flutter/build/app/outputs/flutter-apk/app-release.apk --remote
+          npx --yes wrangler@4 r2 object put lifesolver-r2/releases/lifesolver-latest.apk --file=../flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk --remote
+          npx --yes wrangler@4 r2 object put lifesolver-r2/releases/lifesolver-armeabi-v7a.apk --file=../flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk --remote
           npx --yes wrangler@4 r2 object put lifesolver-r2/releases/version.json --file=../version.json --remote

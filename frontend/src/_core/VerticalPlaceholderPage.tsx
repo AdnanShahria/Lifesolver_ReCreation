@@ -1,7 +1,6 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from './ThemeContext';
-import { Sidebar } from './Sidebar';
 import {
   BrainCircuit,
   Activity,
@@ -177,11 +176,9 @@ export const VerticalPlaceholderPage: React.FC = () => {
   const Icon = meta.icon;
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden font-sans transition-colors duration-200 selection:bg-violet-500/20 selection:text-violet-900 ${
+    <div className={`flex h-full w-full overflow-hidden font-sans transition-colors duration-200 selection:bg-violet-500/20 selection:text-violet-900 ${
       isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#f5f5f7] text-zinc-900'
     }`}>
-      {/* ── Global Apple HIG Sidebar ── */}
-      <Sidebar currentVertical={meta.id as any} theme={theme} onToggleTheme={toggleTheme} />
 
       {/* ── Main Canvas ── */}
       <main className={`flex-1 flex flex-col min-w-0 overflow-y-auto transition-colors duration-200 ${

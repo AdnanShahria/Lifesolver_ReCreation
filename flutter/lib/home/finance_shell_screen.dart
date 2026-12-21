@@ -36,7 +36,6 @@ import '../finance/widgets/finance_action_dock.dart';
 import '../finance/widgets/finance_top_nav.dart';
 import '../finance/widgets/finance_ui_primitives.dart';
 import '../finance/widgets/finance_views_drawer.dart';
-import 'widgets/desktop_sidebar.dart';
 import 'widgets/modules_switcher_sheet.dart';
 
 /// Hosts the full 9-tab Finance mobile experience matching Web `FinancePage.tsx`
@@ -327,7 +326,6 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
               body: isTablet
                   ? Row(
                       children: [
-                        const DesktopSidebar(currentVertical: 'finance'),
                         SizedBox(
                           width: isFullDesktop ? 220 : 200,
                           child: DecoratedBox(

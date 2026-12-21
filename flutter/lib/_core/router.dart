@@ -174,23 +174,39 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/finance',
+                builder: (context, state) => const FinanceShellScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/mind',
+                builder: (context, state) => const MindScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/focus',
+                builder: (context, state) => const FocusScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/copilot',
+                builder: (context, state) => const CopilotScreen(),
+              ),
+            ],
+          ),
         ],
-      ),
-      GoRoute(
-        path: '/finance',
-        builder: (context, state) => const FinanceShellScreen(),
-      ),
-      GoRoute(
-        path: '/mind',
-        builder: (context, state) => const MindScreen(),
-      ),
-      GoRoute(
-        path: '/focus',
-        builder: (context, state) => const FocusScreen(),
-      ),
-      GoRoute(
-        path: '/copilot',
-        builder: (context, state) => const CopilotScreen(),
       ),
       GoRoute(
         path: '/module/:key',

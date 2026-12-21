@@ -12,7 +12,6 @@ import {
   LayoutGrid,
   Activity
 } from 'lucide-react';
-import { Sidebar } from '../_core/Sidebar';
 import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
 import {
@@ -52,8 +51,7 @@ export const SuperAdminPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex bg-background-full text-text-primary">
-      <Sidebar currentVertical="admin" theme={theme} onToggleTheme={toggleTheme} />
+    <div className="min-h-full flex bg-background-full text-text-primary">
 
       <main className="flex-1 min-w-0 overflow-y-auto px-4 py-6 pb-24 sm:px-8 sm:py-8 md:pb-8">
         <div className="mx-auto max-w-7xl space-y-6">

@@ -11,7 +11,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Sidebar } from '../_core/Sidebar';
 import { useTheme } from '../_core/ThemeContext';
 import { useAI } from '../_core/AIContext';
 import { cx } from '@/utils/cx';
@@ -122,13 +121,10 @@ export const CopilotPage: React.FC = () => {
   return (
     <div
       className={cx(
-        'min-h-screen flex transition-colors duration-200',
+        'min-h-full flex transition-colors duration-200',
         isDark ? 'bg-[#08080a] text-zinc-100' : 'bg-[#f4f7fb] text-zinc-900',
       )}
     >
-      {/* Column 1: Global Unified Sidebar */}
-      <Sidebar currentVertical="copilot" theme={theme} onToggleTheme={toggleTheme} />
-
       {/* Mobile Drawer Backdrop */}
       {isMobileDrawerOpen && (
         <div

@@ -20,7 +20,6 @@ import {
   RiWifiLine,
   RiWifiOffLine,
 } from '@remixicon/react';
-import { Sidebar } from '../_core/Sidebar';
 import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
 import { useLanguage } from '../_core/LanguageContext';
@@ -262,8 +261,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background-secondary-default font-sans text-text-primary">
-      <Sidebar currentVertical="settings" theme={theme} onToggleTheme={toggleTheme} />
+    <div className="flex h-full w-full overflow-hidden bg-background-secondary-default font-sans text-text-primary">
 
       <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 pb-24 sm:px-8 sm:py-8 sm:pb-16">
         <div className="mx-auto max-w-4xl space-y-6">
