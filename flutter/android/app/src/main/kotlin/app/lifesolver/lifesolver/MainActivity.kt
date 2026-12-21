@@ -8,7 +8,10 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -26,12 +29,206 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val UPDATER_CHANNEL = "app.lifesolver/updater"
         private const val AUDIO_CHANNEL = "app.lifesolver/audio"
+        private const val INTENT_CHANNEL = "app.lifesolver/intents"
     }
 
     private val audioEngine = FocusNativeAudioEngine()
+    private var intentChannel: MethodChannel? = null
+    private val pendingSharedFiles = mutableListOf<Map<String, String>>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val extracted = handleIncomingIntent(intent)
+        if (extracted.isNotEmpty()) {
+            intentChannel?.invokeMethod("onSharedFiles", extracted)
+            pendingSharedFiles.clear()
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?): List<Map<String, String>> {
+        if (intent == null) return emptyList()
+        val action = intent.action ?: return emptyList()
+        val uris = mutableListOf<Uri>()
+
+        when (action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { uris.add(it) }
+            }
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) uris.add(streamUri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val streamList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (streamList != null) uris.addAll(streamList)
+            }
+            else -> return emptyList()
+        }
+
+        if (uris.isEmpty()) return emptyList()
+
+        val sharedDir = File(cacheDir, "incoming_shared").apply {
+            if (!exists()) mkdirs()
+        }
+        val results = mutableListOf<Map<String, String>>()
+
+        for (uri in uris) {
+            try {
+                val displayName = resolveDisplayName(uri)
+                val mimeType = contentResolver.getType(uri) ?: intent.type ?: "*/*"
+                val safeName = displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val destFile = File(sharedDir, "${System.currentTimeMillis()}_$safeName")
+
+                contentResolver.openInputStream(uri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: continue
+
+                if (destFile.exists() && destFile.length() > 0) {
+                    results.add(
+                        mapOf(
+                            "name" to displayName,
+                            "path" to destFile.absolutePath,
+                            "mimeType" to mimeType,
+                        ),
+                    )
+                }
+            } catch (_: Exception) {
+                // Skip unreadable URIs
+            }
+        }
+
+        if (results.isNotEmpty()) {
+            pendingSharedFiles.addAll(results)
+        }
+        return results
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val lastSeg = uri.lastPathSegment
+        if (!lastSeg.isNullOrBlank()) {
+            val cleaned = lastSeg.substringAfterLast('/')
+            if (cleaned.contains('.')) return cleaned
+        }
+        val mime = contentResolver.getType(uri)
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+        return "shared_file_${System.currentTimeMillis()}.$ext"
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            INTENT_CHANNEL,
+        )
+        intentChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInitialSharedFiles" -> {
+                    val copy = pendingSharedFiles.toList()
+                    pendingSharedFiles.clear()
+                    result.success(copy)
+                }
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val subject = call.argument<String>("subject")
+                    if (text.isBlank()) {
+                        result.error("INVALID_ARG", "text is required", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            if (!subject.isNullOrBlank()) {
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                            }
+                        }
+                        val chooser = Intent.createChooser(sendIntent, subject ?: "Share from LifeSolver")
+                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SHARE_ERROR", e.message, null)
+                    }
+                }
+                "shareFile" -> {
+                    val filePath = call.argument<String>("filePath")
+                    val mimeType = call.argument<String>("mimeType") ?: "*/*"
+                    val title = call.argument<String>("title") ?: "Share file"
+                    if (filePath.isNullOrBlank()) {
+                        result.error("INVALID_ARG", "filePath is required", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val source = File(filePath)
+                        if (!source.exists()) {
+                            result.error("FILE_NOT_FOUND", "File not found: $filePath", null)
+                            return@setMethodCallHandler
+                        }
+                        // Copy into cacheDir/shared_exports so FileProvider always has access
+                        val exportDir = File(cacheDir, "shared_exports").apply {
+                            if (!exists()) mkdirs()
+                        }
+                        val shareTarget = if (source.parentFile?.absolutePath == exportDir.absolutePath) {
+                            source
+                        } else {
+                            File(exportDir, source.name).also { dest ->
+                                source.copyTo(dest, overwrite = true)
+                            }
+                        }
+                        val contentUri = FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            shareTarget,
+                        )
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = mimeType
+                            putExtra(Intent.EXTRA_STREAM, contentUri)
+                            putExtra(Intent.EXTRA_SUBJECT, title)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = Intent.createChooser(sendIntent, title)
+                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SHARE_FILE_ERROR", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

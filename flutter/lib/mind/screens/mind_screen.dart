@@ -29,6 +29,8 @@ import '../models/note_folder.dart';
 import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
 import '../providers/mind_providers.dart';
+import '../services/incoming_intent_service.dart';
+import '../services/mind_file_importer.dart';
 import '../services/mind_local_cache.dart';
 import '../services/mind_media_sync.dart';
 import '../widgets/flashcards_view.dart';
@@ -101,7 +103,305 @@ class _MindScreenState extends ConsumerState<MindScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_maybeRestoreOpenNote());
+      final pending = ref.read(incomingSharedFilesProvider);
+      if (pending.isNotEmpty) {
+        unawaited(_consumeIncomingSharedFiles(pending));
+      }
     });
+  }
+
+  bool _isHandlingIncomingFiles = false;
+
+  Future<void> _consumeIncomingSharedFiles(
+    List<MindImportFileEntry> files,
+  ) async {
+    if (_isHandlingIncomingFiles || files.isEmpty || !mounted) return;
+    _isHandlingIncomingFiles = true;
+    ref.read(incomingSharedFilesProvider.notifier).state = const [];
+
+    try {
+      await _importEntriesWithProgress(
+        files,
+        openFirstWhenDone: true,
+      );
+    } finally {
+      _isHandlingIncomingFiles = false;
+    }
+  }
+
+  Future<void> _importEntriesWithProgress(
+    List<MindImportFileEntry> entries, {
+    NoteFolder? targetFolder,
+    bool openFirstWhenDone = true,
+  }) async {
+    if (entries.isEmpty || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+    final c = theme.extension<FinanceColors>()!;
+
+    final progressText = ValueNotifier<String>(
+      entries.length == 1
+          ? 'Importing ${entries.first.name}...'
+          : 'Importing ${entries.length} files...',
+    );
+    bool progressOpen = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dlgCtx) => Theme(
+        data: theme,
+        child: AlertDialog(
+          backgroundColor: c.bgPrimary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          content: Row(
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: c.accent,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: progressText,
+                  builder: (_, label, __) => Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).then((_) => progressOpen = false);
+
+    void dismissProgress() {
+      if (progressOpen && mounted) {
+        progressOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+
+    try {
+      final res = await MindFileImporter.importMultipleFiles(
+        ref,
+        entries,
+        targetFolder: targetFolder,
+        onProgress: (msg) => progressText.value = msg,
+      );
+      dismissProgress();
+      progressText.dispose();
+      if (!mounted) return;
+
+      ref.invalidate(mindNotesProvider);
+      ref.invalidate(mindTreeNotesProvider);
+      ref.invalidate(mindFoldersProvider);
+
+      if (res.createdNotes.isEmpty) {
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              res.errors.isNotEmpty
+                  ? 'Import failed: ${res.errors.first}'
+                  : 'No readable files could be imported.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            res.createdNotes.length == 1
+                ? 'Imported "${res.firstNote!.title}" into Mind Mode'
+                : 'Imported ${res.createdNotes.length} files into Mind Mode'
+                    '${res.errors.isNotEmpty ? ' (${res.errors.length} failed)' : ''}',
+          ),
+        ),
+      );
+
+      if (openFirstWhenDone && res.firstNote != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => StudyCanvasScreen(initialNote: res.firstNote!),
+          ),
+        );
+      }
+    } catch (e) {
+      dismissProgress();
+      progressText.dispose();
+      if (mounted) {
+        messenger?.showSnackBar(
+          SnackBar(content: Text('Import failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importAnyMultipleFiles({NoteFolder? targetFolder}) async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        allowMultiple: true,
+        withData: kIsWeb,
+      );
+      if (picked == null || picked.files.isEmpty || !mounted) return;
+
+      final entries = picked.files
+          .map(
+            (f) => MindImportFileEntry(
+              name: f.name,
+              path: f.path,
+              bytes: f.bytes,
+            ),
+          )
+          .toList();
+
+      await _importEntriesWithProgress(
+        entries,
+        targetFolder: targetFolder,
+        openFirstWhenDone: entries.length == 1,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not pick files: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importEntireFolder({NoteFolder? parentFolder}) async {
+    if (kIsWeb) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Folder import is supported on Android / Desktop.'),
+        ),
+      );
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final effectiveBrightness = switch (ref.read(financeThemeModeProvider)) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final theme = _resolveTheme(effectiveBrightness);
+    final c = theme.extension<FinanceColors>()!;
+
+    try {
+      final dirPath = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: 'Select folder to import into Mind Mode',
+      );
+      if (dirPath == null || dirPath.isEmpty || !mounted) return;
+
+      final progressText = ValueNotifier<String>('Scanning folder...');
+      bool progressOpen = true;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dlgCtx) => Theme(
+          data: theme,
+          child: AlertDialog(
+            backgroundColor: c.bgPrimary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: c.emerald,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: progressText,
+                    builder: (_, label, __) => Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ).then((_) => progressOpen = false);
+
+      void dismissProgress() {
+        if (progressOpen && mounted) {
+          progressOpen = false;
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+      }
+
+      try {
+        final res = await MindFileImporter.importDirectory(
+          ref,
+          dirPath,
+          parentFolderId:
+              parentFolder?.id ?? ref.read(mindSelectedFolderIdProvider),
+          onProgress: (msg) => progressText.value = msg,
+        );
+        dismissProgress();
+        progressText.dispose();
+        if (!mounted) return;
+
+        ref.invalidate(mindNotesProvider);
+        ref.invalidate(mindTreeNotesProvider);
+        ref.invalidate(mindFoldersProvider);
+
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Imported ${res.createdNotes.length} file(s) & '
+              '${res.createdFolders} folder(s) into Mind Mode'
+              '${res.errors.isNotEmpty ? ' (${res.errors.length} errors)' : ''}',
+            ),
+          ),
+        );
+      } catch (e) {
+        dismissProgress();
+        progressText.dispose();
+        if (mounted) {
+          messenger?.showSnackBar(
+            SnackBar(content: Text('Folder import failed: $e')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger?.showSnackBar(
+          SnackBar(content: Text('Could not open folder picker: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _maybeRestoreOpenNote() async {
@@ -334,10 +634,20 @@ class _MindScreenState extends ConsumerState<MindScreen>
                 c: c,
                 icon: LucideIcons.fileUp,
                 accent: c.rose,
-                title: 'Upload PDF & Study',
+                title: 'Import Files (Any Format)',
                 subtitle:
-                    'Import PDF slides or textbook pages directly onto Study Canvas',
-                onTap: () => Navigator.of(sheetCtx).pop('pdf'),
+                    'Select single or multiple PDFs, images, text, code, or docs',
+                onTap: () => Navigator.of(sheetCtx).pop('files'),
+              ),
+              const SizedBox(height: 10),
+              _CreateOptionTile(
+                c: c,
+                icon: LucideIcons.folderUp,
+                accent: c.emerald,
+                title: 'Import Entire Folder',
+                subtitle:
+                    'Import a full folder & subfolders recursively into Mind Mode',
+                onTap: () => Navigator.of(sheetCtx).pop('folder'),
               ),
               const SizedBox(height: 10),
               _CreateOptionTile(
@@ -373,7 +683,10 @@ class _MindScreenState extends ConsumerState<MindScreen>
       case 'study':
         await _promptNewStudyCanvas();
       case 'pdf':
-        await _uploadPdfAndStudy();
+      case 'files':
+        await _importAnyMultipleFiles();
+      case 'folder':
+        await _importEntireFolder();
       case 'mcq':
         final activeFolderId = ref.read(mindSelectedFolderIdProvider);
         if (activeFolderId != null) {
@@ -924,6 +1237,19 @@ class _MindScreenState extends ConsumerState<MindScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<List<MindImportFileEntry>>(
+      incomingSharedFilesProvider,
+      (prev, next) {
+        if (next.isNotEmpty && !_isHandlingIncomingFiles) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_consumeIncomingSharedFiles(next));
+            }
+          });
+        }
+      },
+    );
+
     final themeMode = ref.watch(financeThemeModeProvider);
     final platformBrightness = MediaQuery.platformBrightnessOf(context);
     final effectiveBrightness = switch (themeMode) {
@@ -1818,7 +2144,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
                     onCustomSubject: _promptCustomSubjectFilter,
                     onOpenNote: _openNote,
                     onUploadPdfToFolder: (f) =>
-                        _uploadPdfAndStudy(targetFolder: f),
+                        _importAnyMultipleFiles(targetFolder: f),
                     onAddMcqToFolder: (f) async {
                       ref.read(mindSelectedFolderIdProvider.notifier).state = f.id;
                       setState(() => _folderSubTab = 'mcqs');
@@ -1857,7 +2183,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
                           onCustomSubject: _promptCustomSubjectFilter,
                           onOpenNote: _openNote,
                           onUploadPdfToFolder: (f) =>
-                              _uploadPdfAndStudy(targetFolder: f),
+                              _importAnyMultipleFiles(targetFolder: f),
                         ),
                       ),
                     ),

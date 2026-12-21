@@ -10,6 +10,7 @@ import '_core/theme.dart';
 import 'finance/theme/finance_theme.dart';
 import 'finance/providers/finance_providers.dart';
 import 'mind/providers/mind_providers.dart';
+import 'mind/services/incoming_intent_service.dart';
 import 'mind/services/mind_local_cache.dart';
 import 'mind/services/mind_media_sync.dart';
 import 'planner/providers/planner_providers.dart';
@@ -75,6 +76,20 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
         }
       },
       onAfterFlush: () => MindMediaSyncWorker.instance.drainQueue(),
+    );
+
+    IncomingIntentService.init(
+      onFilesReceived: (files) {
+        if (!mounted || files.isEmpty) return;
+        ref.read(incomingSharedFilesProvider.notifier).state = [
+          ...ref.read(incomingSharedFilesProvider),
+          ...files,
+        ];
+        // Automatically navigate to Mind Mode when files are opened with LifeSolver
+        try {
+          ref.read(routerProvider).go('/mind');
+        } catch (_) {}
+      },
     );
   }
 

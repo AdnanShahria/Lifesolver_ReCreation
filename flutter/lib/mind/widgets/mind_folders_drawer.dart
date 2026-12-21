@@ -11,6 +11,7 @@ import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
 import '../providers/mind_providers.dart';
+import '../services/mind_share_service.dart';
 
 const Color _kExplorerActiveBlue = Color(0xFF1D63FF);
 
@@ -933,6 +934,30 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
                               widget.onAddMcqToFolder!(f);
                             },
                       onDeleteFolder: (f) => _confirmDeleteFolder(context, f),
+                      onShareFolder: (f) async {
+                        final ok = await MindShareService.shareFolder(
+                          folder: f,
+                          allFolders: folders,
+                          allNotes: treeNotes,
+                        );
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not share folder on this device.'),
+                            ),
+                          );
+                        }
+                      },
+                      onShareNote: (n) async {
+                        final ok = await MindShareService.shareNote(n);
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not share file on this device.'),
+                            ),
+                          );
+                        }
+                      },
                     ),
 
                   if (rootFolders.isEmpty)
@@ -1206,6 +1231,8 @@ class _TreeFolderNode extends StatelessWidget {
     this.onUploadPdf,
     this.onAddMcq,
     required this.onDeleteFolder,
+    this.onShareFolder,
+    this.onShareNote,
   });
 
   final NoteFolder folder;
@@ -1230,6 +1257,8 @@ class _TreeFolderNode extends StatelessWidget {
   final ValueChanged<NoteFolder>? onUploadPdf;
   final ValueChanged<NoteFolder>? onAddMcq;
   final ValueChanged<NoteFolder> onDeleteFolder;
+  final ValueChanged<NoteFolder>? onShareFolder;
+  final ValueChanged<NoteItem>? onShareNote;
 
   @override
   Widget build(BuildContext context) {
@@ -1434,6 +1463,8 @@ class _TreeFolderNode extends StatelessWidget {
                           onUploadPdf?.call(folder);
                         } else if (action == 'mcq') {
                           onAddMcq?.call(folder);
+                        } else if (action == 'share') {
+                          onShareFolder?.call(folder);
                         } else if (action == 'delete') {
                           onDeleteFolder(folder);
                         }
@@ -1456,7 +1487,7 @@ class _TreeFolderNode extends StatelessWidget {
                               children: [
                                 Icon(LucideIcons.fileUp, size: 14),
                                 SizedBox(width: 8),
-                                Text('Import PDF', style: TextStyle(fontSize: 13)),
+                                Text('Import Files (Any)', style: TextStyle(fontSize: 13)),
                               ],
                             ),
                           ),
@@ -1468,6 +1499,17 @@ class _TreeFolderNode extends StatelessWidget {
                                 Icon(LucideIcons.checkCircle2, size: 14),
                                 SizedBox(width: 8),
                                 Text('Add MCQ Here', style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
+                        if (onShareFolder != null)
+                          const PopupMenuItem(
+                            value: 'share',
+                            child: Row(
+                              children: [
+                                Icon(LucideIcons.share2, size: 14),
+                                SizedBox(width: 8),
+                                Text('Share Folder', style: TextStyle(fontSize: 13)),
                               ],
                             ),
                           ),
@@ -1529,6 +1571,8 @@ class _TreeFolderNode extends StatelessWidget {
                     onUploadPdf: onUploadPdf,
                     onAddMcq: onAddMcq,
                     onDeleteFolder: onDeleteFolder,
+                    onShareFolder: onShareFolder,
+                    onShareNote: onShareNote,
                   ),
                 for (final note in directNotes)
                   _TreeFileRow(
@@ -1537,6 +1581,7 @@ class _TreeFolderNode extends StatelessWidget {
                     c: c,
                     isDark: isDark,
                     onTap: () => onSelectNote(note),
+                    onShare: onShareNote == null ? null : () => onShareNote!(note),
                   ),
               ],
             ),
@@ -1553,6 +1598,7 @@ class _TreeFileRow extends StatelessWidget {
     required this.c,
     required this.isDark,
     required this.onTap,
+    this.onShare,
   });
 
   final NoteItem note;
@@ -1560,6 +1606,7 @@ class _TreeFileRow extends StatelessWidget {
   final FinanceColors c;
   final bool isDark;
   final VoidCallback onTap;
+  final VoidCallback? onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -1651,6 +1698,26 @@ class _TreeFileRow extends StatelessWidget {
                       color: isActive
                           ? Colors.white
                           : const Color(0xFFFDA4AF),
+                    ),
+                  ),
+                ),
+              if (onShare != null)
+                Tooltip(
+                  message: 'Share file',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onShare,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6, right: 2, top: 2, bottom: 2),
+                      child: Icon(
+                        LucideIcons.share2,
+                        size: 13.5,
+                        color: isActive
+                            ? Colors.white.withValues(alpha: 0.9)
+                            : (isDark
+                                ? const Color(0xFF94A3B8)
+                                : c.textTertiary),
+                      ),
                     ),
                   ),
                 ),

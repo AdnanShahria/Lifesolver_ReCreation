@@ -37,7 +37,7 @@ import '../widgets/floating_canvas_sheet.dart';
 import '../widgets/floating_study_note_panel.dart';
 import '../widgets/mind_tool_icons.dart';
 import '../widgets/mind_ui_library.dart';
-import '../widgets/multi_canvas_markers.dart';
+import '../widgets/study_floating_toolbars.dart';
 
 const double _kPageVerticalSpacing = 18.0;
 
@@ -114,6 +114,19 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   // Mobile header auto-hide state (Tasks 09 & 11)
   bool _mobileHeaderVisible = true;
   double _lastScrollOffset = 0.0;
+
+  // Distraction-free Focus Mode (matches website Fullscreen Focus Mode)
+  bool _focusMode = false;
+
+  // Notebook title edit mode (read-only by default to prevent accidental taps)
+  bool _isEditingTitle = false;
+  final FocusNode _titleFocusNode = FocusNode();
+
+  // Simple circular page pin placement: 'canvas' (C) | 'note' (N) | null
+  String? _pendingPinKind;
+  String? _activeCanvasPinKey;
+  String? _activeNotePinKey;
+  String? _activePinLabel;
 
   // Focus prompt trigger (single unified timer via StudyFocusCornerPrompt)
   final ValueNotifier<int> _focusPromptTrigger = ValueNotifier<int>(0);
@@ -297,6 +310,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     _scrollCtrl.removeListener(_onCanvasScrolled);
     _scrollCtrl.dispose();
     _titleController.dispose();
+    _titleFocusNode.dispose();
     super.dispose();
   }
 
@@ -384,6 +398,21 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
   void _resetZoom() {
     HapticFeedback.selectionClick();
+    _transformCtrl.value = Matrix4.identity();
+  }
+
+  void _toggleFocusMode() {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _focusMode = !_focusMode;
+      if (_focusMode) {
+        _showToolOptions = false;
+        _showFloatingNote = false;
+        _showFloatingCanvas = false;
+      } else {
+        _mobileHeaderVisible = true;
+      }
+    });
     _transformCtrl.value = Matrix4.identity();
   }
 
@@ -647,6 +676,38 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         event.pressureMin < event.pressureMax && event.pressure > 0
             ? event.pressure
             : null;
+
+    // Simple circular C (Canvas) / N (Note) pin placement mode
+    if (_pendingPinKind != null) {
+      _drawingPointerId = null;
+      final kind = _pendingPinKind!;
+      final isCanvas = kind == 'canvas';
+      final pin = StudyCommentPin(
+        id: 'pin_${DateTime.now().microsecondsSinceEpoch}',
+        x: pos.dx,
+        y: pos.dy,
+        text: isCanvas ? '[[PIN:canvas]]' : '[[PIN:note]]',
+        colorValue: isCanvas ? 0xFF06B6D4 : 0xFFF59E0B,
+        createdAt: DateTime.now().toIso8601String(),
+      );
+      setState(() {
+        _doc.pages[pageIndex].comments.add(pin);
+        _pendingPinKind = null;
+      });
+      _scheduleAutoSave();
+      HapticFeedback.mediumImpact();
+      ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1600),
+          content: Text(
+            isCanvas
+                ? 'Placed C (Canvas) pin on Page ${pageIndex + 1} · Tap it anytime to open'
+                : 'Placed N (Note) pin on Page ${pageIndex + 1} · Tap it anytime to open',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (_tool == StudyToolType.comment) {
       _drawingPointerId = null;
@@ -2281,16 +2342,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                 children: [
                   Column(
                     children: [
-                      // ── Minimal GoodNotes-Style Top Header (Auto-hides on mobile scroll) ──
+                      // ── Minimal GoodNotes-Style Top Header (Auto-hides on mobile scroll or Focus Mode) ──
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
                         curve: Curves.easeOutCubic,
-                        height: (isWide || _mobileHeaderVisible) ? null : 0,
+                        height: (!_focusMode && (isWide || _mobileHeaderVisible)) ? null : 0,
                         clipBehavior: Clip.hardEdge,
                         decoration: const BoxDecoration(),
                         child: AnimatedOpacity(
                           duration: const Duration(milliseconds: 180),
-                          opacity: (isWide || _mobileHeaderVisible) ? 1.0 : 0.0,
+                          opacity: (!_focusMode && (isWide || _mobileHeaderVisible)) ? 1.0 : 0.0,
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
                             child: FinanceGlassPill(
@@ -2322,26 +2383,118 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                               ),
                               const SizedBox(width: 4),
                               Expanded(
-                                child: TextField(
-                                  controller: _titleController,
-                                  onChanged: (_) => _scheduleAutoSave(),
-                                  maxLines: 1,
-                                  style: FinanceTypography.display(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Notebook title...',
-                                    isDense: true,
-                                    filled: false,
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    contentPadding: EdgeInsets.zero,
-                                    hintStyle: TextStyle(color: c.textTertiary),
-                                  ),
-                                ),
+                                child: _isEditingTitle
+                                    ? Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.isDark
+                                              ? Colors.white.withValues(alpha: 0.09)
+                                              : Colors.black.withValues(alpha: 0.06),
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: c.accent.withValues(alpha: 0.55),
+                                            width: 1,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: TextField(
+                                                controller: _titleController,
+                                                focusNode: _titleFocusNode,
+                                                autofocus: true,
+                                                onChanged: (_) => _scheduleAutoSave(),
+                                                onSubmitted: (_) {
+                                                  setState(() => _isEditingTitle = false);
+                                                  _scheduleAutoSave();
+                                                },
+                                                maxLines: 1,
+                                                style: FinanceTypography.display(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: c.textPrimary,
+                                                ),
+                                                decoration: InputDecoration(
+                                                  hintText: 'Notebook title...',
+                                                  isDense: true,
+                                                  filled: false,
+                                                  border: InputBorder.none,
+                                                  enabledBorder: InputBorder.none,
+                                                  focusedBorder: InputBorder.none,
+                                                  contentPadding: EdgeInsets.zero,
+                                                  hintStyle: TextStyle(color: c.textTertiary),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            TdPressable(
+                                              onTap: () {
+                                                _titleFocusNode.unfocus();
+                                                setState(() => _isEditingTitle = false);
+                                                _scheduleAutoSave();
+                                              },
+                                              child: Icon(
+                                                LucideIcons.check,
+                                                size: 16,
+                                                color: c.emerald,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              _titleController.text.trim().isEmpty
+                                                  ? 'Untitled Study Notebook'
+                                                  : _titleController.text.trim(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: FinanceTypography.display(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                color: c.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Tooltip(
+                                            message: 'Rename notebook',
+                                            child: TdPressable(
+                                              onTap: () {
+                                                setState(() => _isEditingTitle = true);
+                                                WidgetsBinding.instance
+                                                    .addPostFrameCallback((_) {
+                                                  if (mounted) {
+                                                    _titleFocusNode.requestFocus();
+                                                  }
+                                                });
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.all(5),
+                                                decoration: BoxDecoration(
+                                                  color: c.isDark
+                                                      ? Colors.white.withValues(alpha: 0.08)
+                                                      : Colors.black.withValues(alpha: 0.05),
+                                                  borderRadius: BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: c.separator,
+                                                  ),
+                                                ),
+                                                child: Icon(
+                                                  LucideIcons.pencil,
+                                                  size: 12.5,
+                                                  color: c.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                               ),
                               if (_isImportingPdf || _isSaving || _pendingCloudSync) ...[
                                 const SizedBox(width: 6),
@@ -2429,6 +2582,27 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   ),
                                 ),
                               ),
+                              // Focus Mode toggle (distraction-free reading)
+                              Tooltip(
+                                message: _focusMode
+                                    ? 'Exit Focus Mode'
+                                    : 'Focus Mode (hide chrome)',
+                                child: TdPressable(
+                                  onTap: _toggleFocusMode,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Icon(
+                                      _focusMode
+                                          ? LucideIcons.minimize2
+                                          : LucideIcons.maximize2,
+                                      size: 16,
+                                      color: _focusMode
+                                          ? c.accent
+                                          : c.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
                               // Overflow Notebook Options sheet
                               Tooltip(
                                 message: 'Notebook Options',
@@ -2462,11 +2636,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         child: LayoutBuilder(
                           key: _viewportKey,
                           builder: (layoutCtx, constraints) {
-                            final screenW =
-                                constraints.maxWidth - (isWide ? 112 : 32);
-                            _lastDisplayW =
-                                math.min(screenW, 820.0).clamp(240.0, 820.0);
-                            _lastTopPadding = 10.0;
+                            final sidePad = _focusMode
+                                ? 12.0
+                                : (isWide ? 96.0 : 20.0);
+                            final screenW = constraints.maxWidth - sidePad;
+                            _lastDisplayW = _focusMode
+                                ? screenW.clamp(240.0, 1080.0)
+                                : math.min(screenW, 820.0).clamp(240.0, 820.0);
+                            _lastTopPadding = _focusMode ? 6.0 : 10.0;
 
                             return Stack(
                               children: [
@@ -2491,10 +2668,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                           ? const ClampingScrollPhysics()
                                           : const NeverScrollableScrollPhysics(),
                                       padding: EdgeInsets.fromLTRB(
-                                        isWide ? 82 : 12,
+                                        _focusMode ? 6 : (isWide ? 68 : 10),
                                         _lastTopPadding,
-                                        12,
-                                        isWide ? 56 : 96,
+                                        _focusMode ? 6 : 10,
+                                        _focusMode ? 36 : (isWide ? 56 : 86),
                                       ),
                                       child: Center(
                                         child: Column(
@@ -2603,15 +2780,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       ),
                     ),
 
-                  // ── Color & Stroke Width Popover ───────────────────────
+                  // ── Color & Stroke Width Popover (Clean, non-overlapping, glassmorphic) ──
                   if (_showToolOptions)
                     Positioned(
-                      left: isWide ? 84 : 14,
-                      right: isWide ? null : 14,
-                      bottom: isWide ? 24 : 78,
+                      left: isWide ? 66 : 12,
+                      right: isWide ? null : 12,
+                      bottom: 16,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 340),
-                        child: FinanceGlassCard(
+                        constraints: const BoxConstraints(maxWidth: 320),
+                        child: GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
                           borderRadius: 18,
                           padding: const EdgeInsets.all(12),
                           child: Column(
@@ -2710,13 +2888,15 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                     ),
 
                   // ── Floating Header Restore Chip on Mobile ────────────
-                  if (!isWide && !_mobileHeaderVisible)
+                  if (!_focusMode && !isWide && !_mobileHeaderVisible)
                     Positioned(
                       top: 8,
                       left: 12,
                       child: TdPressable(
                         onTap: () => setState(() => _mobileHeaderVisible = true),
-                        child: FinanceGlassPill(
+                        child: GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
+                          borderRadius: 999,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 5,
@@ -2740,239 +2920,505 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       ),
                     ),
 
-                  // ── Ergonomic Floating Studio Dock + Left Quick Controls ──
-                  if (isWide)
+                  // ── Floating Focus Mode Exit Pill ───────────────────────
+                  if (_focusMode)
                     Positioned(
-                      left: 12,
-                      top: 72,
-                      bottom: 18,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Moved from top-right Notebook Options into floating left rail (Image 1)
-                            AceternityFloatingDock(
-                              axis: Axis.vertical,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 8,
+                      top: 10,
+                      right: 12,
+                      child: TdPressable(
+                        onTap: _toggleFocusMode,
+                        child: GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
+                          borderRadius: 999,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          accentBorderColor: c.accent.withValues(alpha: 0.55),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.minimize2,
+                                size: 13,
+                                color: c.accent,
                               ),
-                              children: _buildQuickControlItems(
-                                themedCtx: themedCtx,
-                                c: c,
-                                smartInvert: smartInvert,
-                                studioSurroundDark: studioSurroundDark,
-                                stylusOnly: stylusOnly,
-                                isVertical: true,
+                              const SizedBox(width: 5),
+                              Text(
+                                'Exit Focus',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: studioSurroundDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            AceternityFloatingDock(
-                              axis: Axis.vertical,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 10,
-                              ),
-                              children: _buildDockItems(
-                                themedCtx: themedCtx,
-                                c: c,
-                                smartInvert: smartInvert,
-                                stylusOnly: stylusOnly,
-                                isVertical: true,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    )
-                  else
+                    ),
+
+                  // ── TOOLBAR 1: Quick Controls (Fountain/Palm Guard, Theme, Focus) ──
+                  // Glassmorphic, draggable to any edge, auto-axis (X on top/bottom,
+                  // Y on left/right), auto-collapses into a glowing dot after 10s idle!
+                  Positioned.fill(
+                    child: SmartDraggableToolbarHost(
+                      hidden: _focusMode,
+                      initialEdge: ToolbarDockEdge.top,
+                      initialOffsetRatio: 0.5,
+                      topSafePadding: isWide ? 60 : 54,
+                      bottomSafePadding: 14,
+                      sideSafePadding: 10,
+                      isDark: studioSurroundDark,
+                      dotIcon: LucideIcons.shieldCheck,
+                      dotTooltip: 'Show Quick Controls (Pen & Palm Guard)',
+                      accentColor: c.emerald,
+                      autoCollapseAfter: const Duration(seconds: 10),
+                      collapsedDotSize: 34,
+                      builder: (ctx, axis, isExpanded, onInteract) {
+                        final isVertical = axis == Axis.vertical;
+                        final items = _buildQuickControlItems(
+                          themedCtx: themedCtx,
+                          c: c,
+                          smartInvert: smartInvert,
+                          studioSurroundDark: studioSurroundDark,
+                          stylusOnly: stylusOnly,
+                          isVertical: isVertical,
+                          onInteract: onInteract,
+                        );
+                        return GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
+                          borderRadius: 999,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isVertical ? 4 : 7,
+                            vertical: isVertical ? 7 : 4,
+                          ),
+                          child: isVertical
+                              ? SingleChildScrollView(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _toolbarDragHandle(isVertical: true, isDark: studioSurroundDark),
+                                      ...items,
+                                    ],
+                                  ),
+                                )
+                              : SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _toolbarDragHandle(isVertical: false, isDark: studioSurroundDark),
+                                      ...items,
+                                    ],
+                                  ),
+                                ),
+                        );
+                      },
+                    ),
+                  ),
+
+                  // ── TOOLBAR 2: Main Drawing Tools (Compact, expands on touch) ──
+                  // Glassmorphic, draggable to any edge: defaults to Y-axis vertical
+                  // rail on the left; automatically flips to X-axis horizontal when
+                  // dragged to the top or bottom edges!
+                  Positioned.fill(
+                    child: SmartDraggableToolbarHost(
+                      hidden: _focusMode,
+                      initialEdge: ToolbarDockEdge.left,
+                      initialOffsetRatio: 0.45,
+                      topSafePadding: isWide ? 60 : 54,
+                      bottomSafePadding: 14,
+                      sideSafePadding: 10,
+                      isDark: studioSurroundDark,
+                      dotIcon: LucideIcons.penTool,
+                      dotTooltip: 'Show Drawing Tools',
+                      accentColor: c.accent,
+                      expandOnTouch: true,
+                      idleScale: 0.88,
+                      activeScale: 1.04,
+                      builder: (ctx, axis, isExpanded, onInteract) {
+                        final isVertical = axis == Axis.vertical;
+                        final items = _buildDockItems(
+                          themedCtx: themedCtx,
+                          c: c,
+                          smartInvert: smartInvert,
+                          stylusOnly: stylusOnly,
+                          isVertical: isVertical,
+                          isExpanded: isExpanded,
+                          isDarkSurface: studioSurroundDark,
+                          onInteract: onInteract,
+                        );
+                        return GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
+                          borderRadius: 24,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isVertical ? (isExpanded ? 6 : 4) : (isExpanded ? 9 : 6),
+                            vertical: isVertical ? (isExpanded ? 8 : 6) : (isExpanded ? 6 : 4),
+                          ),
+                          child: isVertical
+                              ? SingleChildScrollView(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _toolbarDragHandle(isVertical: true, isDark: studioSurroundDark),
+                                      ...items,
+                                    ],
+                                  ),
+                                )
+                              : SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _toolbarDragHandle(isVertical: false, isDark: studioSurroundDark),
+                                      ...items,
+                                    ],
+                                  ),
+                                ),
+                        );
+                      },
+                    ),
+                  ),
+
+                  // ── Pin Placement Mode Banner ──────────────────────────
+                  if (_pendingPinKind != null)
                     Positioned(
-                      left: 10,
-                      right: 10,
-                      bottom: 10,
-                      child: AceternityFloatingDock(
-                        axis: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        children: [
-                          Flexible(
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  ..._buildDockItems(
-                                    themedCtx: themedCtx,
-                                    c: c,
-                                    smartInvert: smartInvert,
-                                    stylusOnly: stylusOnly,
-                                    isVertical: false,
+                      top: isWide ? 64 : 58,
+                      left: 16,
+                      right: 16,
+                      child: Center(
+                        child: GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
+                          borderRadius: 999,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          accentBorderColor: _pendingPinKind == 'canvas'
+                              ? const Color(0xFF06B6D4)
+                              : const Color(0xFFF59E0B),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 22,
+                                height: 22,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _pendingPinKind == 'canvas'
+                                      ? const Color(0xFF06B6D4)
+                                      : const Color(0xFFF59E0B),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  _pendingPinKind == 'canvas' ? 'C' : 'N',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0F172A),
                                   ),
-                                  Container(
-                                    width: 1,
-                                    height: 22,
-                                    color: c.separator,
-                                    margin: const EdgeInsets.symmetric(horizontal: 6),
-                                  ),
-                                  ..._buildQuickControlItems(
-                                    themedCtx: themedCtx,
-                                    c: c,
-                                    smartInvert: smartInvert,
-                                    studioSurroundDark: studioSurroundDark,
-                                    stylusOnly: stylusOnly,
-                                    isVertical: false,
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  _pendingPinKind == 'canvas'
+                                      ? 'Tap anywhere on a page to place Canvas (C) pin'
+                                      : 'Tap anywhere on a page to place Note (N) pin',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: studioSurroundDark
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              TdPressable(
+                                onTap: () =>
+                                    setState(() => _pendingPinKind = null),
+                                child: Icon(
+                                  LucideIcons.x,
+                                  size: 16,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // ── Right-Side Vertical Stack (Bottom → Top):
+                  //    Focus Session → Notes (+N pin) → Canvas (+C pin) → Zoom Pill
+                  if (!_focusMode)
+                    Positioned(
+                      right: 14,
+                      bottom: 72,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // 1. Zoom pill (above Canvas & Notes)
+                          CornerZoomPill(
+                            zoom: _currentScale,
+                            min: 0.5,
+                            max: 3.5,
+                            step: 0.25,
+                            dark: studioSurroundDark,
+                            onChanged: (target) =>
+                                _zoomBy(target - _currentScale),
+                            onReset: _resetZoom,
+                          ),
+                          const SizedBox(height: 8),
+                          // 2. Canvas pill + Place C pin button
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Tooltip(
+                                message: 'Place C (Canvas) pin on page',
+                                child: Material(
+                                  color: _pendingPinKind == 'canvas'
+                                      ? const Color(0xFF06B6D4)
+                                      : const Color(0xD90F172A),
+                                  borderRadius: BorderRadius.circular(999),
+                                  elevation: 5,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () => setState(() {
+                                      _pendingPinKind =
+                                          _pendingPinKind == 'canvas'
+                                              ? null
+                                              : 'canvas';
+                                    }),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 7,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            LucideIcons.plus,
+                                            size: 12,
+                                            color: _pendingPinKind == 'canvas'
+                                                ? const Color(0xFF0F172A)
+                                                : Colors.cyanAccent,
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            'C',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: _pendingPinKind == 'canvas'
+                                                  ? const Color(0xFF0F172A)
+                                                  : Colors.cyanAccent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Material(
+                                color: _showFloatingCanvas
+                                    ? const Color(0xFF06B6D4)
+                                    : const Color(0xD90F172A),
+                                borderRadius: BorderRadius.circular(999),
+                                elevation: 6,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () => setState(() {
+                                    _activeCanvasPinKey = null;
+                                    _activePinLabel = null;
+                                    _showFloatingCanvas = !_showFloatingCanvas;
+                                  }),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.penTool,
+                                          size: 14,
+                                          color: _showFloatingCanvas
+                                              ? const Color(0xFF0F172A)
+                                              : Colors.cyanAccent,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Canvas',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: _showFloatingCanvas
+                                                ? const Color(0xFF0F172A)
+                                                : Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          // 3. Notes pill + Place N pin button (right above Focus Session)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Tooltip(
+                                message: 'Place N (Note) pin on page',
+                                child: Material(
+                                  color: _pendingPinKind == 'note'
+                                      ? const Color(0xFFF59E0B)
+                                      : const Color(0xD90F172A),
+                                  borderRadius: BorderRadius.circular(999),
+                                  elevation: 5,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () => setState(() {
+                                      _pendingPinKind =
+                                          _pendingPinKind == 'note'
+                                              ? null
+                                              : 'note';
+                                    }),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 7,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            LucideIcons.plus,
+                                            size: 12,
+                                            color: _pendingPinKind == 'note'
+                                                ? const Color(0xFF0F172A)
+                                                : Colors.amberAccent,
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            'N',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: _pendingPinKind == 'note'
+                                                  ? const Color(0xFF0F172A)
+                                                  : Colors.amberAccent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Material(
+                                color: _showFloatingNote
+                                    ? const Color(0xFFF59E0B)
+                                    : const Color(0xD90F172A),
+                                borderRadius: BorderRadius.circular(999),
+                                elevation: 6,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () => setState(() {
+                                    _activeNotePinKey = null;
+                                    _activePinLabel = null;
+                                    _showFloatingNote = !_showFloatingNote;
+                                  }),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.stickyNote,
+                                          size: 14,
+                                          color: _showFloatingNote
+                                              ? const Color(0xFF0F172A)
+                                              : Colors.amberAccent,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Notes',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: _showFloatingNote
+                                                ? const Color(0xFF0F172A)
+                                                : Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
 
-                  // Floating quick-launch pills for Floating Study Note (MCQ/Cards) & Floating White Canvas
-                  Positioned(
-                    right: 14,
-                    bottom: isWide ? 82 : 140,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Material(
-                          color: _showFloatingCanvas
-                              ? const Color(0xFF06B6D4)
-                              : const Color(0xCC0F172A),
-                          borderRadius: BorderRadius.circular(999),
-                          elevation: 6,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => setState(() {
-                              _showFloatingCanvas = !_showFloatingCanvas;
-                            }),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    LucideIcons.penTool,
-                                    size: 14,
-                                    color: _showFloatingCanvas ? const Color(0xFF0F172A) : Colors.cyanAccent,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    'Canvas',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: _showFloatingCanvas ? const Color(0xFF0F172A) : Colors.white,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Material(
-                          color: _showFloatingNote
-                              ? const Color(0xFFF59E0B)
-                              : const Color(0xCC0F172A),
-                          borderRadius: BorderRadius.circular(999),
-                          elevation: 6,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => setState(() {
-                              _showFloatingNote = !_showFloatingNote;
-                            }),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    LucideIcons.stickyNote,
-                                    size: 14,
-                                    color: _showFloatingNote ? const Color(0xFF0F172A) : Colors.amberAccent,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    'Notes',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: _showFloatingNote ? const Color(0xFF0F172A) : Colors.white,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
                   if (_showFloatingNote)
                     FloatingStudyNoteOverlay(
-                      noteId: _note.id,
+                      key: ValueKey(_activeNotePinKey ?? _note.id),
+                      noteId: _activeNotePinKey ?? _note.id,
                       pageNumber: _activePageIndex + 1,
-                      onClose: () => setState(() => _showFloatingNote = false),
+                      onClose: () => setState(() {
+                        _showFloatingNote = false;
+                        _activeNotePinKey = null;
+                      }),
                     ),
 
                   if (_showFloatingCanvas)
                     FloatingCanvasOverlay(
-                      storageKey: '${_note.id}_p${_activePageIndex + 1}',
-                      title: 'Rough Work · Page ${_activePageIndex + 1}',
-                      onClose: () => setState(() => _showFloatingCanvas = false),
+                      key: ValueKey(
+                        _activeCanvasPinKey ?? '${_note.id}_p${_activePageIndex + 1}',
+                      ),
+                      storageKey: _activeCanvasPinKey ??
+                          '${_note.id}_p${_activePageIndex + 1}',
+                      title: _activePinLabel ??
+                          'Rough Work · Page ${_activePageIndex + 1}',
+                      onClose: () => setState(() {
+                        _showFloatingCanvas = false;
+                        _activeCanvasPinKey = null;
+                        _activePinLabel = null;
+                      }),
                     ),
 
-                  // Always-accessible Corner Zoom Pill + Unlimited Multi-Canvas & Note Marks
-                  Positioned(
-                    left: isWide ? 84 : 12,
-                    bottom: isWide ? 18 : 76,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: isWide ? 420 : (MediaQuery.sizeOf(context).width - 140).clamp(180.0, 320.0),
-                          ),
-                          child: MultiCanvasMarkersBar(
-                            scopeKey: 'pdf_${_note.id}_p${_activePageIndex + 1}',
-                            label: 'P${_activePageIndex + 1}',
-                            dark: studioSurroundDark,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        CornerZoomPill(
-                          zoom: _currentScale,
-                          min: 0.5,
-                          max: 3.5,
-                          step: 0.25,
-                          dark: studioSurroundDark,
-                          onChanged: (target) => _zoomBy(target - _currentScale),
-                          onReset: _resetZoom,
-                        ),
-                      ],
+                  // 4. Floating Study Focus Corner Prompt (bottom-most on right side)
+                  if (!_focusMode)
+                    DraggableFloatingFocusHost(
+                      initialRight: 14,
+                      initialBottom: 16,
+                      child: StudyFocusCornerPrompt(
+                        studyTitle: _titleController.text.trim().isNotEmpty
+                            ? _titleController.text.trim()
+                            : 'Study Notebook',
+                        mindNoteId: _note.id,
+                        studyKind: 'canvas',
+                        reopenTrigger: _focusPromptTrigger,
+                      ),
                     ),
-                  ),
-
-                  // Floating Study Focus Corner Prompt (single unified draggable host in ALL states!)
-                  DraggableFloatingFocusHost(
-                    initialRight: 14,
-                    initialBottom: isWide ? 18 : 76,
-                    child: StudyFocusCornerPrompt(
-                      studyTitle: _titleController.text.trim().isNotEmpty
-                          ? _titleController.text.trim()
-                          : 'Study Notebook',
-                      mindNoteId: _note.id,
-                      studyKind: 'canvas',
-                      reopenTrigger: _focusPromptTrigger,
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -3065,9 +3511,28 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     );
   }
 
-  /// Floating left-rail quick controls moved out of the top-right Notebook
-  /// Options sheet (Image 1): Input Mode / Universal Palm Guard, Dark Paper,
-  /// Dark Surround, Auto-Straighten, Focus Timer reopen (Task 15), and Options.
+  Widget _toolbarDragHandle({
+    required bool isVertical,
+    required bool isDark,
+  }) {
+    return Container(
+      width: isVertical ? 18 : 4,
+      height: isVertical ? 4 : 18,
+      margin: EdgeInsets.only(
+        bottom: isVertical ? 4 : 0,
+        right: isVertical ? 0 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.30)
+            : Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(999),
+      ),
+    );
+  }
+
+  /// Floating quick controls rail (Toolbar 1): Input Mode / Universal Palm Guard,
+  /// Dark Paper, Dark Surround, Auto-Straighten, Focus Mode, Focus Timer, Options.
   List<Widget> _buildQuickControlItems({
     required BuildContext themedCtx,
     required FinanceColors c,
@@ -3075,6 +3540,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     required bool studioSurroundDark,
     required bool stylusOnly,
     required bool isVertical,
+    VoidCallback? onInteract,
   }) {
     final inputMode = ref.watch(mindInputModeProvider);
     final autoStraighten = ref.watch(mindAutoStraightenProvider);
@@ -3100,25 +3566,28 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       return Tooltip(
         message: tooltip,
         child: TdPressable(
-          onTap: onTap,
+          onTap: () {
+            onInteract?.call();
+            onTap();
+          },
           child: Container(
-            width: 34,
-            height: 34,
+            width: 30,
+            height: 30,
             margin: isVertical
-                ? const EdgeInsets.symmetric(vertical: 2)
-                : const EdgeInsets.symmetric(horizontal: 2),
+                ? const EdgeInsets.symmetric(vertical: 1.5)
+                : const EdgeInsets.symmetric(horizontal: 1.5),
             decoration: BoxDecoration(
               color: active
-                  ? activeColor.withValues(alpha: 0.16)
+                  ? activeColor.withValues(alpha: 0.20)
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
               border: active
-                  ? Border.all(color: activeColor.withValues(alpha: 0.48))
+                  ? Border.all(color: activeColor.withValues(alpha: 0.55))
                   : null,
             ),
             child: Icon(
               icon,
-              size: 16,
+              size: 14.5,
               color: active ? activeColor : c.textSecondary,
             ),
           ),
@@ -3183,6 +3652,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         },
       ),
       quickBtn(
+        icon: _focusMode ? LucideIcons.minimize2 : LucideIcons.maximize2,
+        tooltip: _focusMode ? 'Exit Focus Mode' : 'Focus Mode',
+        active: _focusMode,
+        activeColor: c.accent,
+        onTap: _toggleFocusMode,
+      ),
+      quickBtn(
         icon: LucideIcons.timer,
         tooltip: 'Open Focus Timer',
         active: false,
@@ -3211,57 +3687,133 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     required bool smartInvert,
     required bool stylusOnly,
     required bool isVertical,
+    bool isExpanded = true,
+    bool isDarkSurface = true,
+    VoidCallback? onInteract,
   }) {
     final divider = isVertical
         ? Container(
-            width: 24,
+            width: isExpanded ? 24 : 18,
             height: 1,
-            color: c.separator,
-            margin: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(
+              color: isDarkSurface
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : Colors.black.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(1),
+            ),
+            margin: const EdgeInsets.symmetric(vertical: 5),
           )
         : Container(
             width: 1,
-            height: 22,
-            color: c.separator,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
+            height: isExpanded ? 22 : 16,
+            decoration: BoxDecoration(
+              color: isDarkSurface
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : Colors.black.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(1),
+            ),
+            margin: const EdgeInsets.symmetric(horizontal: 5),
           );
 
-    const primaryTools = <StudyToolType>[
+    const inkTools = <StudyToolType>[
       StudyToolType.ballpointPen,
       StudyToolType.highlighter,
       StudyToolType.eraser,
+    ];
+    const canvasTools = <StudyToolType>[
       StudyToolType.textBox,
       StudyToolType.lasso,
       StudyToolType.pan,
     ];
-    final activeIsSecondary = !primaryTools.contains(_tool);
+    final activeIsSecondary =
+        !inkTools.contains(_tool) && !canvasTools.contains(_tool);
+
+    Widget groupShell(List<Widget> groupChildren) {
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: isVertical ? 1.5 : 2.5,
+          vertical: isVertical ? 2.5 : 1.5,
+        ),
+        decoration: BoxDecoration(
+          color: isDarkSurface
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.black.withValues(alpha: 0.045),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDarkSurface
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.06),
+            width: 0.6,
+          ),
+        ),
+        child: isVertical
+            ? Column(mainAxisSize: MainAxisSize.min, children: groupChildren)
+            : Row(mainAxisSize: MainAxisSize.min, children: groupChildren),
+      );
+    }
 
     return [
-      _toolIconBtn(
-        c: c,
-        icon: LucideIcons.undo2,
-        label: 'Undo',
-        enabled: _history.canUndo,
-        onTap: _undo,
-      ),
-      _toolIconBtn(
-        c: c,
-        icon: LucideIcons.redo2,
-        label: 'Redo',
-        enabled: _history.canRedo,
-        onTap: _redo,
-      ),
+      // Group 1: History
+      groupShell([
+        _toolIconBtn(
+          c: c,
+          icon: LucideIcons.undo2,
+          label: 'Undo',
+          enabled: _history.canUndo,
+          onTap: () {
+            onInteract?.call();
+            _undo();
+          },
+        ),
+        _toolIconBtn(
+          c: c,
+          icon: LucideIcons.redo2,
+          label: 'Redo',
+          enabled: _history.canRedo,
+          onTap: () {
+            onInteract?.call();
+            _redo();
+          },
+        ),
+      ]),
       divider,
-      for (final t in primaryTools)
-        _buildToolChip(t, c, smartInvert, isVertical: isVertical),
+      // Group 2: Ink tools (Pen, Highlighter, Eraser)
+      groupShell([
+        for (final t in inkTools)
+          _buildToolChip(
+            t,
+            c,
+            smartInvert,
+            isVertical: isVertical,
+            compact: !isExpanded,
+            onInteract: onInteract,
+          ),
+      ]),
       divider,
+      // Group 3: Canvas / Selection tools (Text, Lasso, Pan)
+      groupShell([
+        for (final t in canvasTools)
+          _buildToolChip(
+            t,
+            c,
+            smartInvert,
+            isVertical: isVertical,
+            compact: !isExpanded,
+            onInteract: onInteract,
+          ),
+      ]),
+      divider,
+      // Group 4: More Tools & Insert
       Tooltip(
         message: 'More Tools & Insert',
         child: TdPressable(
-          onTap: () => _showMoreToolsSheet(themedCtx, c: c, smartInvert: smartInvert),
+          onTap: () {
+            onInteract?.call();
+            _showMoreToolsSheet(themedCtx, c: c, smartInvert: smartInvert);
+          },
           child: Container(
-            width: 34,
-            height: 34,
+            width: isExpanded ? 30 : 26,
+            height: isExpanded ? 30 : 26,
             decoration: BoxDecoration(
               color: activeIsSecondary ? c.accentSoft : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
@@ -3271,7 +3823,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             ),
             child: Icon(
               activeIsSecondary ? _tool.icon : LucideIcons.plus,
-              size: 17,
+              size: isExpanded ? 15.5 : 14,
               color: activeIsSecondary ? c.accent : c.textPrimary,
             ),
           ),
@@ -3904,6 +4456,101 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     required StudyCommentPin pin,
     required FinanceColors c,
   }) {
+    final trimmed = pin.text.trim();
+    // Compact circular C (Canvas) / N (Note) page pins
+    if (trimmed == '[[PIN:canvas]]' || trimmed == '[[PIN:note]]') {
+      final isCanvas = trimmed == '[[PIN:canvas]]';
+      final badgeColor =
+          isCanvas ? const Color(0xFF06B6D4) : const Color(0xFFF59E0B);
+      final left = (pin.x - 18).clamp(6.0, page.width - 42.0);
+      final top = (pin.y - 18).clamp(6.0, page.height - 42.0);
+
+      return Positioned(
+        left: left,
+        top: top,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() {
+              if (isCanvas) {
+                _activeCanvasPinKey = '${_note.id}_pin_${pin.id}';
+                _activePinLabel = 'Canvas Pin · Page ${pageIndex + 1}';
+                _showFloatingCanvas = true;
+              } else {
+                _activeNotePinKey = '${_note.id}_pin_${pin.id}';
+                _showFloatingNote = true;
+              }
+            });
+          },
+          onLongPress: () async {
+            final confirm = await showDialog<bool>(
+              context: themedCtx,
+              builder: (dlgCtx) => AlertDialog(
+                backgroundColor: c.bgPrimary,
+                title: Text(
+                  isCanvas ? 'Remove Canvas (C) Pin?' : 'Remove Note (N) Pin?',
+                  style: TextStyle(color: c.textPrimary, fontSize: 16),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dlgCtx, false),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dlgCtx, true),
+                    child: Text('Delete', style: TextStyle(color: c.rose)),
+                  ),
+                ],
+              ),
+            );
+            if (confirm == true && mounted) {
+              setState(() {
+                _doc.pages[pageIndex].comments.removeWhere((p) => p.id == pin.id);
+              });
+              _scheduleAutoSave();
+            }
+          },
+          child: Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  badgeColor,
+                  Color.lerp(badgeColor, Colors.black, 0.20) ?? badgeColor,
+                ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.92),
+                width: 2.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: badgeColor.withValues(alpha: 0.55),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Text(
+              isCanvas ? 'C' : 'N',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF0F172A),
+                height: 1.0,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final baseColor = pin.resolved ? c.emerald : Color(pin.colorValue);
     final left = (pin.x - 22).clamp(8.0, page.width - 56.0);
     final top = (pin.y - 22).clamp(8.0, page.height - 56.0);
@@ -4009,6 +4656,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     FinanceColors c,
     bool smartInvert, {
     required bool isVertical,
+    bool compact = true,
+    VoidCallback? onInteract,
   }) {
     final isSelected = _tool == t;
     final dotColor = t == StudyToolType.highlighter
@@ -4024,8 +4673,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
     return Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: isVertical ? 0 : 2,
-        vertical: isVertical ? 2 : 0,
+        horizontal: isVertical ? 0 : (compact ? 1 : 2),
+        vertical: isVertical ? (compact ? 1 : 2) : 0,
       ),
       child: Semantics(
         label: t.label,
@@ -4035,6 +4684,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           message: t.label,
           child: TdPressable(
             onTap: () {
+              onInteract?.call();
               HapticFeedback.selectionClick();
               setState(() {
                 if (_tool == t &&
@@ -4055,8 +4705,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               padding: EdgeInsets.symmetric(
-                horizontal: isVertical ? 9 : 10,
-                vertical: isVertical ? 8 : 7,
+                horizontal: isVertical ? (compact ? 6 : 8) : (compact ? 7 : 9),
+                vertical: isVertical ? (compact ? 5.5 : 7) : (compact ? 5 : 6.5),
               ),
               decoration: BoxDecoration(
                 color: isSelected ? c.accentSoft : Colors.transparent,
