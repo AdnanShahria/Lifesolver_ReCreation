@@ -11,6 +11,7 @@ import '../models/mcq_item.dart';
 import '../models/note_folder.dart';
 import '../providers/mind_providers.dart';
 import 'mind_ui_library.dart';
+import 'multi_canvas_markers.dart';
 
 /// Advanced Part-by-Part & Folder-linked MCQ Vault with Divisions
 /// (All / Recently Revised / Most Important / Mistake Bank / Unattempted / Mastered),
@@ -1057,6 +1058,12 @@ Return ONLY a valid JSON object matching this exact schema (no markdown commenta
               ),
             ),
           ],
+          const SizedBox(height: 6),
+          MultiCanvasMarkersBar(
+            scopeKey: 'mcq_${mcq.id}',
+            label: 'Marks',
+            dark: c.isDark,
+          ),
           const SizedBox(height: 4),
           Row(
             children: [

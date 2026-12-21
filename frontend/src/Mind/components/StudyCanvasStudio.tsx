@@ -113,6 +113,18 @@ import {
 import { PAPER_PATTERN_LABELS, STUDY_SUBJECT_PRESETS } from '../types';
 import { FloatingCanvasWidget } from './FloatingCanvasWidget';
 import { PageStudyItemsPanel } from './PageStudyItemsPanel';
+import {
+  FountainPenIcon,
+  PremiumEraserIcon,
+  PremiumHighlighterIcon,
+  PremiumPenIcon,
+  ThicknessProgressSlider,
+} from './MindToolIcons';
+import { MultiCanvasMarkers } from './MultiCanvasMarkers';
+import {
+  beautifyHandwritingStroke,
+  straightenHighlighterStroke,
+} from '../utils/handwritingBeautify';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -602,8 +614,10 @@ function drawStroke(
     return;
   }
 
-  // Highlighter or snapped 2-point straight line: crisp uniform stroke
+  // Highlighter or snapped 2-point straight line: crisp uniform ruler stroke
   if (stroke.tool === 'highlighter' || pts.length <= 2) {
+    ctx.lineCap = stroke.tool === 'highlighter' ? 'butt' : 'round';
+    ctx.lineJoin = 'round';
     ctx.lineWidth = baseSize;
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
@@ -1112,6 +1126,7 @@ interface StudyPageSheetProps {
   onPointerUp: (pageIndex: number, pointerId: number) => void;
   onToggleBookmark: (pageIndex: number) => void;
   onChangeEditingText: (text: string) => void;
+  onMoveEditingText: (x: number, y: number) => void;
   onCancelEditingText: () => void;
   onCommitEditingText: () => void;
   onSelectComment: (pageIndex: number, commentId: string | null) => void;
@@ -1158,6 +1173,7 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
   onPointerUp,
   onToggleBookmark,
   onChangeEditingText,
+  onMoveEditingText,
   onCancelEditingText,
   onCommitEditingText,
   onSelectComment,
@@ -1615,24 +1631,58 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
           );
         })}
 
-        {/* Inline TextBox Editor Overlay */}
+        {/* Inline TextBox Editor Overlay with Live X/Y Axis Ratio Controls */}
         {editingTextBox && editingTextBox.pageIndex === pageIndex && (
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
-              left: `${(editingTextBox.x / pageW) * 100}%`,
-              top: `${(editingTextBox.y / pageH) * 100}%`,
+              left: `${Math.min(72, Math.max(2, (editingTextBox.x / pageW) * 100))}%`,
+              top: `${Math.min(78, Math.max(2, (editingTextBox.y / pageH) * 100))}%`,
             }}
-            className="absolute z-30 w-64 sm:w-80 rounded-xl border border-blue-500 bg-[#111521]/95 p-2.5 text-white shadow-2xl backdrop-blur-md"
+            className="absolute z-30 w-72 sm:w-80 rounded-2xl border border-blue-500/80 bg-[#0f1322]/96 p-3 text-white shadow-2xl backdrop-blur-xl"
           >
+            <div className="mb-2 flex items-center justify-between text-[10px] font-mono text-cyan-300">
+              <span>
+                X: {Math.round((editingTextBox.x / pageW) * 100)}% · Y:{' '}
+                {Math.round((editingTextBox.y / pageH) * 100)}%
+              </span>
+              <span className="rounded bg-blue-500/20 px-1.5 py-0.5 font-sans font-semibold text-blue-300">
+                Position Ratio
+              </span>
+            </div>
             <textarea
               autoFocus
               rows={3}
               value={editingTextBox.text}
               onChange={(e) => onChangeEditingText(e.target.value)}
               placeholder="Type annotation or equation..."
-              className="w-full resize-none bg-transparent text-xs text-white outline-none placeholder:text-slate-400"
+              className="w-full resize-none rounded-xl border border-white/15 bg-white/5 p-2 text-xs text-white outline-none placeholder:text-slate-400 focus:border-blue-400"
             />
-            <div className="mt-1.5 flex items-center justify-end gap-1.5">
+            <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
+              <label className="flex flex-col gap-0.5">
+                <span className="opacity-70">X Axis ({Math.round((editingTextBox.x / pageW) * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, pageW - 120)}
+                  value={Math.round(editingTextBox.x)}
+                  onChange={(e) => onMoveEditingText(Number(e.target.value), editingTextBox.y)}
+                  className="w-full accent-blue-500 cursor-pointer"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="opacity-70">Y Axis ({Math.round((editingTextBox.y / pageH) * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, pageH - 60)}
+                  value={Math.round(editingTextBox.y)}
+                  onChange={(e) => onMoveEditingText(editingTextBox.x, Number(e.target.value))}
+                  className="w-full accent-cyan-400 cursor-pointer"
+                />
+              </label>
+            </div>
+            <div className="mt-2 flex items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={onCancelEditingText}
@@ -1643,7 +1693,7 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
               <button
                 type="button"
                 onClick={onCommitEditingText}
-                className="rounded-lg bg-[#1d63ff] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
+                className="rounded-lg bg-[#1d63ff] px-3 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
               >
                 Apply
               </button>
@@ -1742,6 +1792,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   });
   const [isInputInfoOpen, setIsInputInfoOpen] = useState(false);
   const [shapeSnap, setShapeSnap] = useState(false);
+  const [autoBeautify, setAutoBeautify] = useState(true);
   const [inkColor, setInkColor] = useState('#0f172a');
   const [highlightColor, setHighlightColor] = useState('#fde047');
   const [penSize, setPenSize] = useState(3.5);
@@ -3415,10 +3466,18 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     if (activeStrokeRef.current?.pageIndex === pageIndex) {
       const raw = activeStrokeRef.current.stroke;
       activeStrokeRef.current = null;
-      const shapeAdjusted =
-        shapeSnap || raw.tool === 'highlighter' ? trySnapShape(raw) : raw;
-      const finished =
+      const baseStroke =
         raw.tool === 'highlighter'
+          ? straightenHighlighterStroke(raw)
+          : autoBeautify
+            ? beautifyHandwritingStroke(raw)
+            : raw;
+      const shapeAdjusted =
+        shapeSnap || baseStroke.tool === 'highlighter'
+          ? trySnapShape(baseStroke)
+          : baseStroke;
+      const finished =
+        shapeAdjusted.tool === 'highlighter'
           ? snapHighlighterToLineBoxes(shapeAdjusted, pages[pageIndex]?.lineBoxes)
           : shapeAdjusted;
       pushHistoryAndMutatePage(pageIndex, (page) => ({
@@ -4781,17 +4840,16 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           >
             {(
               [
-                { id: 'pen', label: 'Pen', icon: Pen },
-                { id: 'highlighter', label: 'Highlighter', icon: Highlighter },
-                { id: 'eraser', label: 'Eraser', icon: Eraser },
-                { id: 'text', label: 'Text Box', icon: Type },
-                { id: 'lasso', label: 'Lasso Select', icon: Lasso },
+                { id: 'pen', label: 'Fountain / Pen', icon: 'fountain' },
+                { id: 'highlighter', label: 'Ruler Highlighter', icon: 'highlighter' },
+                { id: 'eraser', label: 'Eraser', icon: 'eraser' },
+                { id: 'text', label: 'Text Box (X/Y Ratio)', icon: Type },
+                { id: 'lasso', label: 'Lasso Select (Circle to Move/Edit)', icon: Lasso },
                 { id: 'pan', label: 'Pan / Hand', icon: Hand },
-                { id: 'comment', label: 'Comment Pin', icon: MessageSquarePlus },
+                { id: 'comment', label: 'Rounded Note Marker', icon: MessageSquarePlus },
                 { id: 'laser', label: 'Laser Pointer', icon: Zap },
               ] as const
             ).map((item) => {
-              const Icon = item.icon;
               const active = tool === item.id;
               return (
                 <button
@@ -4816,10 +4874,35 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
                   )}
                 >
-                  <Icon className="size-4" />
+                  {item.icon === 'fountain' ? (
+                    <FountainPenIcon className="size-4.5" active={active} />
+                  ) : item.icon === 'highlighter' ? (
+                    <PremiumHighlighterIcon className="size-4.5" active={active} />
+                  ) : item.icon === 'eraser' ? (
+                    <PremiumEraserIcon className="size-4.5" active={active} />
+                  ) : (
+                    <item.icon className="size-4" />
+                  )}
                 </button>
               );
             })}
+
+            {/* Handwriting Auto-Refine / Beautify Toggle */}
+            <button
+              type="button"
+              title="Auto-Refine Handwriting (smooths jitter & balances letter loops like B, 8, A)"
+              onClick={() => setAutoBeautify((v) => !v)}
+              className={cx(
+                'flex size-9 shrink-0 items-center justify-center rounded-xl transition-all',
+                autoBeautify
+                  ? 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-400/50'
+                  : darkBackdrop
+                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+              )}
+            >
+              <Sparkles className="size-4" />
+            </button>
 
             {/* Shape Snap Toggle */}
             <button
@@ -4887,129 +4970,97 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             </button>
           </div>
 
-          {/* Mobile Eraser Diameter Slider */}
-          {tool === 'eraser' && (
+          {/* Mobile Visual Thickness-Scaled Size Slider (Pen, Highlighter, Eraser 1..100) */}
+          {(tool === 'eraser' || tool === 'pen' || tool === 'highlighter') && (
             <div
               className={cx(
-                'pointer-events-auto mb-2 flex md:hidden items-center justify-center gap-2 rounded-2xl border px-3 py-1.5 shadow-2xl backdrop-blur-xl mx-auto w-fit',
+                'pointer-events-auto mb-2 flex md:hidden items-center justify-center rounded-2xl border px-3 py-2 shadow-2xl backdrop-blur-xl mx-auto w-[min(92vw,310px)]',
                 darkBackdrop
-                  ? 'border-white/14 bg-[#111522]/92 text-slate-200'
-                  : 'border-slate-300 bg-white/92 text-slate-800',
+                  ? 'border-white/14 bg-[#111522]/94 text-slate-200'
+                  : 'border-slate-300 bg-white/94 text-slate-800',
               )}
             >
-              <span
-                className="shrink-0 rounded-full border-2 border-rose-400 bg-rose-400/20"
-                style={{
-                  width: Math.min(24, Math.max(6, Math.round(eraserSize * 0.45))),
-                  height: Math.min(24, Math.max(6, Math.round(eraserSize * 0.45))),
+              <ThicknessProgressSlider
+                label={tool === 'eraser' ? 'Eraser Size' : tool === 'highlighter' ? 'Highlighter Size' : 'Pen Size'}
+                value={tool === 'eraser' ? eraserSize : tool === 'highlighter' ? highlighterSize : penSize}
+                min={1}
+                max={100}
+                step={1}
+                unit="px"
+                isEraser={tool === 'eraser'}
+                color={tool === 'highlighter' ? highlightColor : inkColor}
+                dark={darkBackdrop}
+                onChange={(val) => {
+                  if (tool === 'eraser') setEraserSize(val);
+                  else if (tool === 'highlighter') setHighlighterSize(val);
+                  else setPenSize(val);
                 }}
               />
-              <input
-                type="range"
-                min={6}
-                max={60}
-                step={1}
-                value={eraserSize}
-                onChange={(e) => setEraserSize(Number(e.target.value))}
-                aria-label="Eraser diameter"
-                className="w-28 cursor-pointer accent-rose-500"
-              />
-              <span className="text-[10px] font-semibold tabular-nums">
-                {eraserSize}px
-              </span>
             </div>
           )}
 
-          {/* Color & Stroke Pill next to / under dock (also Eraser size slider) */}
+          {/* Desktop Color & Visual Thickness-Scaled Progress Slider */}
           {(tool === 'pen' || tool === 'highlighter' || tool === 'text' || tool === 'eraser') && (
             <div
               className={cx(
-                'pointer-events-auto mt-2 hidden md:flex flex-col items-center gap-1.5 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl',
+                'pointer-events-auto mt-2 hidden md:flex flex-col items-center gap-2 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl',
                 darkBackdrop
-                  ? 'border-white/14 bg-[#111522]/92'
-                  : 'border-slate-300 bg-white/92',
+                  ? 'border-white/14 bg-[#111522]/94 text-slate-100'
+                  : 'border-slate-300 bg-white/94 text-slate-900',
+                tool !== 'text' && 'w-52',
               )}
             >
               {tool === 'eraser' ? (
-                <div className="flex flex-col items-center gap-2 py-1">
-                  <div className="flex size-10 items-center justify-center rounded-xl bg-white/5">
-                    <span
-                      className="rounded-full border-2 border-rose-400 bg-rose-400/20"
-                      style={{
-                        width: Math.min(34, Math.max(6, Math.round(eraserSize * 0.56))),
-                        height: Math.min(34, Math.max(6, Math.round(eraserSize * 0.56))),
-                      }}
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min={6}
-                    max={60}
-                    step={1}
-                    value={eraserSize}
-                    onChange={(e) => setEraserSize(Number(e.target.value))}
-                    aria-label="Eraser diameter"
-                    title={`Eraser diameter: ${eraserSize}px`}
-                    className="h-24 w-4 cursor-pointer accent-rose-500 [writing-mode:vertical-lr] [direction:rtl]"
-                  />
-                  <span className="text-[10px] font-semibold tabular-nums opacity-80">
-                    {eraserSize}px
-                  </span>
-                </div>
+                <ThicknessProgressSlider
+                  label="Eraser Size"
+                  value={eraserSize}
+                  min={1}
+                  max={100}
+                  step={1}
+                  unit="px"
+                  isEraser={true}
+                  color="#f43f5e"
+                  dark={darkBackdrop}
+                  onChange={setEraserSize}
+                />
               ) : (
                 <>
-                  {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
-                    const selected =
-                      tool === 'highlighter' ? highlightColor === c : inkColor === c;
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() =>
-                          tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
-                        }
-                        className={cx(
-                          'size-5 rounded-full border border-white/25 transition-transform',
-                          selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#111522]',
-                        )}
-                        style={{ backgroundColor: c }}
-                      />
-                    );
-                  })}
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
+                      const selected =
+                        tool === 'highlighter' ? highlightColor === c : inkColor === c;
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() =>
+                            tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
+                          }
+                          className={cx(
+                            'size-5 rounded-full border border-white/25 transition-transform',
+                            selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#111522]',
+                          )}
+                          style={{ backgroundColor: c }}
+                        />
+                      );
+                    })}
+                  </div>
 
                   {tool !== 'text' && (
-                    <div className="pt-1 border-t border-white/12 flex flex-col items-center gap-1">
-                      {(tool === 'highlighter' ? [12, 18, 28] : [2, 3.5, 6]).map((sz) => {
-                        const active =
-                          tool === 'highlighter'
-                            ? highlighterSize === sz
-                            : penSize === sz;
-                        return (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() =>
-                              tool === 'highlighter'
-                                ? setHighlighterSize(sz)
-                                : setPenSize(sz)
-                            }
-                            className={cx(
-                              'flex size-6 items-center justify-center rounded-lg',
-                              active
-                                ? 'bg-blue-500/20 text-blue-400'
-                                : 'opacity-65 hover:opacity-100',
-                            )}
-                          >
-                            <span
-                              className="rounded-full bg-current"
-                              style={{
-                                width: Math.min(14, Math.max(4, sz * 1.4)),
-                                height: Math.min(14, Math.max(4, sz * 1.4)),
-                              }}
-                            />
-                          </button>
-                        );
-                      })}
+                    <div className="w-full border-t border-current/12 pt-2">
+                      <ThicknessProgressSlider
+                        label={tool === 'highlighter' ? 'Highlight Thickness' : 'Pen Thickness'}
+                        value={tool === 'highlighter' ? highlighterSize : penSize}
+                        min={1}
+                        max={100}
+                        step={tool === 'highlighter' ? 1 : 0.5}
+                        unit="px"
+                        color={tool === 'highlighter' ? highlightColor : inkColor}
+                        dark={darkBackdrop}
+                        onChange={(val) =>
+                          tool === 'highlighter' ? setHighlighterSize(val) : setPenSize(val)
+                        }
+                      />
                     </div>
                   )}
                 </>
@@ -5084,6 +5135,16 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                   <span>Delete Page</span>
                 </button>
               )}
+
+              <div className="h-4 w-px bg-current opacity-15" />
+
+              {/* Unlimited Saved Canvas Marks & Rounded Note Markers for this PDF/Study page */}
+              <MultiCanvasMarkers
+                scopeKey={`pdf:${note?.id || 'draft'}:p${activePageIndex + 1}`}
+                label={`P${activePageIndex + 1}`}
+                dark={darkBackdrop}
+                compact
+              />
             </div>
 
             {/* Vertical Continuous Page Stack */}
@@ -5128,6 +5189,9 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                 }
                 onChangeEditingText={(text) =>
                   setEditingTextBox((prev) => (prev ? { ...prev, text } : null))
+                }
+                onMoveEditingText={(x, y) =>
+                  setEditingTextBox((prev) => (prev ? { ...prev, x, y } : null))
                 }
                 onCancelEditingText={() => setEditingTextBox(null)}
                 onCommitEditingText={commitTextBox}

@@ -1,4 +1,4 @@
-import 'dart:io' show File, Platform;
+import 'dart:io' show Directory, File, Platform;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -10,28 +10,37 @@ class InstalledAppInfo {
     required this.version,
     required this.build,
     this.updatesDir,
+    this.abi = 'arm64-v8a',
+    this.certSha256,
   });
 
   final String version;
   final int build;
   final String? updatesDir;
+  final String abi;
+  final String? certSha256;
 
-  String get displayLabel => '$version ($build)';
+  /// Normalizes Flutter `--split-per-abi` versionCode offsets (e.g. 2007 -> 7)
+  /// so comparing against `version.json`'s base build number is always accurate.
+  int get normalizedBuild => build >= 1000 ? (build % 1000) : build;
+
+  String get displayLabel => '$version ($normalizedBuild)';
 }
 
 /// Checks `/api/system/app-version` (backed by Cloudflare R2 `releases/version.json`)
 /// and automates downloading + launching the Android APK installer when a newer build is available.
+/// Detects ABI & signing-key conflicts before launching the Android package installer.
 class OtaUpdater {
   OtaUpdater._();
 
   static const MethodChannel _channel = MethodChannel('app.lifesolver/updater');
   static const int fallbackBuildNumber = int.fromEnvironment(
     'APP_BUILD_NUMBER',
-    defaultValue: 7,
+    defaultValue: 8,
   );
   static const String fallbackVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '3.2.1',
+    defaultValue: '3.2.2',
   );
   static bool _checkedThisSession = false;
 
@@ -43,10 +52,14 @@ class OtaUpdater {
           final version = raw['version']?.toString().trim();
           final build = (raw['build'] as num?)?.toInt();
           final updatesDir = raw['updatesDir']?.toString();
+          final abi = raw['abi']?.toString().trim();
+          final certSha256 = raw['certSha256']?.toString().trim().toLowerCase();
           return InstalledAppInfo(
             version: (version != null && version.isNotEmpty) ? version : fallbackVersion,
             build: build ?? fallbackBuildNumber,
             updatesDir: updatesDir,
+            abi: (abi != null && abi.isNotEmpty) ? abi : 'arm64-v8a',
+            certSha256: (certSha256 != null && certSha256.isNotEmpty) ? certSha256 : null,
           );
         }
       } catch (_) {}
@@ -77,7 +90,15 @@ class OtaUpdater {
     final cmp = _compareVersions(remoteVersion, local.version);
     if (cmp > 0) return true;
     if (cmp < 0) return false;
-    return remoteBuild > local.build;
+    final normRemote = remoteBuild >= 1000 ? (remoteBuild % 1000) : remoteBuild;
+    return normRemote > local.normalizedBuild;
+  }
+
+  static String _withAbiQuery(String url, String abi) {
+    if (url.contains('abi=')) return url;
+    final sep = url.contains('?') ? '&' : '?';
+    final safeAbi = abi.toLowerCase().contains('v7') ? 'armeabi-v7a' : 'arm64-v8a';
+    return '$url${sep}abi=$safeAbi';
   }
 
   static Future<void> checkForUpdate(
@@ -109,15 +130,25 @@ class OtaUpdater {
         return;
       }
 
-      // Mark checked only after a valid server response so transient offline launches retry later
       _checkedThisSession = true;
 
       final remoteBuild = (data['build'] as num?)?.toInt() ?? 1;
       final remoteVersion = (data['version'] as String?) ?? local.version;
-      final downloadUrl = (data['downloadUrl'] as String?) ??
+      final baseDownloadUrl = (data['downloadUrl'] as String?) ??
           '${Env.apiBaseUrl}/api/system/download-apk';
+      final downloadUrl = _withAbiQuery(baseDownloadUrl, local.abi);
+      final remoteCertSha256 =
+          (data['certSha256'] as String?)?.trim().toLowerCase().replaceAll(':', '');
+      final localCertSha256 =
+          local.certSha256?.trim().toLowerCase().replaceAll(':', '');
       final notes = (data['releaseNotes'] as String?) ??
           'A new LifeSolver update is available.';
+
+      final signatureMismatch = remoteCertSha256 != null &&
+          remoteCertSha256.isNotEmpty &&
+          localCertSha256 != null &&
+          localCertSha256.isNotEmpty &&
+          remoteCertSha256 != localCertSha256;
 
       if (!isUpdateAvailable(
         local: local,
@@ -140,9 +171,10 @@ class OtaUpdater {
         builder: (dlgCtx) => _UpdateAvailableDialog(
           local: local,
           remoteVersion: remoteVersion,
-          remoteBuild: remoteBuild,
+          remoteBuild: remoteBuild >= 1000 ? (remoteBuild % 1000) : remoteBuild,
           downloadUrl: downloadUrl,
           notes: notes,
+          signatureMismatch: signatureMismatch,
           hostContext: context,
         ),
       );
@@ -165,6 +197,7 @@ class _UpdateAvailableDialog extends StatefulWidget {
     required this.remoteBuild,
     required this.downloadUrl,
     required this.notes,
+    required this.signatureMismatch,
     required this.hostContext,
   });
 
@@ -173,6 +206,7 @@ class _UpdateAvailableDialog extends StatefulWidget {
   final int remoteBuild;
   final String downloadUrl;
   final String notes;
+  final bool signatureMismatch;
   final BuildContext hostContext;
 
   @override
@@ -184,12 +218,37 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
   double? _progress;
   String? _statusMsg;
   String? _downloadedPath;
+  bool _installConflict = false;
   CancelToken? _cancelToken;
+
+  @override
+  void initState() {
+    super.initState();
+    _installConflict = widget.signatureMismatch;
+  }
 
   @override
   void dispose() {
     _cancelToken?.cancel();
     super.dispose();
+  }
+
+  Future<void> _cleanOldUpdates() async {
+    try {
+      final dirPath = widget.local.updatesDir;
+      if (dirPath == null) return;
+      final dir = Directory(dirPath);
+      if (!dir.existsSync()) return;
+      for (final entity in dir.listSync()) {
+        if (entity is File && entity.path.endsWith('.apk')) {
+          final target =
+              'lifesolver-${widget.remoteVersion}-${widget.remoteBuild}.apk';
+          if (!entity.path.endsWith(target)) {
+            entity.deleteSync();
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _downloadAndInstall() async {
@@ -201,6 +260,8 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
           return;
         }
       }
+
+      await _cleanOldUpdates();
 
       setState(() {
         _downloading = true;
@@ -224,6 +285,8 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
           widget.downloadUrl,
           savePath,
           cancelToken: cancelToken,
+          queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+          options: Options(headers: {'Cache-Control': 'no-cache'}),
           onReceiveProgress: (received, total) {
             if (!mounted) return;
             setState(() {
@@ -236,6 +299,39 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
           if (downloadedFile.existsSync()) downloadedFile.deleteSync();
           throw StateError('Downloaded APK was incomplete or invalid.');
         }
+
+        // Verify downloaded APK signature against installed app before invoking Android installer
+        try {
+          final check = await OtaUpdater._channel.invokeMapMethod<String, dynamic>(
+            'checkApkConflict',
+            {'filePath': savePath},
+          );
+          if (check != null && check['signatureMismatch'] == true) {
+            if (!mounted) return;
+            setState(() {
+              _downloading = false;
+              _progress = 1.0;
+              _downloadedPath = savePath;
+              _installConflict = true;
+              _statusMsg =
+                  'This update uses a different signing key than your installed app (that causes "package already exists"). Save it or open in Browser, uninstall the old app once, then install v${widget.remoteVersion}.';
+            });
+            return;
+          }
+          if (check != null && check['versionConflict'] == true) {
+            if (!mounted) return;
+            setState(() {
+              _downloading = false;
+              _progress = 1.0;
+              _downloadedPath = savePath;
+              _installConflict = true;
+              _statusMsg =
+                  'Installed versionCode (${check['installedCode']}) is >= downloaded APK (${check['apkCode']}). Uninstall the old app once or download the matching ABI APK from Browser.';
+            });
+            return;
+          }
+        } catch (_) {}
+
         if (!mounted) return;
         setState(() {
           _downloading = false;
@@ -279,6 +375,21 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
     }
   }
 
+  Future<void> _uninstallOldAndHint() async {
+    if (!kIsWeb && Platform.isAndroid) {
+      // Open download in browser first so user still has the installer ready after uninstall
+      try {
+        await OtaUpdater._channel.invokeMethod<bool>(
+          'openUrl',
+          {'url': widget.downloadUrl},
+        );
+      } catch (_) {}
+      try {
+        await OtaUpdater._channel.invokeMethod<bool>('uninstallSelf');
+      } catch (_) {}
+    }
+  }
+
   Future<void> _openInBrowser() async {
     if (!kIsWeb && Platform.isAndroid) {
       try {
@@ -312,36 +423,58 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
 
     return AlertDialog(
       title: Text('Update Available (v${widget.remoteVersion})'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Installed: v${widget.local.displayLabel}  →  New: v${widget.remoteVersion} (${widget.remoteBuild})',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 8),
-          Text(widget.notes),
-          if (_downloading || _statusMsg != null) ...[
-            const SizedBox(height: 14),
-            if (_downloading) ...[
-              LinearProgressIndicator(value: _progress),
-              const SizedBox(height: 6),
-            ],
-            if (_statusMsg != null)
-              Text(
-                pctText != null && _downloading
-                    ? '${_statusMsg!} ($pctText)'
-                    : _statusMsg!,
-                style: const TextStyle(fontSize: 12),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Installed: v${widget.local.displayLabel}  →  New: v${widget.remoteVersion} (${widget.remoteBuild})',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Device ABI: ${widget.local.abi}',
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+            const SizedBox(height: 8),
+            Text(widget.notes),
+            if (_installConflict) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
+                ),
+                child: const Text(
+                  'Signing key / package conflict detected. To avoid Android\'s "this package already exists" error, tap "Download & Uninstall" once — after uninstalling, open the downloaded APK to install cleanly. Future updates will install directly without uninstalling.',
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
+            ],
+            if (_downloading || _statusMsg != null) ...[
+              const SizedBox(height: 14),
+              if (_downloading) ...[
+                LinearProgressIndicator(value: _progress),
+                const SizedBox(height: 6),
+              ],
+              if (_statusMsg != null)
+                Text(
+                  pctText != null && _downloading
+                      ? '${_statusMsg!} ($pctText)'
+                      : _statusMsg!,
+                  style: const TextStyle(fontSize: 12),
+                ),
+            ],
+            const SizedBox(height: 10),
+            SelectableText(
+              widget.downloadUrl,
+              style: const TextStyle(fontSize: 11, color: Colors.blue),
+            ),
           ],
-          const SizedBox(height: 10),
-          SelectableText(
-            widget.downloadUrl,
-            style: const TextStyle(fontSize: 11, color: Colors.blue),
-          ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -356,14 +489,20 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
             onPressed: _openInBrowser,
             child: const Text('Browser'),
           ),
-        FilledButton(
-          onPressed: _downloading ? null : _downloadAndInstall,
-          child: Text(
-            _downloading
-                ? 'Downloading...'
-                : (_downloadedPath != null ? 'Install Now' : 'Update Now'),
+        if (!_downloading && _installConflict)
+          FilledButton(
+            onPressed: _uninstallOldAndHint,
+            child: const Text('Download & Uninstall'),
+          )
+        else
+          FilledButton(
+            onPressed: _downloading ? null : _downloadAndInstall,
+            child: Text(
+              _downloading
+                  ? 'Downloading...'
+                  : (_downloadedPath != null ? 'Install Now' : 'Update Now'),
+            ),
           ),
-        ),
       ],
     );
   }

@@ -70,7 +70,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
 
-      - name: Build Release APK (split-per-abi for ~30MB arm64 size instead of ~87MB fat universal APK)
+      - name: Build Release APK (split-per-abi with unified versionCode to avoid OTA conflict)
         working-directory: flutter
         run: |
           flutter build apk --release --split-per-abi \
@@ -81,16 +81,38 @@ jobs:
             --dart-define=APP_BUILD_NUMBER="${{ steps.meta.outputs.build }}"
           ls -lh build/app/outputs/flutter-apk/
 
+      - name: Compute APK Signing Cert Fingerprint & SHA256
+        id: cert
+        run: |
+          APK_ARM64="flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          SHA256=$(sha256sum "$APK_ARM64" | awk '{print $1}')
+          echo "apk_sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          CERT_FP=""
+          if command -v apksigner >/dev/null 2>&1; then
+            CERT_FP=$(apksigner verify --print-certs "$APK_ARM64" 2>/dev/null | grep -i "SHA-256 digest:" | head -n1 | awk '{print $NF}')
+          elif [ -n "${ANDROID_HOME:-}" ]; then
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)
+            if [ -n "$APKSIGNER" ]; then
+              CERT_FP=$("$APKSIGNER" verify --print-certs "$APK_ARM64" 2>/dev/null | grep -i "SHA-256 digest:" | head -n1 | awk '{print $NF}')
+            fi
+          fi
+          echo "cert_sha256=$CERT_FP" >> "$GITHUB_OUTPUT"
+
       - name: Generate version.json
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
           BUILD="${{ steps.meta.outputs.build }}"
+          CERT_SHA256="${{ steps.cert.outputs.cert_sha256 }}"
+          APK_SHA256="${{ steps.cert.outputs.apk_sha256 }}"
           cat <<EOF > version.json
           {
             "version": "$VERSION",
             "build": $BUILD,
             "downloadUrl": "https://lifesolver.orbitsaas.cloud/api/system/download-apk",
-            "releaseNotes": "LifeSolver v$VERSION (build $BUILD) via GitHub Actions",
+            "apkSha256": "$APK_SHA256",
+            "certSha256": "$CERT_SHA256",
+            "splitPerAbi": true,
+            "releaseNotes": "LifeSolver v$VERSION (build $BUILD) — OTA conflict fix, multi-canvas & note markers, draggable floating timer, native focus audio, premium icons, handwriting refine & zoom controls",
             "updatedAt": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
           }
           EOF

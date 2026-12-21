@@ -74,8 +74,13 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
   // Magnetic 4-edge docking & dragging state
   const [dockedEdge, setDockedEdge] = useState<DockEdge | null>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const positionRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
   const [isDragging, setIsDragging] = useState(false);
   const [stopwatchPing, setStopwatchPing] = useState(false);
+  const [manualFloatLocked, setManualFloatLocked] = useState(false);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const inactivityTimerRef = useRef<number | null>(null);
@@ -143,13 +148,13 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
 
   const resetInactivityTimer = useCallback(() => {
     clearInactivityTimer();
-    if (!visible || dockedEdge !== null || showAudioMixer || isDragging) return;
+    if (!visible || dockedEdge !== null || showAudioMixer || isDragging || manualFloatLocked) return;
     inactivityTimerRef.current = window.setTimeout(() => {
       inactivityTimerRef.current = null;
-      if (isHoveringRef.current || dragStateRef.current) return;
+      if (isHoveringRef.current || dragStateRef.current || manualFloatLocked) return;
       dockToNearestEdge();
     }, INACTIVITY_DOCK_MS);
-  }, [clearInactivityTimer, visible, dockedEdge, showAudioMixer, isDragging, dockToNearestEdge]);
+  }, [clearInactivityTimer, visible, dockedEdge, showAudioMixer, isDragging, manualFloatLocked, dockToNearestEdge]);
 
   // Reset dismissal when opening a different note / study deck
   useEffect(() => {
@@ -241,8 +246,17 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
   const handleCardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const ds = dragStateRef.current;
     if (!ds || ds.pointerId !== e.pointerId) return;
+    const wasMoved = ds.moved;
     dragStateRef.current = null;
     setIsDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    if (wasMoved) {
+      setManualFloatLocked(true);
+    }
     resetInactivityTimer();
   };
 
@@ -258,20 +272,33 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
 
   const handleDockTabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const dp = dockPullRef.current;
-    if (!dp || dp.pointerId !== e.pointerId || dp.pulled || !dockedEdge) return;
+    if (!dp || dp.pointerId !== e.pointerId || !dockedEdge) return;
     const dx = e.clientX - dp.startX;
     const dy = e.clientY - dp.startY;
-    const threshold = 16;
+    const threshold = 14;
     const pulledOutward =
       (dockedEdge === 'left' && dx > threshold) ||
       (dockedEdge === 'right' && dx < -threshold) ||
       (dockedEdge === 'top' && dy > threshold) ||
       (dockedEdge === 'bottom' && dy < -threshold);
-    if (pulledOutward) {
+    if (pulledOutward && !dp.pulled) {
       dp.pulled = true;
       setDockedEdge(null);
+      setManualFloatLocked(true);
+      setPosition(clampPosition(e.clientX - 120, e.clientY - 28));
       focusSfx.playPop(true);
-      resetInactivityTimer();
+      return;
+    }
+    // Allow sliding along the edge before pulling outward
+    if (!dp.pulled && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+      const next = clampPosition(
+        (positionRef.current?.x ?? e.clientX) + (dockedEdge === 'top' || dockedEdge === 'bottom' ? dx : 0),
+        (positionRef.current?.y ?? e.clientY) + (dockedEdge === 'left' || dockedEdge === 'right' ? dy : 0),
+      );
+      positionRef.current = next;
+      setPosition(next);
+      dp.startX = e.clientX;
+      dp.startY = e.clientY;
     }
   };
 
@@ -280,9 +307,15 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
     if (!dp || dp.pointerId !== e.pointerId) return;
     const wasPulled = dp.pulled;
     dockPullRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     if (!wasPulled) {
-      // Tap to expand smoothly
+      // Tap to expand smoothly into freely floating mode
       setDockedEdge(null);
+      setPosition((prev) => (prev ? clampPosition(prev.x, prev.y) : prev));
       focusSfx.playPop(true);
       resetInactivityTimer();
     }
@@ -671,6 +704,19 @@ export const StudyFocusCornerPrompt: React.FC<StudyFocusCornerPromptProps> = ({
                   className="td-pressable flex size-8 items-center justify-center rounded-full bg-white/10 text-zinc-200 hover:bg-emerald-500/25 hover:text-emerald-300 cursor-pointer"
                 >
                   <Square className="size-3 fill-current" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    focusSfx.playTick(1100, 0.03);
+                    setManualFloatLocked(false);
+                    dockToNearestEdge();
+                  }}
+                  title="Dock / Minimize Timer to Edge"
+                  className="td-pressable flex size-7 items-center justify-center rounded-full bg-white/6 text-zinc-400 hover:bg-white/15 hover:text-white cursor-pointer"
+                >
+                  <X className="size-3" />
                 </button>
               </div>
             </div>

@@ -22,6 +22,7 @@ import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
 import { MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
 import { toast } from '@/components/base/toast/toast';
 import type { McqItem, McqStats } from '../types';
+import { MultiCanvasMarkers } from './MultiCanvasMarkers';
 
 const SAMPLE_MCQ_JSON = JSON.stringify(
   {
@@ -566,6 +567,13 @@ ${topicBlock}`;
                             {mcq.explanation}
                           </div>
                         )}
+
+                        {/* Unlimited Canvas Marks & Rounded Note Markers for every MCQ/CQ */}
+                        <MultiCanvasMarkers
+                          scopeKey={`mcq:${mcq.id}`}
+                          label="MCQ Marks"
+                          compact
+                        />
                       </div>
                     );
                   })}

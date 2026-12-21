@@ -1783,9 +1783,9 @@ class _MindScreenState extends ConsumerState<MindScreen>
 
         // Floating Study Focus Corner Prompt when reviewing Flashcards or MCQs
         if (activeView == MindView.flashcards || activeView == MindView.mcq)
-          Positioned(
-            right: 14,
-            bottom: actionDockBottom + 62,
+          DraggableFloatingFocusHost(
+            initialRight: 14,
+            initialBottom: actionDockBottom + 62,
             child: StudyFocusCornerPrompt(
               studyTitle: activeView == MindView.flashcards
                   ? 'SM-2 Flashcards Review'

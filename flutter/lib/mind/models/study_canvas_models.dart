@@ -393,6 +393,46 @@ class StudyCommentPin {
   }
 }
 
+/// Clickable saved Canvas Marker pinned at an exact coordinate on any PDF/Study page.
+/// Supports unlimited (150-200+) independent canvases linked directly to page positions.
+class StudyCanvasPin {
+  const StudyCanvasPin({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.title,
+    this.colorValue = 0xFF06B6D4,
+    this.createdAt,
+  });
+
+  final String id;
+  final double x;
+  final double y;
+  final String title;
+  final int colorValue;
+  final String? createdAt;
+
+  Color get color => Color(colorValue);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'x': x,
+        'y': y,
+        'title': title,
+        'color': colorValue,
+        if (createdAt != null) 'createdAt': createdAt,
+      };
+
+  factory StudyCanvasPin.fromJson(Map<String, dynamic> json) => StudyCanvasPin(
+        id: json['id']?.toString() ?? '',
+        x: mindParseDouble(json['x'], fallback: 60),
+        y: mindParseDouble(json['y'], fallback: 60),
+        title: json['title']?.toString() ?? 'Saved Canvas',
+        colorValue: mindParseInt(json['color'], fallback: 0xFF06B6D4),
+        createdAt: json['createdAt']?.toString(),
+      );
+}
+
 /// Single page inside a multi-page Study Notebook (default A4 aspect 1000 x 1414).
 class StudyPage {
   StudyPage({
@@ -405,13 +445,15 @@ class StudyPage {
     List<StudyTextBox>? textBoxes,
     List<StudyImageBox>? images,
     List<StudyCommentPin>? comments,
+    List<StudyCanvasPin>? canvasPins,
     this.isBookmarked = false,
     this.pdfPageNumber,
     this.outlineTitle,
   })  : strokes = strokes ?? [],
         textBoxes = textBoxes ?? [],
         images = images ?? [],
-        comments = comments ?? [];
+        comments = comments ?? [],
+        canvasPins = canvasPins ?? [];
 
   final String id;
   final double width;
@@ -422,6 +464,7 @@ class StudyPage {
   final List<StudyTextBox> textBoxes;
   final List<StudyImageBox> images;
   final List<StudyCommentPin> comments;
+  final List<StudyCanvasPin> canvasPins;
   bool isBookmarked;
   int? pdfPageNumber;
   String? outlineTitle;
@@ -440,6 +483,8 @@ class StudyPage {
         'images': images.map((img) => img.toJson()).toList(),
         if (comments.isNotEmpty)
           'comments': comments.map((c) => c.toJson()).toList(),
+        if (canvasPins.isNotEmpty)
+          'canvasPins': canvasPins.map((c) => c.toJson()).toList(),
         if (isBookmarked) 'isBookmarked': true,
         if (pdfPageNumber != null) 'pdfPageNumber': pdfPageNumber,
         if (outlineTitle != null && outlineTitle!.isNotEmpty)
@@ -464,6 +509,7 @@ class StudyPage {
     final rawBoxes = json['textBoxes'] as List<dynamic>? ?? const [];
     final rawImages = json['images'] as List<dynamic>? ?? const [];
     final rawComments = json['comments'] as List<dynamic>? ?? const [];
+    final rawCanvasPins = json['canvasPins'] as List<dynamic>? ?? const [];
     final rawOutline = json['outlineTitle']?.toString().trim();
 
     return StudyPage(
@@ -487,6 +533,10 @@ class StudyPage {
       comments: rawComments
           .whereType<Map>()
           .map((m) => StudyCommentPin.fromJson(Map<String, dynamic>.from(m)))
+          .toList(),
+      canvasPins: rawCanvasPins
+          .whereType<Map>()
+          .map((m) => StudyCanvasPin.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
       isBookmarked: mindParseBool(json['isBookmarked']),
       pdfPageNumber: json['pdfPageNumber'] == null

@@ -17,7 +17,9 @@ import '../../focus/widgets/study_focus_corner_prompt.dart';
 import '../models/mind_enums.dart';
 import '../models/note_item.dart';
 import '../providers/mind_providers.dart';
+import '../widgets/mind_tool_icons.dart';
 import '../widgets/mind_ui_library.dart';
+import '../widgets/multi_canvas_markers.dart';
 import 'study_canvas_screen.dart';
 
 /// Google Keep-inspired Quick Note & Checklist Editor styled in LifeSolver's
@@ -65,6 +67,7 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
   bool _isSummarizing = false;
   bool _isSaving = false;
   bool _isDirty = false;
+  double _noteZoom = 1.0;
   Timer? _autoSaveTimer;
   String _voicePrefix = '';
 
@@ -1160,7 +1163,7 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
                           minLines: 8,
                           keyboardType: TextInputType.multiline,
                           style: FinanceTypography.body(
-                            fontSize: 15,
+                            fontSize: 15 * _noteZoom,
                             color: c.textPrimary,
                             height: 1.55,
                           ),
@@ -1279,6 +1282,22 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
                             onPressed: _createFlashcardFromNote,
                           ),
                           const SizedBox(width: 6),
+                          MultiCanvasMarkersBar(
+                            scopeKey: 'note_${_note.id}',
+                            label: 'Marks',
+                            dark: c.isDark,
+                          ),
+                          const SizedBox(width: 6),
+                          CornerZoomPill(
+                            zoom: _noteZoom,
+                            min: 0.75,
+                            max: 2.0,
+                            step: 0.15,
+                            dark: c.isDark,
+                            onChanged: (z) => setState(() => _noteZoom = z),
+                            onReset: () => setState(() => _noteZoom = 1.0),
+                          ),
+                          const SizedBox(width: 6),
                           Container(width: 1, height: 20, color: c.separator),
                           const SizedBox(width: 8),
                           for (final nc in MindNoteColor.values)
@@ -1312,9 +1331,9 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
                 ),
                 ],
               ),
-                  Positioned(
-                    right: 14,
-                    bottom: 72,
+                  DraggableFloatingFocusHost(
+                    initialRight: 14,
+                    initialBottom: 72,
                     child: StudyFocusCornerPrompt(
                       studyTitle: _titleCtrl.text.trim().isNotEmpty
                           ? _titleCtrl.text.trim()

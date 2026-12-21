@@ -17,6 +17,72 @@ import 'focus_micro_motion.dart';
 /// Flashcards, MCQ). Asks "Do you want to open a focus session?" when idle,
 /// lets the student pick duration + relaxing audio preset, and collapses into
 /// an active countdown + soundscape capsule while running.
+/// Also provides [DraggableFloatingFocusHost] to keep the timer smoothly
+/// draggable in EVERY state (idle, expanded, active, and minimized/docked)
+/// across Study Canvas, Notes, MCQ, and Flashcards.
+class DraggableFloatingFocusHost extends StatefulWidget {
+  const DraggableFloatingFocusHost({
+    super.key,
+    required this.child,
+    this.initialRight = 14,
+    this.initialBottom = 76,
+  });
+
+  final Widget child;
+  final double initialRight;
+  final double initialBottom;
+
+  @override
+  State<DraggableFloatingFocusHost> createState() =>
+      _DraggableFloatingFocusHostState();
+}
+
+class _DraggableFloatingFocusHostState
+    extends State<DraggableFloatingFocusHost> {
+  Offset? _pos;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final safeTop = MediaQuery.paddingOf(context).top + 8.0;
+    final safeBottom = MediaQuery.paddingOf(context).bottom + 12.0;
+
+    final clamped = _pos == null
+        ? null
+        : Offset(
+            _pos!.dx.clamp(8.0, (size.width - 96.0).clamp(8.0, double.infinity)),
+            _pos!.dy.clamp(safeTop, (size.height - safeBottom - 48.0).clamp(safeTop, double.infinity)),
+          );
+
+    return Positioned(
+      left: clamped?.dx,
+      top: clamped?.dy,
+      right: clamped == null ? widget.initialRight : null,
+      bottom: clamped == null ? widget.initialBottom : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanUpdate: (details) {
+          final box = context.findRenderObject() as RenderBox?;
+          final w = box?.size.width ?? 220;
+          final h = box?.size.height ?? 56;
+          final fallback = Offset(
+            (size.width - w - widget.initialRight).clamp(8.0, double.infinity),
+            (size.height - h - widget.initialBottom).clamp(safeTop, double.infinity),
+          );
+          final base = clamped ?? fallback;
+          setState(() {
+            _pos = Offset(
+              (base.dx + details.delta.dx).clamp(8.0, (size.width - 88.0).clamp(8.0, double.infinity)),
+              (base.dy + details.delta.dy).clamp(safeTop, (size.height - safeBottom - 44.0).clamp(safeTop, double.infinity)),
+            );
+          });
+        },
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 class StudyFocusCornerPrompt extends ConsumerStatefulWidget {
   const StudyFocusCornerPrompt({
     super.key,
@@ -135,17 +201,12 @@ class _StudyFocusCornerPromptState
           ? (engine.elapsedSeconds / totalSeconds).clamp(0.0, 1.0)
           : 0.0;
 
-      // Smart Magnetic Edge-Docked State (Task 07)
+      // Smart Magnetic Edge-Docked State (freely draggable via DraggableFloatingFocusHost!)
       if (_isEdgeDocked) {
         return GestureDetector(
           onTap: _expandFromEdgeDock,
-          onHorizontalDragEnd: (details) {
-            if ((details.primaryVelocity ?? 0) < -40) {
-              _expandFromEdgeDock();
-            }
-          },
           child: Tooltip(
-            message: 'Tap or pull outward to expand timer',
+            message: 'Tap to expand · Drag anywhere to float',
             child: ClipRRect(
               borderRadius: BorderRadius.circular(999),
               child: BackdropFilter(
@@ -251,11 +312,6 @@ class _StudyFocusCornerPromptState
 
       return GestureDetector(
         onTap: _scheduleAutoDock,
-        onHorizontalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) > 80) {
-            setState(() => _isEdgeDocked = true);
-          }
-        },
         child: ClipRRect(
         borderRadius: BorderRadius.circular(999),
         child: BackdropFilter(
@@ -375,6 +431,27 @@ class _StudyFocusCornerPromptState
                       LucideIcons.square,
                       size: 12,
                       color: c.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                FocusTactileButton(
+                  onTap: () {
+                    FocusSfx.instance.playTick();
+                    _autoDockTimer?.cancel();
+                    setState(() => _isEdgeDocked = true);
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: c.bgSecondary.withValues(alpha: 0.7),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      LucideIcons.minimize2,
+                      size: 11.5,
+                      color: c.textTertiary,
                     ),
                   ),
                 ),

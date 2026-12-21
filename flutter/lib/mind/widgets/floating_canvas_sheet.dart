@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'mind_tool_icons.dart';
+
 class _ScratchStroke {
   _ScratchStroke({
     required this.points,
@@ -104,6 +106,7 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
   String _paper = 'grid'; // 'grid' | 'dots' | 'plain'
   int _colorValue = _penColors.first;
   double _strokeSize = 3.2;
+  double _boardZoom = 1.0;
 
   List<_ScratchStroke> _strokes = [];
   List<_ScratchText> _texts = [];
@@ -299,13 +302,16 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
                   ),
                 ),
 
-                // Pure White Drawing Canvas + Draggable Glassmorphic Toolbar
+                // Pure White Drawing Canvas + Draggable Glassmorphic Toolbar + Corner Zoom
                 Expanded(
                   child: ClipRect(
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: GestureDetector(
+                          child: Transform.scale(
+                            scale: _boardZoom,
+                            alignment: Alignment.topLeft,
+                            child: GestureDetector(
                             onTapUp: _tool == 'text'
                                 ? (d) => _addTextAt(d.localPosition)
                                 : null,
@@ -346,6 +352,22 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
                               ),
                               child: const SizedBox.expand(),
                             ),
+                          ),
+                          ),
+                        ),
+
+                        // Corner Zoom Pill directly on the board
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: CornerZoomPill(
+                            zoom: _boardZoom,
+                            min: 0.5,
+                            max: 3.0,
+                            step: 0.25,
+                            dark: false,
+                            onChanged: (z) => setState(() => _boardZoom = z),
+                            onReset: () => setState(() => _boardZoom = 1.0),
                           ),
                         ),
 

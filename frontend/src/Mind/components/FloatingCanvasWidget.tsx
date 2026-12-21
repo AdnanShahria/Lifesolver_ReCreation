@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Download,
-  Eraser,
   GripHorizontal,
   GripVertical,
   Minus,
-  PenTool,
   Plus,
   Save,
   Trash2,
@@ -15,6 +13,11 @@ import {
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
 import { toast } from '@/components/base/toast/toast';
+import {
+  CornerZoomPill,
+  PremiumEraserIcon,
+  PremiumPenIcon,
+} from './MindToolIcons';
 
 interface CanvasStroke {
   points: Array<{ x: number; y: number }>;
@@ -61,6 +64,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
   const [tool, setTool] = useState<'pen' | 'eraser' | 'text'>('pen');
   const [color, setColor] = useState(PEN_COLORS[0]);
   const [size, setSize] = useState(3);
+  const [boardZoom, setBoardZoom] = useState(1);
   const [paper, setPaper] = useState<'plain' | 'grid' | 'dots'>('grid');
   const [strokes, setStrokes] = useState<CanvasStroke[]>([]);
   const [texts, setTexts] = useState<CanvasTextItem[]>([]);
@@ -318,7 +322,16 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
       </div>
 
       {/* Pure White Drawing Area + Independently Draggable Glassmorphic Toolbar */}
-      <div className="relative flex-1 overflow-hidden" style={paperStyle}>
+      <div className="relative flex-1 overflow-auto" style={paperStyle}>
+        <div
+          className="relative origin-top-left transition-transform duration-100"
+          style={{
+            width: `${Math.round(boardZoom * 100)}%`,
+            height: `${Math.round(boardZoom * 100)}%`,
+            minWidth: '100%',
+            minHeight: '100%',
+          }}
+        >
         <canvas
           ref={canvasRef}
           width={900}
@@ -361,6 +374,19 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
             className="absolute min-w-36 rounded-lg border border-blue-400/70 bg-white/95 px-2 py-1 text-sm font-medium shadow-lg outline-none"
           />
         )}
+        </div>
+
+        {/* Corner Zoom Pill directly on the Board */}
+        <CornerZoomPill
+          zoom={boardZoom}
+          min={0.5}
+          max={3}
+          step={0.2}
+          dark={false}
+          onChange={setBoardZoom}
+          onFit={() => setBoardZoom(1)}
+          className="sticky bottom-2.5 left-2.5 z-20 mb-2 ml-2"
+        />
 
         {/* Draggable Premium Glassmorphic Floating Toolbar */}
         <div
@@ -398,7 +424,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
             )}
             title="Pen"
           >
-            <PenTool className="size-3.5" />
+            <PremiumPenIcon className="size-3.5" active={tool === 'pen'} />
           </button>
           <button
             type="button"
@@ -409,7 +435,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
             )}
             title="Eraser"
           >
-            <Eraser className="size-3.5" />
+            <PremiumEraserIcon className="size-3.5" active={tool === 'eraser'} />
           </button>
           <button
             type="button"

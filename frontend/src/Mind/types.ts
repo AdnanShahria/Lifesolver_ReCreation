@@ -89,6 +89,16 @@ export interface CanvasComment {
   createdAt: string;
 }
 
+/** Unlimited clickable saved canvas markers pinned anywhere on a PDF/Study page */
+export interface CanvasPinMark {
+  id: string;
+  x: number;
+  y: number;
+  title: string;
+  color: string;
+  createdAt: string;
+}
+
 export interface PdfLineBox {
   x: number;
   y: number;
@@ -110,6 +120,7 @@ export interface StudyPageData {
   pdfPageNumber?: number;
   outlineTitle?: string;
   comments?: CanvasComment[];
+  canvasPins?: CanvasPinMark[];
 }
 
 export interface StudyCanvasData {

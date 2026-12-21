@@ -792,7 +792,8 @@ export const FocusProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setPhase('running');
       focusSfx.playStartChime();
 
-      // Re-apply active soundscape mix if any
+      // Re-apply active soundscape mix if any (inside user gesture so Web Audio API unlocks)
+      soundscapeEngine.setMuted(isSoundMuted);
       if (Object.values(soundMix).some((v) => v > 0.01)) {
         soundscapeEngine.applyMix(soundMix);
       }
@@ -833,12 +834,17 @@ export const FocusProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : undefined;
       const nextMix: Record<string, number> = {};
       if (preset) {
+        soundscapeEngine.setMuted(false);
+        setIsSoundMuted(false);
         SOUND_LAYERS.forEach((layer) => {
           const vol = preset.mix[layer.id] ?? 0;
           nextMix[layer.id] = vol;
           soundscapeEngine.setLayerVolume(layer.id, vol);
         });
         setSoundMix(nextMix);
+      } else if (Object.values(soundMix).some((v) => v > 0.01)) {
+        soundscapeEngine.setMuted(isSoundMuted);
+        soundscapeEngine.applyMix(soundMix);
       }
 
       sessionIdRef.current = `ses_${crypto.randomUUID().slice(0, 10)}`;

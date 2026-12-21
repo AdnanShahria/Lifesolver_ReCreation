@@ -20,6 +20,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
 import '../../focus/widgets/study_focus_corner_prompt.dart';
+import '../canvas/handwriting_beautify.dart';
 import '../canvas/paper_pattern_painter.dart';
 import '../canvas/saber_color_utils.dart';
 import '../canvas/shape_detector.dart';
@@ -34,7 +35,9 @@ import '../services/mind_local_cache.dart';
 import '../services/mind_media_sync.dart';
 import '../widgets/floating_canvas_sheet.dart';
 import '../widgets/floating_study_note_panel.dart';
+import '../widgets/mind_tool_icons.dart';
 import '../widgets/mind_ui_library.dart';
+import '../widgets/multi_canvas_markers.dart';
 
 const double _kPageVerticalSpacing = 18.0;
 
@@ -118,7 +121,6 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   // Floating Study Note (MCQ/Cards JSON) & Floating White Canvas overlays
   bool _showFloatingNote = false;
   bool _showFloatingCanvas = false;
-  Offset? _floatingTimerPos;
 
   // Save & UI state
   Timer? _autoSaveTimer;
@@ -919,11 +921,18 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           shapeRadius: detected.radius,
         );
       }
+    } else if (_tool == StudyToolType.highlighter) {
+      finalStroke = HandwritingBeautifier.straightenHighlighter(finished);
+      if (ref.read(mindAutoStraightenProvider)) {
+        finalStroke = _maybeAutoStraightenStroke(finalStroke);
+      }
     } else if (ref.read(mindAutoStraightenProvider) &&
-        (_tool == StudyToolType.highlighter ||
-            _tool == StudyToolType.ballpointPen ||
-            _tool == StudyToolType.pencil)) {
-      finalStroke = _maybeAutoStraightenStroke(finished);
+        (_tool == StudyToolType.ballpointPen || _tool == StudyToolType.pencil)) {
+      finalStroke = HandwritingBeautifier.beautify(
+        _maybeAutoStraightenStroke(finished),
+      );
+    } else if (_tool == StudyToolType.ballpointPen || _tool == StudyToolType.pencil) {
+      finalStroke = HandwritingBeautifier.beautify(finished);
     }
 
     setState(() {
@@ -1220,9 +1229,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     Offset pos, {
     StudyTextBox? existing,
   }) async {
+    final page = _doc.pages[pageIndex];
     final result = await showMindModalSheet<_TextBoxEditResult>(
       themedCtx,
-      builder: (_) => _TextBoxEditorSheet(existing: existing),
+      builder: (_) => _TextBoxEditorSheet(
+        existing: existing,
+        initialX: existing?.x ?? pos.dx,
+        initialY: existing?.y ?? pos.dy,
+        pageWidth: page.width,
+        pageHeight: page.height,
+      ),
     );
     if (!mounted || result == null) return;
 
@@ -1244,11 +1260,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         existing.text = text;
         existing.isBold = result.isBold;
         existing.fontSize = result.fontSize;
+        existing.x = result.x.clamp(0.0, page.width - 80);
+        existing.y = result.y.clamp(0.0, page.height - 40);
       } else {
         final box = StudyTextBox(
           id: DateTime.now().microsecondsSinceEpoch.toString(),
-          x: pos.dx.clamp(24.0, _doc.pages[pageIndex].width - 240),
-          y: pos.dy.clamp(24.0, _doc.pages[pageIndex].height - 80),
+          x: result.x.clamp(0.0, page.width - 80),
+          y: result.y.clamp(0.0, page.height - 40),
           width: 320,
           text: text,
           fontSize: result.fontSize,
@@ -2603,10 +2621,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                               Row(
                                 children: [
                                   Text(
-                                    '${_tool.label} Size (${_activeToolSize.toStringAsFixed(1)})',
+                                    '${_tool.label} Size & Color',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w700,
                                       color: c.textPrimary,
                                     ),
                                   ),
@@ -2622,13 +2640,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   ),
                                 ],
                               ),
-                              Slider(
-                                value: _activeToolSize,
-                                min: _tool == StudyToolType.highlighter ? 12 : 1.5,
-                                max: _tool == StudyToolType.highlighter
-                                    ? 54
-                                    : (_tool == StudyToolType.eraser ? 48 : 22),
-                                activeColor: c.accent,
+                              const SizedBox(height: 8),
+                              ThicknessProgressSlider(
+                                label: '${_tool.label} Thickness',
+                                value: _activeToolSize.clamp(1.0, 100.0),
+                                min: 1.0,
+                                max: 100.0,
+                                isEraser: _tool == StudyToolType.eraser,
+                                color: _tool == StudyToolType.highlighter
+                                    ? _highlighterColor.withSaberInversion(smartInvert)
+                                    : _inkColor.withSaberInversion(smartInvert),
                                 onChanged: (val) {
                                   setState(() {
                                     if (_tool == StudyToolType.highlighter) {
@@ -2641,6 +2662,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   });
                                 },
                               ),
+                              const SizedBox(height: 8),
                               if (_tool != StudyToolType.eraser &&
                                   _tool != StudyToolType.lasso &&
                                   _tool != StudyToolType.pan &&
@@ -2906,32 +2928,49 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       onClose: () => setState(() => _showFloatingCanvas = false),
                     ),
 
-                  // Floating Study Focus Corner Prompt (single unified timer — freely draggable anywhere!)
+                  // Always-accessible Corner Zoom Pill + Unlimited Multi-Canvas & Note Marks
                   Positioned(
-                    left: _floatingTimerPos?.dx,
-                    top: _floatingTimerPos?.dy,
-                    right: _floatingTimerPos == null ? 14 : null,
-                    bottom: _floatingTimerPos == null ? (isWide ? 18 : 76) : null,
-                    child: GestureDetector(
-                      onPanUpdate: (d) {
-                        final size = MediaQuery.sizeOf(context);
-                        final base = _floatingTimerPos ??
-                            Offset(size.width - 240, size.height - (isWide ? 96 : 154));
-                        setState(() {
-                          _floatingTimerPos = Offset(
-                            (base.dx + d.delta.dx).clamp(8.0, (size.width - 96).clamp(8.0, double.infinity)),
-                            (base.dy + d.delta.dy).clamp(40.0, (size.height - 64).clamp(40.0, double.infinity)),
-                          );
-                        });
-                      },
-                      child: StudyFocusCornerPrompt(
-                        studyTitle: _titleController.text.trim().isNotEmpty
-                            ? _titleController.text.trim()
-                            : 'Study Notebook',
-                        mindNoteId: _note.id,
-                        studyKind: 'canvas',
-                        reopenTrigger: _focusPromptTrigger,
-                      ),
+                    left: isWide ? 84 : 12,
+                    bottom: isWide ? 18 : 76,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: isWide ? 420 : (MediaQuery.sizeOf(context).width - 140).clamp(180.0, 320.0),
+                          ),
+                          child: MultiCanvasMarkersBar(
+                            scopeKey: 'pdf_${_note.id}_p${_activePageIndex + 1}',
+                            label: 'P${_activePageIndex + 1}',
+                            dark: studioSurroundDark,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        CornerZoomPill(
+                          zoom: _currentScale,
+                          min: 0.5,
+                          max: 3.5,
+                          step: 0.25,
+                          dark: studioSurroundDark,
+                          onChanged: (target) => _zoomBy(target - _currentScale),
+                          onReset: _resetZoom,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Floating Study Focus Corner Prompt (single unified draggable host in ALL states!)
+                  DraggableFloatingFocusHost(
+                    initialRight: 14,
+                    initialBottom: isWide ? 18 : 76,
+                    child: StudyFocusCornerPrompt(
+                      studyTitle: _titleController.text.trim().isNotEmpty
+                          ? _titleController.text.trim()
+                          : 'Study Notebook',
+                      mindNoteId: _note.id,
+                      studyKind: 'canvas',
+                      reopenTrigger: _focusPromptTrigger,
                     ),
                   ),
                 ],
@@ -4031,11 +4070,40 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    t.icon,
-                    size: 16,
-                    color: isSelected ? c.accent : c.textSecondary,
-                  ),
+                  if (t == StudyToolType.ballpointPen)
+                    MindToolIcon(
+                      kind: 'fountain',
+                      size: 17,
+                      color: isSelected ? c.accent : c.textSecondary,
+                      active: isSelected,
+                    )
+                  else if (t == StudyToolType.pencil)
+                    MindToolIcon(
+                      kind: 'pencil',
+                      size: 17,
+                      color: isSelected ? c.accent : c.textSecondary,
+                      active: isSelected,
+                    )
+                  else if (t == StudyToolType.highlighter)
+                    MindToolIcon(
+                      kind: 'highlighter',
+                      size: 17,
+                      color: isSelected ? c.accent : c.textSecondary,
+                      active: isSelected,
+                    )
+                  else if (t == StudyToolType.eraser)
+                    MindToolIcon(
+                      kind: 'eraser',
+                      size: 17,
+                      color: isSelected ? c.accent : c.textSecondary,
+                      active: isSelected,
+                    )
+                  else
+                    Icon(
+                      t.icon,
+                      size: 16,
+                      color: isSelected ? c.accent : c.textSecondary,
+                    ),
                   if (dotColor != null) ...[
                     const SizedBox(width: 4),
                     Container(
@@ -4626,19 +4694,33 @@ class _TextBoxEditResult {
     this.text = '',
     this.isBold = false,
     this.fontSize = 16,
+    this.x = 60,
+    this.y = 60,
     this.deleted = false,
   });
 
   final String text;
   final bool isBold;
   final double fontSize;
+  final double x;
+  final double y;
   final bool deleted;
 }
 
 class _TextBoxEditorSheet extends StatefulWidget {
-  const _TextBoxEditorSheet({this.existing});
+  const _TextBoxEditorSheet({
+    this.existing,
+    this.initialX = 60,
+    this.initialY = 60,
+    this.pageWidth = 1000,
+    this.pageHeight = 1414,
+  });
 
   final StudyTextBox? existing;
+  final double initialX;
+  final double initialY;
+  final double pageWidth;
+  final double pageHeight;
 
   @override
   State<_TextBoxEditorSheet> createState() => _TextBoxEditorSheetState();
@@ -4648,6 +4730,8 @@ class _TextBoxEditorSheetState extends State<_TextBoxEditorSheet> {
   late final TextEditingController _ctrl;
   late bool _isBold;
   late double _fontSize;
+  late double _posX;
+  late double _posY;
 
   @override
   void initState() {
@@ -4655,6 +4739,8 @@ class _TextBoxEditorSheetState extends State<_TextBoxEditorSheet> {
     _ctrl = TextEditingController(text: widget.existing?.text ?? '');
     _isBold = widget.existing?.isBold ?? false;
     _fontSize = widget.existing?.fontSize ?? 16;
+    _posX = (widget.existing?.x ?? widget.initialX).clamp(0.0, widget.pageWidth - 80);
+    _posY = (widget.existing?.y ?? widget.initialY).clamp(0.0, widget.pageHeight - 40);
   }
 
   @override
@@ -4702,6 +4788,8 @@ class _TextBoxEditorSheetState extends State<_TextBoxEditorSheet> {
                   text: _ctrl.text.trim(),
                   isBold: _isBold,
                   fontSize: _fontSize,
+                  x: _posX,
+                  y: _posY,
                 ),
               ),
             ),
@@ -4752,6 +4840,71 @@ class _TextBoxEditorSheetState extends State<_TextBoxEditorSheet> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          // X/Y Axis Position Ratio Controls + live mini preview
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: c.bgSecondary,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.borderButton),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: c.accent.withValues(alpha: 0.5)),
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: ((_posX / widget.pageWidth) * 34).clamp(0.0, 32.0),
+                        top: ((_posY / widget.pageHeight) * 52).clamp(0.0, 50.0),
+                        child: Container(
+                          width: 10,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: c.accent,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'X Axis: ${((_posX / widget.pageWidth) * 100).round()}% · Y Axis: ${((_posY / widget.pageHeight) * 100).round()}%',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.accent),
+                      ),
+                      Slider(
+                        value: _posX,
+                        min: 0,
+                        max: math.max(10.0, widget.pageWidth - 80),
+                        activeColor: c.accent,
+                        onChanged: (v) => setState(() => _posX = v),
+                      ),
+                      Slider(
+                        value: _posY,
+                        min: 0,
+                        max: math.max(10.0, widget.pageHeight - 40),
+                        activeColor: c.cyan,
+                        onChanged: (v) => setState(() => _posY = v),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

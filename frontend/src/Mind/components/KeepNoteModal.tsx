@@ -30,6 +30,8 @@ import type {
   UpdateNoteInput,
 } from '../types';
 import { NOTE_COLOR_STYLES, getNoteColorStyle } from '../types';
+import { CornerZoomPill } from './MindToolIcons';
+import { MultiCanvasMarkers } from './MultiCanvasMarkers';
 
 interface KeepNoteModalProps {
   isOpen: boolean;
@@ -79,6 +81,7 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
   const [showTagInput, setShowTagInput] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const [noteZoom, setNoteZoom] = useState(1);
 
   const initialSnapshotRef = useRef<string>('');
   const newCheckInputRef = useRef<HTMLInputElement | null>(null);
@@ -477,7 +480,28 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-2.5 space-y-3.5 custom-scrollbar">
+        <div className="relative flex-1 overflow-y-auto px-5 py-2.5 space-y-3.5 custom-scrollbar">
+          {/* Unlimited Multi-Canvas & Rounded Note Markers on every Note page */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <MultiCanvasMarkers
+              scopeKey={`note:${noteId || note?.id || 'draft'}`}
+              label="Marks"
+              compact
+            />
+            <CornerZoomPill
+              zoom={noteZoom}
+              min={0.75}
+              max={2.0}
+              step={0.15}
+              onChange={setNoteZoom}
+              onFit={() => setNoteZoom(1)}
+            />
+          </div>
+
+          <div
+            style={{ fontSize: `${Math.round(noteZoom * 100)}%` }}
+            className="space-y-3.5 transition-all duration-100"
+          >
           {noteType === 'checklist' && (
             <div className="space-y-2">
               {/* Active Unchecked Checklist Items */}
@@ -557,6 +581,7 @@ export const KeepNoteModal: React.FC<KeepNoteModalProps> = ({
             rows={noteType === 'checklist' ? 3 : 8}
             className="w-full resize-none bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 leading-relaxed dark:text-slate-100 dark:placeholder:text-slate-500"
           />
+          </div>
 
           {/* Tags Chips */}
           {(tags.length > 0 || showTagInput) && (

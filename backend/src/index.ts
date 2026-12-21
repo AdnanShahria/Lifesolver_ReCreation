@@ -175,7 +175,15 @@ app.get('/api/system/download-apk', async (c) => {
   if (!c.env.R2_BUCKET) {
     return c.json({ success: false, error: 'R2 storage not configured' }, 503);
   }
-  const obj = await c.env.R2_BUCKET.get('releases/lifesolver-latest.apk');
+  const abiParam = (c.req.query('abi') || '').trim().toLowerCase();
+  const preferredKey =
+    abiParam === 'armeabi-v7a' || abiParam === 'arm32'
+      ? 'releases/lifesolver-armeabi-v7a.apk'
+      : 'releases/lifesolver-latest.apk';
+  let obj = await c.env.R2_BUCKET.get(preferredKey);
+  if (!obj && preferredKey !== 'releases/lifesolver-latest.apk') {
+    obj = await c.env.R2_BUCKET.get('releases/lifesolver-latest.apk');
+  }
   if (!obj) {
     return c.json({ success: false, error: 'APK not uploaded yet' }, 404);
   }

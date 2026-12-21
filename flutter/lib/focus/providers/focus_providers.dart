@@ -14,6 +14,7 @@ import '../models/focus_settings.dart';
 import '../models/focus_stats.dart';
 import '../models/focus_timer.dart';
 import '../services/focus_api_service.dart';
+import '../services/focus_audio_engine.dart';
 import '../services/focus_sfx.dart';
 
 String formatTodayIsoDate([DateTime? date]) {
@@ -826,6 +827,7 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
     );
 
     FocusSfx.instance.playStartChime();
+    unawaited(FocusAudioEngine.instance.applyMix(state.soundMix, muted: state.isSoundMuted));
     _startTicker();
     _scheduleAutoFullscreenIfEnabled();
 
@@ -890,6 +892,7 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
     );
 
     FocusSfx.instance.playStartChime();
+    unawaited(FocusAudioEngine.instance.applyMix(nextMix, muted: state.isSoundMuted));
     _startTicker();
     _scheduleAutoFullscreenIfEnabled();
 
@@ -914,6 +917,7 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
       strictModeGraceWarning: false,
     );
     FocusSfx.instance.playStopThud();
+    unawaited(FocusAudioEngine.instance.setMuted(true));
     unawaited(_pushServerActiveState(
       EnginePhase.paused,
       pausedAtIso: _pausedAt!.toUtc().toIso8601String(),
@@ -928,6 +932,7 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
     }
     state = state.copyWith(phase: EnginePhase.running);
     FocusSfx.instance.playPop(positive: true);
+    unawaited(FocusAudioEngine.instance.setMuted(state.isSoundMuted));
     _startTicker();
     _scheduleAutoFullscreenIfEnabled();
     unawaited(_pushServerActiveState(EnginePhase.running, pausedAtIso: null));
@@ -965,6 +970,7 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
       final savedSoundMix = Map<String, double>.from(state.soundMix);
 
       _stopTicker();
+      unawaited(FocusAudioEngine.instance.stopAll());
       _autoFullscreenTimer?.cancel();
       _strictAwayTimer?.cancel();
       _strictAwayTimer = null;
@@ -1187,6 +1193,7 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
     final next = Map<String, double>.from(state.soundMix);
     next[layerId] = volume.clamp(0.0, 1.0);
     state = state.copyWith(soundMix: next);
+    unawaited(FocusAudioEngine.instance.applyMix(next, muted: state.isSoundMuted));
   }
 
   void applySoundPreset(Map<String, double> preset) {
@@ -1196,12 +1203,14 @@ class FocusEngineNotifier extends Notifier<FocusEngineState>
     }
     state = state.copyWith(soundMix: next);
     FocusSfx.instance.playPop(positive: true);
+    unawaited(FocusAudioEngine.instance.applyMix(next, muted: state.isSoundMuted));
   }
 
   void toggleSoundMute() {
     final next = !state.isSoundMuted;
     state = state.copyWith(isSoundMuted: next);
     FocusSfx.instance.playPop(positive: !next);
+    unawaited(FocusAudioEngine.instance.setMuted(next));
   }
 
   Future<void> saveDefaultSoundMix() async {

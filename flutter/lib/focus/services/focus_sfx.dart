@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
+import 'focus_audio_engine.dart';
 
 /// Tactile micro-SFX and haptic feedback coordinator for Focus OS.
-/// Uses Flutter's built-in [HapticFeedback] & [SystemSound] gated by `settings.uiSfxEnabled`.
+/// Uses Flutter's built-in [HapticFeedback] + native Android [FocusAudioEngine]
+/// chimes gated by `settings.uiSfxEnabled`.
 class FocusSfx {
   FocusSfx._();
 
@@ -17,15 +19,17 @@ class FocusSfx {
   void playTick() {
     if (!_enabled) return;
     HapticFeedback.selectionClick();
+    FocusAudioEngine.instance.playChime('tick');
   }
 
   void playPop({bool positive = true}) {
     if (!_enabled) return;
     if (positive) {
       HapticFeedback.lightImpact();
-      SystemSound.play(SystemSoundType.click);
+      FocusAudioEngine.instance.playChime('pop');
     } else {
       HapticFeedback.selectionClick();
+      FocusAudioEngine.instance.playChime('tick');
     }
   }
 
@@ -37,17 +41,18 @@ class FocusSfx {
   void playStartChime() {
     if (!_enabled) return;
     HapticFeedback.mediumImpact();
-    SystemSound.play(SystemSoundType.click);
+    FocusAudioEngine.instance.playChime('start');
   }
 
   void playCompleteChime() {
     if (!_enabled) return;
     HapticFeedback.mediumImpact();
-    SystemSound.play(SystemSoundType.click);
+    FocusAudioEngine.instance.playChime('complete');
   }
 
   void playStopThud() {
     if (!_enabled) return;
     HapticFeedback.heavyImpact();
+    FocusAudioEngine.instance.playChime('stop');
   }
 }

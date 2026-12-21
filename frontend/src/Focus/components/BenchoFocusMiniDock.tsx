@@ -54,6 +54,10 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
     }
     return null;
   });
+  const positionRef = useRef<{ x: number; y: number } | null>(position);
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
   const [isDragging, setIsDragging] = useState(false);
 
   const clampPosition = useCallback((x: number, y: number) => {
@@ -98,7 +102,9 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
-    setPosition(clampPosition(d.origX + dx, d.origY + dy));
+    const nextPos = clampPosition(d.origX + dx, d.origY + dy);
+    positionRef.current = nextPos;
+    setPosition(nextPos);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -111,9 +117,9 @@ export const BenchoFocusMiniDock: React.FC<{ activeFocusView?: string }> = ({ ac
     } catch {
       // ignore
     }
-    if (d.moved && position) {
+    if (d.moved && positionRef.current) {
       try {
-        localStorage.setItem(MINI_DOCK_POS_KEY, JSON.stringify(position));
+        localStorage.setItem(MINI_DOCK_POS_KEY, JSON.stringify(positionRef.current));
       } catch {
         // ignore
       }
