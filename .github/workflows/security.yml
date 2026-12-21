@@ -67,3 +67,30 @@ jobs:
         uses: github/codeql-action/analyze@v3
         with:
           category: '/language:javascript-typescript'
+
+  appsec-hardening-gate:
+    name: AppSec & CI/CD Hardening Gate (claude-red)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - name: Setup Node.js (22.x)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Automated claude-red Security Gate
+        run: pnpm security:audit
+
+      - name: Run AST Tenant-Isolation & Auth Guard
+        run: pnpm check:isolation

@@ -16,6 +16,9 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: read
+
 jobs:
   verify-and-sync-db:
     name: Verify Schema & Sync D1 / Turso

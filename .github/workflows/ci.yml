@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-typecheck:
     name: Lint & Typecheck
@@ -62,3 +65,7 @@ jobs:
 
       - name: Build Monorepo (Turbo)
         run: pnpm build
+
+      - name: Verify Cloudflare Worker Bundle (Dry Run)
+        working-directory: backend
+        run: npx wrangler deploy --dry-run --outdir=.wrangler/dry-run

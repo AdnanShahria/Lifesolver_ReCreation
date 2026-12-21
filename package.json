@@ -23,6 +23,7 @@
     "build:extension": "pnpm --filter @lifesolver/extension build",
     "check": "turbo run check",
     "check:isolation": "node scripts/check-tenant-isolation.mjs",
+    "security:audit": "node scripts/security-audit-gate.mjs",
     "version:bump": "node scripts/version-bump.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
