@@ -11,7 +11,7 @@ import '../models/mind_enums.dart';
 import '../models/note_folder.dart';
 import '../models/note_item.dart';
 import '../providers/mind_providers.dart';
-import '../services/mind_share_service.dart';
+import 'mind_share_sheet.dart';
 
 const Color _kExplorerActiveBlue = Color(0xFF1D63FF);
 
@@ -934,30 +934,18 @@ class _MindFoldersDrawerState extends ConsumerState<MindFoldersDrawer> {
                               widget.onAddMcqToFolder!(f);
                             },
                       onDeleteFolder: (f) => _confirmDeleteFolder(context, f),
-                      onShareFolder: (f) async {
-                        final ok = await MindShareService.shareFolder(
-                          folder: f,
-                          allFolders: folders,
-                          allNotes: treeNotes,
-                        );
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not share folder on this device.'),
-                            ),
-                          );
-                        }
-                      },
-                      onShareNote: (n) async {
-                        final ok = await MindShareService.shareNote(n);
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not share file on this device.'),
-                            ),
-                          );
-                        }
-                      },
+                      onShareFolder: (f) => showMindShareSheet(
+                        context,
+                        folder: f,
+                        allFolders: folders,
+                        allNotes: treeNotes,
+                      ),
+                      onShareNote: (n) => showMindShareSheet(
+                        context,
+                        note: n,
+                        allFolders: folders,
+                        allNotes: treeNotes,
+                      ),
                     ),
 
                   if (rootFolders.isEmpty)

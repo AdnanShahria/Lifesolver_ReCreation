@@ -633,4 +633,49 @@ class MindApiService {
       },
     );
   }
+
+  // ── Snapshot Share to Another LifeSolver Account ──────────────────
+
+  Future<List<Map<String, dynamic>>> lookupShareUsers(String query) {
+    return ApiClient.request(
+      () => _dio.get(
+        '/api/mind/share/lookup',
+        queryParameters: {'q': query.trim()},
+      ),
+      (data) {
+        final map = _asMap(data);
+        final raw = map['users'] as List<dynamic>? ?? const [];
+        return raw
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> shareNoteSnapshot({
+    required String noteId,
+    required String recipientUserId,
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/share/note/$noteId',
+        data: {'recipientUserId': recipientUserId},
+      ),
+      (data) => _asMap(data),
+    );
+  }
+
+  Future<Map<String, dynamic>> shareFolderSnapshot({
+    required String folderId,
+    required String recipientUserId,
+  }) {
+    return ApiClient.request(
+      () => _dio.post(
+        '/api/mind/share/folder/$folderId',
+        data: {'recipientUserId': recipientUserId},
+      ),
+      (data) => _asMap(data),
+    );
+  }
 }
