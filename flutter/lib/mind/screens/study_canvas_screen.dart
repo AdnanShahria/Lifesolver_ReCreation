@@ -181,6 +181,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _previousThemeMode ??= ref.read(financeThemeModeProvider);
+      if (ref.read(financeThemeModeProvider) != ThemeMode.dark) {
+        unawaited(ref.read(financeThemeModeProvider.notifier).setMode(ThemeMode.dark));
+      }
       if (_note.canvasData != null && _note.canvasData!.containsKey('darkPaper')) {
         ref.read(mindSmartInvertProvider.notifier).state = _doc.darkPaper;
       }
@@ -310,12 +314,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     _autoSaveTimer?.cancel();
     _cloudSyncTimer?.cancel();
     _rightToolsCollapseTimer?.cancel();
-    if (_focusMode) {
-      final focusNotifier = ref.read(mindFocusModeActiveProvider.notifier);
-      final themeNotifier = ref.read(financeThemeModeProvider.notifier);
-      final prevTheme = _previousThemeMode;
+    final prevTheme = _previousThemeMode;
+    final focusNotifier = ref.read(mindFocusModeActiveProvider.notifier);
+    final themeNotifier = ref.read(financeThemeModeProvider.notifier);
+    final wasFocusMode = _focusMode;
+    if (wasFocusMode || prevTheme != null) {
       Future.microtask(() {
-        focusNotifier.state = false;
+        if (wasFocusMode) focusNotifier.state = false;
         if (prevTheme != null) {
           unawaited(themeNotifier.setMode(prevTheme));
         }
@@ -456,7 +461,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     });
 
     if (entering) {
-      _previousThemeMode = ref.read(financeThemeModeProvider);
+      _previousThemeMode ??= ref.read(financeThemeModeProvider);
       ref.read(mindFocusModeActiveProvider.notifier).state = true;
       unawaited(ref.read(financeThemeModeProvider.notifier).setMode(ThemeMode.dark));
       final focusState = ref.read(focusEngineProvider);
@@ -474,18 +479,15 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     } else {
       _rightToolsCollapseTimer?.cancel();
       ref.read(mindFocusModeActiveProvider.notifier).state = false;
-      final prevTheme = _previousThemeMode;
-      _previousThemeMode = null;
-      if (prevTheme != null) {
-        unawaited(ref.read(financeThemeModeProvider.notifier).setMode(prevTheme));
-      }
+      // Keep dark mode active while the note itself stays open;
+      // _previousThemeMode is restored when the note is closed.
     }
     _transformCtrl.value = Matrix4.identity();
   }
 
   void _setZoomScale(double targetScale) {
     HapticFeedback.selectionClick();
-    final next = targetScale.clamp(0.45, 4.5);
+    final next = targetScale.clamp(0.25, 8.0);
     if ((next - 1.0).abs() < 0.03) {
       _transformCtrl.value = Matrix4.identity();
       return;
@@ -764,6 +766,41 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       return;
     }
 
+    final pos = event.localPosition;
+    // Simple circular C (Canvas) / N (Note) pin placement mode:
+    // MUST run before _shouldHandleDraw so finger OR stylus can always drop pins
+    // in both normal mode and focus mode regardless of Smart Auto / Pan tool.
+    if (_pendingPinKind != null) {
+      _drawingPointerId = null;
+      final kind = _pendingPinKind!;
+      final isCanvas = kind == 'canvas';
+      final pin = StudyCommentPin(
+        id: 'pin_${DateTime.now().microsecondsSinceEpoch}',
+        x: pos.dx.clamp(24.0, _doc.pages[pageIndex].width - 24.0),
+        y: pos.dy.clamp(24.0, _doc.pages[pageIndex].height - 24.0),
+        text: isCanvas ? '[[PIN:canvas]]' : '[[PIN:note]]',
+        colorValue: isCanvas ? 0xFF06B6D4 : 0xFFF59E0B,
+        createdAt: DateTime.now().toIso8601String(),
+      );
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _doc.pages[pageIndex].comments.add(pin);
+        _pendingPinKind = null;
+      });
+      _scheduleAutoSave();
+      ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1400),
+          content: Text(
+            isCanvas
+                ? 'Canvas (C) pin placed · drag to reposition'
+                : 'Note (N) pin placed · drag to reposition',
+          ),
+        ),
+      );
+      return;
+    }
+
     if (!_shouldHandleDraw(event, stylusOnly)) return;
 
     _drawingPointerId = event.pointer;
@@ -774,43 +811,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       });
     }
 
-    final pos = event.localPosition;
     final pressure =
         event.pressureMin < event.pressureMax && event.pressure > 0
             ? event.pressure
             : null;
-
-    // Simple circular C (Canvas) / N (Note) pin placement mode
-    if (_pendingPinKind != null) {
-      _drawingPointerId = null;
-      final kind = _pendingPinKind!;
-      final isCanvas = kind == 'canvas';
-      final pin = StudyCommentPin(
-        id: 'pin_${DateTime.now().microsecondsSinceEpoch}',
-        x: pos.dx,
-        y: pos.dy,
-        text: isCanvas ? '[[PIN:canvas]]' : '[[PIN:note]]',
-        colorValue: isCanvas ? 0xFF06B6D4 : 0xFFF59E0B,
-        createdAt: DateTime.now().toIso8601String(),
-      );
-      setState(() {
-        _doc.pages[pageIndex].comments.add(pin);
-        _pendingPinKind = null;
-      });
-      _scheduleAutoSave();
-      HapticFeedback.mediumImpact();
-      ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
-        SnackBar(
-          duration: const Duration(milliseconds: 1600),
-          content: Text(
-            isCanvas
-                ? 'Placed C (Canvas) pin on Page ${pageIndex + 1} · Tap it anytime to open'
-                : 'Placed N (Note) pin on Page ${pageIndex + 1} · Tap it anytime to open',
-          ),
-        ),
-      );
-      return;
-    }
 
     if (_tool == StudyToolType.comment) {
       _drawingPointerId = null;
@@ -2761,12 +2765,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   onPointerCancel: _onGlobalPointerUpOrCancel,
                                   child: InteractiveViewer(
                                     transformationController: _transformCtrl,
-                                    minScale: 0.55,
-                                    maxScale: 4.5,
-                                    boundaryMargin: const EdgeInsets.symmetric(
-                                      horizontal: 96,
-                                      vertical: 20,
-                                    ),
+                                    minScale: 0.25,
+                                    maxScale: 8.0,
+                                    boundaryMargin: const EdgeInsets.all(double.infinity),
+                                    clipBehavior: Clip.none,
                                     panEnabled: allowPanOrScroll,
                                     scaleEnabled: true,
                                     child: SingleChildScrollView(
@@ -3072,15 +3074,22 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                   // Y on left/right), auto-collapses into a glowing dot after 10s idle!
                   Positioned.fill(
                     child: SmartDraggableToolbarHost(
+                      key: ValueKey('primary_toolbar_$_focusMode'),
                       initialEdge: ToolbarDockEdge.top,
                       initialOffsetRatio: 0.5,
                       topSafePadding: _focusMode ? 12 : (isWide ? 60 : 54),
                       bottomSafePadding: 14,
                       sideSafePadding: 10,
                       isDark: studioSurroundDark,
-                      dotIcon: LucideIcons.shieldCheck,
-                      dotTooltip: 'Show Quick Controls (Pen & Palm Guard)',
-                      accentColor: c.emerald,
+                      dotIcon: inputMode == StudyInputMode.smartAuto
+                          ? LucideIcons.sparkles
+                          : LucideIcons.shieldCheck,
+                      dotTooltip: inputMode == StudyInputMode.smartAuto
+                          ? 'Show Smart Auto & Quick Controls'
+                          : 'Show Quick Controls (Pen & Palm Guard)',
+                      accentColor: inputMode == StudyInputMode.smartAuto
+                          ? (stylusDetected ? c.emerald : c.cyan)
+                          : c.emerald,
                       autoCollapseAfter: const Duration(seconds: 10),
                       collapsedDotSize: 34,
                       builder: (ctx, axis, isExpanded, onInteract) {
@@ -3132,10 +3141,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                   // dragged to the top or bottom edges!
                   Positioned.fill(
                     child: SmartDraggableToolbarHost(
-                      initialEdge: ToolbarDockEdge.left,
-                      initialOffsetRatio: 0.45,
-                      topSafePadding: _focusMode ? 12 : (isWide ? 60 : 54),
-                      bottomSafePadding: 14,
+                      key: ValueKey('secondary_toolbar_$_focusMode'),
+                      initialEdge: _focusMode
+                          ? ToolbarDockEdge.bottom
+                          : ToolbarDockEdge.left,
+                      initialOffsetRatio: _focusMode ? 0.5 : 0.45,
+                      topSafePadding: _focusMode ? 58 : (isWide ? 60 : 54),
+                      bottomSafePadding: _focusMode ? 16 : 14,
                       sideSafePadding: 10,
                       isDark: studioSurroundDark,
                       dotIcon: LucideIcons.penTool,
@@ -3296,13 +3308,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                 child: GlassmorphicToolbarSurface(
                                   isDark: studioSurroundDark,
                                   borderRadius: 999,
-                                  padding: const EdgeInsets.all(10),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
                                   accentBorderColor: const Color(0xFF06B6D4).withValues(alpha: 0.65),
                                   child: const Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(LucideIcons.plus, size: 15, color: Colors.cyanAccent),
-                                      SizedBox(width: 2),
+                                      Icon(LucideIcons.penTool, size: 14, color: Colors.cyanAccent),
+                                      SizedBox(width: 5),
                                       Icon(LucideIcons.stickyNote, size: 14, color: Colors.amberAccent),
                                     ],
                                   ),
@@ -3313,20 +3328,69 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  // 1. Zoom pill (above Canvas & Notes)
-                                  if (!_focusMode) ...[
-                                    CornerZoomPill(
-                                      zoom: _currentScale,
-                                      min: 0.5,
-                                      max: 3.5,
-                                      step: 0.25,
-                                      dark: studioSurroundDark,
-                                      onChanged: (target) =>
-                                          _zoomBy(target - _currentScale),
-                                      onReset: _resetZoom,
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
+                                  // 1. Zoom pill + custom zoom trigger (visible in BOTH normal & focus mode)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Tooltip(
+                                        message: 'Custom Zoom',
+                                        child: Material(
+                                          color: const Color(0xD90F172A),
+                                          borderRadius: BorderRadius.circular(999),
+                                          elevation: 5,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(999),
+                                            onTap: () {
+                                              _touchRightTools();
+                                              _showCustomZoomSheet(themedCtx, c: c);
+                                            },
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 7,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    LucideIcons.scanSearch,
+                                                    size: 13,
+                                                    color: c.cyan,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    '${(_currentScale * 100).round()}%',
+                                                    style: FinanceTypography.mono(
+                                                      fontSize: 10.5,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      CornerZoomPill(
+                                        zoom: _currentScale,
+                                        min: 0.25,
+                                        max: 8.0,
+                                        step: 0.25,
+                                        dark: studioSurroundDark,
+                                        onChanged: (target) {
+                                          _touchRightTools();
+                                          _setZoomScale(target);
+                                        },
+                                        onReset: () {
+                                          _touchRightTools();
+                                          _showCustomZoomSheet(themedCtx, c: c);
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
                                   // 2. Canvas pill + Place C pin button
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -3848,36 +3912,124 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     }
 
     return [
-      quickBtn(
-        icon: modeIcon,
-        tooltip: inputMode == StudyInputMode.smartAuto
-            ? 'Smart Auto (${stylusDetected ? "Stylus Linked" : "Auto Ready"}) · hold 3s for info'
-            : 'Input: ${inputMode.label} (tap to cycle · hold 3s for info)',
-        active: true,
-        activeColor: modeColor,
-        showStylusBadge: inputMode == StudyInputMode.smartAuto && stylusDetected,
-        info: primaryGuideItems[0],
-        onTap: () {
-          final next = switch (inputMode) {
-            StudyInputMode.smartAuto => StudyInputMode.stylus,
-            StudyInputMode.stylus => StudyInputMode.universal,
-            StudyInputMode.universal => StudyInputMode.touch,
-            StudyInputMode.touch => StudyInputMode.smartAuto,
-          };
-          ref.read(mindInputModeProvider.notifier).state = next;
-          ref.read(mindStylusOnlyProvider.notifier).state =
-              next == StudyInputMode.stylus;
-          ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
-            SnackBar(
-              duration: const Duration(milliseconds: 1600),
-              content: Text(
-                next == StudyInputMode.smartAuto
-                    ? 'Smart Auto: ${stylusDetected ? "Active stylus linked · Finger scrolls" : "Waiting for stylus · Universal Guard active"}'
-                    : '${next.label}: ${next.subtitle}',
-              ),
-            ),
+      _ToolbarHoldInfoWrapper(
+        onHoldInfo: () {
+          onInteract?.call();
+          _showToolbarFeatureInfoDialog(
+            themedCtx,
+            c: c,
+            item: primaryGuideItems[0],
+            toolbarTitle: 'Primary Toolbar Guide',
+            allItems: primaryGuideItems,
           );
         },
+        child: Tooltip(
+          message: inputMode == StudyInputMode.smartAuto
+              ? 'Smart Auto ON (${stylusDetected ? "Stylus Linked" : "Auto Ready"}) · tap to cycle · hold 3s for info'
+              : 'Input: ${inputMode.label} (tap to cycle · hold 3s for info)',
+          child: TdPressable(
+            onTap: () {
+              onInteract?.call();
+              final next = switch (inputMode) {
+                StudyInputMode.smartAuto => StudyInputMode.stylus,
+                StudyInputMode.stylus => StudyInputMode.universal,
+                StudyInputMode.universal => StudyInputMode.touch,
+                StudyInputMode.touch => StudyInputMode.smartAuto,
+              };
+              ref.read(mindInputModeProvider.notifier).state = next;
+              ref.read(mindStylusOnlyProvider.notifier).state =
+                  next == StudyInputMode.stylus;
+              ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
+                SnackBar(
+                  duration: const Duration(milliseconds: 1600),
+                  content: Text(
+                    next == StudyInputMode.smartAuto
+                        ? 'Smart Auto: ${stylusDetected ? "Active stylus linked · Finger scrolls" : "Waiting for stylus · Universal Guard active"}'
+                        : '${next.label}: ${next.subtitle}',
+                  ),
+                ),
+              );
+            },
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  height: isVertical ? null : 30,
+                  width: isVertical ? 34 : null,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isVertical ? 2 : 8,
+                    vertical: isVertical ? 5 : 0,
+                  ),
+                  margin: isVertical
+                      ? const EdgeInsets.symmetric(vertical: 1.5)
+                      : const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: modeColor.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: modeColor.withValues(alpha: 0.65),
+                      width: 1.1,
+                    ),
+                  ),
+                  child: isVertical
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(modeIcon, size: 13.5, color: modeColor),
+                            const SizedBox(height: 1),
+                            Text(
+                              inputMode == StudyInputMode.smartAuto
+                                  ? 'AUTO'
+                                  : (inputMode == StudyInputMode.stylus
+                                      ? 'PEN'
+                                      : (inputMode == StudyInputMode.universal
+                                          ? 'GRD'
+                                          : 'HND')),
+                              style: TextStyle(
+                                fontSize: 7,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                                color: modeColor,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(modeIcon, size: 13.5, color: modeColor),
+                            const SizedBox(width: 4),
+                            Text(
+                              inputMode == StudyInputMode.smartAuto
+                                  ? 'Auto'
+                                  : inputMode.label.split(' ').first,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: modeColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+                if (inputMode == StudyInputMode.smartAuto && stylusDetected)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: c.emerald,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.black, width: 1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
       quickBtn(
         icon: smartInvert ? LucideIcons.stickyNote : LucideIcons.fileText,
@@ -4087,6 +4239,12 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         description: 'Access extra tools like Fountain Pen, Pencil, Laser Pointer, Shapes, Comment Pins, Images, and PDFs.',
         accent: c.cyan,
       ),
+      _ToolbarFeatureInfo(
+        icon: LucideIcons.sparkles,
+        title: 'Smart Auto Mode',
+        description: 'Automatically detects an active stylus. When connected, stylus writes/highlights/edits while fingers scroll and pan automatically without toggling tools.',
+        accent: c.cyan,
+      ),
     ];
 
     Widget wrapHold(_ToolbarFeatureInfo info, Widget child) {
@@ -4164,7 +4322,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           ),
       ]),
       divider,
-      // Group 3: Canvas / Selection tools (Text, Lasso, Pan)
+      // Group 3: Canvas / Selection tools (Text, Lasso, Pan) + Smart Auto
       groupShell([
         for (final t in canvasTools)
           wrapHold(
@@ -4178,6 +4336,100 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
               onInteract: onInteract,
             ),
           ),
+        Builder(
+          builder: (_) {
+            final curMode = ref.watch(mindInputModeProvider);
+            final stylusLinked = ref.watch(mindActiveStylusDetectedProvider);
+            final isSmart = curMode == StudyInputMode.smartAuto;
+            final color = isSmart
+                ? (stylusLinked ? c.emerald : c.cyan)
+                : c.textSecondary;
+            return wrapHold(
+              secondaryGuideItems[9],
+              Tooltip(
+                message: isSmart
+                    ? 'Smart Auto ON (${stylusLinked ? "Stylus Linked" : "Auto Ready"}) · hold 3s for info'
+                    : 'Enable Smart Auto (Pen draws · Finger scrolls)',
+                child: TdPressable(
+                  onTap: () {
+                    onInteract?.call();
+                    final next = isSmart
+                        ? StudyInputMode.universal
+                        : StudyInputMode.smartAuto;
+                    ref.read(mindInputModeProvider.notifier).state = next;
+                    ref.read(mindStylusOnlyProvider.notifier).state = false;
+                    ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
+                      SnackBar(
+                        duration: const Duration(milliseconds: 1500),
+                        content: Text(
+                          next == StudyInputMode.smartAuto
+                              ? 'Smart Auto ON: ${stylusLinked ? "Stylus draws/edits · Finger scrolls" : "Auto-ready (palm guard active)"}'
+                              : 'Smart Auto OFF · Universal Guard active',
+                        ),
+                      ),
+                    );
+                  },
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: isExpanded ? 30 : 28,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        margin: isVertical
+                            ? const EdgeInsets.symmetric(vertical: 1.5)
+                            : const EdgeInsets.symmetric(horizontal: 1.5),
+                        decoration: BoxDecoration(
+                          color: isSmart
+                              ? color.withValues(alpha: 0.22)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: isSmart
+                              ? Border.all(
+                                  color: color.withValues(alpha: 0.60),
+                                )
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.sparkles,
+                              size: 13.5,
+                              color: color,
+                            ),
+                            Text(
+                              'AUTO',
+                              style: TextStyle(
+                                fontSize: 6.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                                color: color,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isSmart && stylusLinked)
+                        Positioned(
+                          right: 1,
+                          top: 1,
+                          child: Container(
+                            width: 6.5,
+                            height: 6.5,
+                            decoration: BoxDecoration(
+                              color: c.emerald,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.black, width: 1),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ]),
       divider,
       // Group 4: More Tools & Insert + Info Guide
@@ -5240,6 +5492,151 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         ),
       ),
     );
+  }
+
+  void _showCustomZoomSheet(
+    BuildContext themedCtx, {
+    required FinanceColors c,
+  }) {
+    final pctCtrl = TextEditingController(
+      text: '${(_currentScale * 100).round()}',
+    );
+    double tempScale = _currentScale.clamp(0.25, 8.0);
+    const presets = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0];
+
+    showMindModalSheet<void>(
+      themedCtx,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (_, setSheet) => FinanceModalSheet(
+          title: 'Custom Zoom',
+          titleLeading: Icon(LucideIcons.scanSearch, size: 18, color: c.cyan),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Slider(
+                      value: tempScale,
+                      min: 0.25,
+                      max: 8.0,
+                      divisions: 155,
+                      label: '${(tempScale * 100).round()}%',
+                      onChanged: (v) {
+                        setSheet(() {
+                          tempScale = v;
+                          pctCtrl.text = '${(v * 100).round()}';
+                        });
+                        _setZoomScale(v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 72,
+                    child: TextField(
+                      controller: pctCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        suffixText: '%',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                      ),
+                      onSubmitted: (raw) {
+                        final parsed = double.tryParse(raw.trim());
+                        if (parsed == null) return;
+                        final clamped = (parsed / 100.0).clamp(0.25, 8.0);
+                        setSheet(() => tempScale = clamped);
+                        _setZoomScale(clamped);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final p in presets)
+                    TdPressable(
+                      onTap: () {
+                        setSheet(() {
+                          tempScale = p;
+                          pctCtrl.text = '${(p * 100).round()}';
+                        });
+                        _setZoomScale(p);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (tempScale - p).abs() < 0.03
+                              ? c.cyan.withValues(alpha: 0.22)
+                              : c.bgSecondary,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: (tempScale - p).abs() < 0.03
+                                ? c.cyan
+                                : c.borderButton,
+                          ),
+                        ),
+                        child: Text(
+                          '${(p * 100).round()}%',
+                          style: FinanceTypography.mono(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: (tempScale - p).abs() < 0.03
+                                ? c.cyan
+                                : c.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        setSheet(() {
+                          tempScale = 1.0;
+                          pctCtrl.text = '100';
+                        });
+                        _resetZoom();
+                      },
+                      icon: const Icon(LucideIcons.rotateCcw, size: 15),
+                      label: const Text('Reset 100%'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        final parsed = double.tryParse(pctCtrl.text.trim());
+                        if (parsed != null) {
+                          _setZoomScale((parsed / 100.0).clamp(0.25, 8.0));
+                        }
+                        Navigator.of(sheetCtx).pop();
+                      },
+                      child: const Text('Apply'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(pctCtrl.dispose);
   }
 
   void _showToolbarFeatureInfoDialog(

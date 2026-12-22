@@ -496,34 +496,12 @@ class _CollapsedToolbarDot extends StatelessWidget {
           child: SizedBox(
             width: size,
             height: size,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: accentColor,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: accentColor.withValues(alpha: 0.75),
-                        blurRadius: 8,
-                        spreadRadius: 1,
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  right: 4,
-                  bottom: 4,
-                  child: Icon(
-                    icon,
-                    size: 9,
-                    color: isDark ? Colors.white70 : Colors.black54,
-                  ),
-                ),
-              ],
+            child: Center(
+              child: Icon(
+                icon,
+                size: size * 0.48,
+                color: accentColor,
+              ),
             ),
           ),
         ),

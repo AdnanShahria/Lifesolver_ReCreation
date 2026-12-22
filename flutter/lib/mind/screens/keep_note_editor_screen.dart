@@ -70,6 +70,7 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
   double _noteZoom = 1.0;
   Timer? _autoSaveTimer;
   String _voicePrefix = '';
+  ThemeMode? _previousThemeMode;
 
   Brightness? _cachedBrightness;
   ThemeData? _cachedTheme;
@@ -94,6 +95,15 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
         openNoteType: _note.noteType.apiValue,
       );
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _previousThemeMode ??= ref.read(financeThemeModeProvider);
+      if (ref.read(financeThemeModeProvider) != ThemeMode.dark) {
+        unawaited(
+          ref.read(financeThemeModeProvider.notifier).setMode(ThemeMode.dark),
+        );
+      }
+    });
     _titleCtrl = TextEditingController(text: _note.title)
       ..addListener(_markDirty);
     _contentCtrl = TextEditingController(text: _note.content)
@@ -136,6 +146,11 @@ class _KeepNoteEditorScreenState extends ConsumerState<KeepNoteEditorScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _autoSaveTimer?.cancel();
+    final prevTheme = _previousThemeMode;
+    if (prevTheme != null) {
+      final themeNotifier = ref.read(financeThemeModeProvider.notifier);
+      Future.microtask(() => unawaited(themeNotifier.setMode(prevTheme)));
+    }
     _speech.stop();
     _titleCtrl.dispose();
     _contentCtrl.dispose();
