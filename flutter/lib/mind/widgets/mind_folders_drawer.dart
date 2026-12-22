@@ -1274,7 +1274,6 @@ class _TreeFolderNode extends StatelessWidget {
     final hasChildren = childFolders.isNotEmpty || directNotes.isNotEmpty;
     final isExpanded = searchQuery.isNotEmpty || !folder.isCollapsed;
     final isActive = activeFolderId == folder.id && activeNoteId == null;
-    final statusDotColor = _parseFolderColor(folder.color, c.accent);
     final displayCount = allDirectNotes.isNotEmpty
         ? allDirectNotes.length
         : folder.noteCount;
@@ -1330,24 +1329,6 @@ class _TreeFolderNode extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    // Colored status dot (●)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: isActive ? Colors.white : statusDotColor,
-                        shape: BoxShape.circle,
-                        boxShadow: isActive
-                            ? null
-                            : [
-                                BoxShadow(
-                                  color: statusDotColor.withValues(alpha: 0.45),
-                                  blurRadius: 4,
-                                ),
-                              ],
-                      ),
-                    ),
-                    const SizedBox(width: 7),
                     // Folder icon
                     Icon(
                       isExpanded && hasChildren

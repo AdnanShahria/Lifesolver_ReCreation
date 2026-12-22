@@ -9,6 +9,7 @@ import '../_core/responsive.dart';
 import '../finance/providers/finance_providers.dart';
 import '../finance/theme/finance_theme.dart';
 import '../finance/widgets/finance_top_nav.dart';
+import '../mind/providers/mind_providers.dart';
 import 'widgets/desktop_sidebar.dart';
 import 'widgets/modules_switcher_sheet.dart';
 
@@ -34,8 +35,10 @@ class AppShell extends ConsumerWidget {
     final isDark = brightness == Brightness.dark;
     final index = navigationShell.currentIndex;
     final useDesktopShell = isTabletOrDesktop(context);
+    final isMindFocusMode = ref.watch(mindFocusModeActiveProvider);
     // Planner, Finance, Mind, Focus & Copilot host their own floating pill nav on phones.
     final hideShellBottomBar = useDesktopShell ||
+        isMindFocusMode ||
         index == 1 ||
         index == 3 ||
         index == 4 ||
@@ -68,7 +71,8 @@ class AppShell extends ConsumerWidget {
             body: useDesktopShell
                 ? Row(
                     children: [
-                      DesktopSidebar(currentVertical: currentVertical),
+                      if (!isMindFocusMode)
+                        DesktopSidebar(currentVertical: currentVertical),
                       Expanded(child: navigationShell),
                     ],
                   )

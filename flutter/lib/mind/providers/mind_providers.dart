@@ -36,15 +36,23 @@ final mindSmartInvertProvider = StateProvider<bool>((ref) => true);
 /// (independent of [mindSmartInvertProvider] Paper White vs Dark Paper).
 final mindCanvasBackdropDarkProvider = StateProvider<bool>((ref) => true);
 
+/// Whether Mind Study Canvas distraction-free Focus Mode is currently active.
+/// Used by [AppShell] to hide the primary sidebar (tablet) and bottom navbar (mobile).
+final mindFocusModeActiveProvider = StateProvider<bool>((ref) => false);
+
 /// Currently active note ID highlighted in the Mind Tree File Explorer.
 final mindActiveNoteIdProvider = StateProvider<String?>((ref) => null);
 
 /// Input & palm-rejection mode for Study Canvas:
+/// - [smartAuto]: detects active stylus automatically; when connected, stylus
+///   writes/highlights/lassos/edits and fingers automatically scroll & pan.
+///   Falls back to [universal] palm guard if no active stylus is detected yet.
 /// - [stylus]: active stylus only; single-finger touch scrolls/pans safely.
 /// - [universal]: passive capacitive stylus (mesh/disc tip) + heuristic palm guard
 ///   using contact-area/radius filtering and blooming-stroke abort.
 /// - [touch]: any finger/touch draws freely.
 enum StudyInputMode {
+  smartAuto('Smart Auto', 'Stylus draws/edits · finger scrolls automatically'),
   stylus('Stylus Only', 'Active pen draws · finger scrolls'),
   universal('Universal Guard', 'Passive pen/disc tip · palm rejected'),
   touch('Hand Draw', 'Touch & finger draw freely');
@@ -54,10 +62,15 @@ enum StudyInputMode {
   final String subtitle;
 }
 
-/// Active canvas input mode (defaults to [StudyInputMode.universal] so both
-/// active pens and passive mesh/disc styluses work out of the box with palm guard).
+/// Active canvas input mode (defaults to [StudyInputMode.smartAuto] so active
+/// styluses auto-switch writing vs hand scrolling with zero manual toggling).
 final mindInputModeProvider =
-    StateProvider<StudyInputMode>((ref) => StudyInputMode.universal);
+    StateProvider<StudyInputMode>((ref) => StudyInputMode.smartAuto);
+
+/// Flips true as soon as an active stylus / inverted stylus pointer is detected
+/// in the current session, allowing [StudyInputMode.smartAuto] to auto-route
+/// stylus -> draw/edit and finger -> scroll/pan.
+final mindActiveStylusDetectedProvider = StateProvider<bool>((ref) => false);
 
 /// Saber-inspired stylus-only / palm-rejection toggle (kept in sync for legacy callers).
 final mindStylusOnlyProvider = StateProvider<bool>((ref) => true);

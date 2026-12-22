@@ -2121,7 +2121,9 @@ class _MindScreenState extends ConsumerState<MindScreen>
           ),
 
         // Bottom Floating Pill Dock (phones only; tablets use DesktopSidebar)
-        if (!isWideLandscape && (!_isSearchOpen || viewInsetBottom == 0))
+        if (!isWideLandscape &&
+            !ref.watch(mindFocusModeActiveProvider) &&
+            (!_isSearchOpen || viewInsetBottom == 0))
           Positioned(
             left: 0,
             right: 0,

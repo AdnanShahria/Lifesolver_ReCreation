@@ -165,6 +165,21 @@ class _SmartDraggableToolbarHostState extends State<SmartDraggableToolbarHost> {
   }
 
   @override
+  void didUpdateWidget(covariant SmartDraggableToolbarHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.autoCollapseAfter != widget.autoCollapseAfter) {
+      if (widget.autoCollapseAfter == null) {
+        _collapseTimer?.cancel();
+        if (_isCollapsed) {
+          setState(() => _isCollapsed = false);
+        }
+      } else {
+        _resetCollapseTimer();
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _collapseTimer?.cancel();
     _shrinkTimer?.cancel();
