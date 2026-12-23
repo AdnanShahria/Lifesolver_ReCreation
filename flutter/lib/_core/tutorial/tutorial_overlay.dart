@@ -413,10 +413,13 @@ class TutorialOverlayHost extends ConsumerWidget {
                   onPressed: () {
                     HapticFeedback.lightImpact();
                     final targetRoute = step.ctaRoute!;
+                    final router = GoRouter.maybeOf(context);
                     ref.read(appTutorialProvider.notifier).finishCurrent();
-                    try {
-                      context.go(targetRoute);
-                    } catch (_) {}
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      try {
+                        router?.go(targetRoute);
+                      } catch (_) {}
+                    });
                   },
                   icon: const Icon(LucideIcons.arrowRight, size: 16),
                   label: Text(ctaLabel),
@@ -501,26 +504,32 @@ class TutorialOverlayHost extends ConsumerWidget {
 
     final bool placeAboveTarget = targetRect != null &&
         targetRect.center.dy > screen.height * 0.56;
+    final double spotTop = targetRect == null
+        ? 0.0
+        : (targetRect.bottom + 18).clamp(48.0, (screen.height - 260).clamp(48.0, double.infinity));
+    final double spotBottom = targetRect == null
+        ? 0.0
+        : (screen.height - targetRect.top + 18).clamp(48.0, (screen.height - 260).clamp(48.0, double.infinity));
 
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          // Dimmed backdrop with optional spotlight cutout
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {},
-              child: CustomPaint(
-                painter: _SpotlightBackdropPainter(
-                  targetRect: targetRect,
-                  accentColor: c.accent,
-                  scrimColor: Colors.black.withValues(alpha: isDark ? 0.68 : 0.52),
-                ),
+    return Stack(
+      children: [
+        // Dimmed backdrop with optional spotlight cutout
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: CustomPaint(
+              painter: _SpotlightBackdropPainter(
+                targetRect: targetRect,
+                accentColor: c.accent,
+                scrimColor: Colors.black.withValues(alpha: isDark ? 0.68 : 0.52),
               ),
             ),
           ),
-          // Animated step card
-          AnimatedSwitcher(
+        ),
+        // Animated step card (keep Positioned outside AnimatedSwitcher to prevent ParentData errors)
+        Positioned.fill(
+          child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
@@ -529,20 +538,27 @@ class TutorialOverlayHost extends ConsumerWidget {
                     key: ValueKey('center_${step.id}'),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: cardWidget,
+                      child: SingleChildScrollView(child: cardWidget),
                     ),
                   )
-                : Positioned(
+                : Align(
                     key: ValueKey('spot_${step.id}'),
-                    left: 20,
-                    right: 20,
-                    top: placeAboveTarget ? null : (targetRect.bottom + 18).clamp(48.0, screen.height - 260),
-                    bottom: placeAboveTarget ? (screen.height - targetRect.top + 18).clamp(48.0, screen.height - 260) : null,
-                    child: Center(child: cardWidget),
+                    alignment: placeAboveTarget
+                        ? Alignment.bottomCenter
+                        : Alignment.topCenter,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        placeAboveTarget ? 20 : spotTop,
+                        20,
+                        placeAboveTarget ? spotBottom : 20,
+                      ),
+                      child: SingleChildScrollView(child: cardWidget),
+                    ),
                   ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

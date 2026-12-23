@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../auth/providers/auth_provider.dart';
 import 'tutorial_models.dart';
@@ -58,10 +62,77 @@ class AppTutorialState {
 
 /// Manages per-user first-visit guided tutorials and on-demand replays.
 class AppTutorialNotifier extends Notifier<AppTutorialState> {
-  static const _storage = FlutterSecureStorage();
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
+  );
+  static const _legacyStorage = FlutterSecureStorage();
   static String _keyFor(String userId) => 'lifesolver_tutorial_seen_v1_$userId';
 
+  static final Map<String, Set<TutorialModule>> _seenByUserMem = {};
+  static final Set<String> _hydratedUsers = {};
+  static Future<File?>? _stateFileFuture;
+
   String? _loadedUserId;
+
+  static Future<File?> _getStateFile() {
+    return _stateFileFuture ??= _resolveStateFile();
+  }
+
+  static Future<File?> _resolveStateFile() async {
+    if (kIsWeb) return null;
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}/lifesolver_offline_v1');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return File('${dir.path}/tutorial_state.json');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Set<TutorialModule> _decodeModuleSet(dynamic decoded) {
+    final result = <TutorialModule>{};
+    if (decoded is List) {
+      for (final item in decoded) {
+        final name = item?.toString();
+        for (final m in TutorialModule.values) {
+          if (m.name == name) result.add(m);
+        }
+      }
+    }
+    return result;
+  }
+
+  static Future<Map<String, dynamic>> _readAllFromFile() async {
+    try {
+      final f = await _getStateFile();
+      if (f != null && await f.exists()) {
+        final decoded = jsonDecode(await f.readAsString());
+        if (decoded is Map) {
+          return Map<String, dynamic>.from(decoded);
+        }
+      }
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
+  static Future<void> _writeUserToFile(
+    String userId,
+    Set<TutorialModule> seen,
+  ) async {
+    try {
+      final f = await _getStateFile();
+      if (f == null) return;
+      final map = await _readAllFromFile();
+      map[userId] = seen.map((m) => m.name).toList();
+      await f.writeAsString(jsonEncode(map), flush: true);
+    } catch (_) {}
+  }
 
   @override
   AppTutorialState build() {
@@ -72,49 +143,93 @@ class AppTutorialNotifier extends Notifier<AppTutorialState> {
       _loadedUserId = null;
       return const AppTutorialState(hydrated: false);
     }
+    final memSeen = Set<TutorialModule>.from(
+      _seenByUserMem[userId] ?? const <TutorialModule>{},
+    );
+    if (_hydratedUsers.contains(userId)) {
+      _loadedUserId = userId;
+      return AppTutorialState(
+        userId: userId,
+        hydrated: true,
+        seenModules: memSeen,
+      );
+    }
     if (_loadedUserId != userId) {
       _loadedUserId = userId;
       Future.microtask(() => _hydrate(userId));
     }
-    return AppTutorialState(userId: userId, hydrated: false);
+    return AppTutorialState(
+      userId: userId,
+      hydrated: false,
+      seenModules: memSeen,
+    );
   }
 
   Future<void> _hydrate(String userId) async {
-    final seen = <TutorialModule>{};
+    final seen = <TutorialModule>{
+      ...?_seenByUserMem[userId],
+    };
+
+    // Primary persistence: plain JSON file (immune to Android Keystore errors).
+    final fileMap = await _readAllFromFile();
+    seen.addAll(_decodeModuleSet(fileMap[userId]));
+
+    // One-time fallback/migration from encrypted or legacy secure storage.
     try {
       final raw = await _storage.read(key: _keyFor(userId));
       if (raw != null && raw.isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          for (final item in decoded) {
-            final name = item?.toString();
-            for (final m in TutorialModule.values) {
-              if (m.name == name) seen.add(m);
-            }
-          }
-        }
+        seen.addAll(_decodeModuleSet(jsonDecode(raw)));
       }
     } catch (_) {}
+    if (seen.isEmpty) {
+      try {
+        final raw = await _legacyStorage.read(key: _keyFor(userId));
+        if (raw != null && raw.isNotEmpty) {
+          seen.addAll(_decodeModuleSet(jsonDecode(raw)));
+        }
+      } catch (_) {}
+    }
+
     if (_loadedUserId != userId) return;
+
+    // Merge with any modules the user already dismissed before hydration finished.
+    final merged = <TutorialModule>{
+      ...seen,
+      ...?_seenByUserMem[userId],
+      ...state.seenModules,
+    };
+    _seenByUserMem[userId] = Set<TutorialModule>.from(merged);
+    _hydratedUsers.add(userId);
+
+    if (merged.isNotEmpty && fileMap[userId] == null) {
+      unawaited(_writeUserToFile(userId, merged));
+    }
+
     state = state.copyWith(
       userId: userId,
       hydrated: true,
-      seenModules: seen,
+      seenModules: merged,
     );
   }
 
   Future<void> _persistSeen(String userId, Set<TutorialModule> seen) async {
+    final snapshot = Set<TutorialModule>.from(seen);
+    _seenByUserMem[userId] = snapshot;
+    _hydratedUsers.add(userId);
+    await _writeUserToFile(userId, snapshot);
     try {
-      final list = seen.map((m) => m.name).toList();
+      final list = snapshot.map((m) => m.name).toList();
       await _storage.write(key: _keyFor(userId), value: jsonEncode(list));
     } catch (_) {}
   }
 
   /// Automatically starts a module tutorial the very first time a user visits it.
   void maybeStartForFirstVisit(TutorialModule module) {
-    if (!state.hydrated || state.userId == null) return;
+    final userId = state.userId;
+    if (!state.hydrated || userId == null || userId.isEmpty) return;
     if (state.isVisible) return;
     if (state.hasSeen(module)) return;
+    if (_seenByUserMem[userId]?.contains(module) == true) return;
     startModule(module);
   }
 
@@ -171,12 +286,27 @@ class AppTutorialNotifier extends Notifier<AppTutorialState> {
   }
 
   void finishCurrent() {
+    if (!state.isVisible && state.activeModule == null && !state.isFullTour) {
+      return;
+    }
     final userId = state.userId;
-    final nextSeen = <TutorialModule>{...state.seenModules};
+    final nextSeen = <TutorialModule>{
+      if (userId != null) ...?_seenByUserMem[userId],
+      ...state.seenModules,
+    };
     if (state.isFullTour) {
       nextSeen.addAll(TutorialCatalog.tourOrder);
-    } else if (state.activeModule != null) {
-      nextSeen.add(state.activeModule!);
+    } else {
+      if (state.activeModule != null) {
+        nextSeen.add(state.activeModule!);
+      }
+      for (final step in state.activeSteps) {
+        nextSeen.add(step.module);
+      }
+    }
+    if (userId != null && userId.isNotEmpty) {
+      _seenByUserMem[userId] = Set<TutorialModule>.from(nextSeen);
+      _hydratedUsers.add(userId);
     }
     state = state.copyWith(
       seenModules: nextSeen,
@@ -186,11 +316,11 @@ class AppTutorialNotifier extends Notifier<AppTutorialState> {
       isFullTour: false,
     );
     if (userId != null && userId.isNotEmpty) {
-      _persistSeen(userId, nextSeen);
+      unawaited(_persistSeen(userId, nextSeen));
     }
   }
 
-  /// Clears in-memory active overlay on logout so User B never sees User A's state.
+  /// Clears in-memory active overlay on logout so User B never sees User A's overlay.
   void resetInMemory() {
     _loadedUserId = null;
     state = const AppTutorialState(hydrated: false);

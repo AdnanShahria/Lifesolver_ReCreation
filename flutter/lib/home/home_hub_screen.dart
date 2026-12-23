@@ -658,10 +658,13 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                     // ── All 5 Modules Live Grid ─────────────────────
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final cols = wide ? 4 : 2;
+                        final availableW = constraints.maxWidth.isFinite
+                            ? constraints.maxWidth
+                            : 0.0;
+                        final cols = availableW < 180 ? 1 : (wide ? 4 : 2);
                         const spacing = 12.0;
-                        final itemW =
-                            (constraints.maxWidth - spacing * (cols - 1)) / cols;
+                        final itemW = ((availableW - spacing * (cols - 1)) / cols)
+                            .clamp(0.0, double.infinity);
                         final activeTiles = <Widget>[
                           _VerticalTile(
                             c: c,

@@ -321,9 +321,13 @@ class PlannerInsightsBar extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cols = constraints.maxWidth >= 560 ? 4 : 2;
+        final availableW = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 0.0;
+        final cols = availableW >= 560 ? 4 : (availableW >= 240 ? 2 : 1);
         const gap = 8.0;
-        final itemWidth = (constraints.maxWidth - gap * (cols - 1)) / cols;
+        final itemWidth = ((availableW - gap * (cols - 1)) / cols)
+            .clamp(0.0, double.infinity);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
