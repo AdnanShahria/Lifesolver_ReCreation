@@ -42,6 +42,7 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
 ]''';
 
   Offset _pos = const Offset(18, 92);
+  Size? _winSize;
   String _tab = 'notes'; // 'notes' | 'mcq' | 'cards'
   bool _showJson = false;
 
@@ -189,8 +190,12 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
-    final width = (screen.width - 36).clamp(270.0, 360.0);
-    final height = (screen.height * 0.56).clamp(320.0, 460.0);
+    final defaultW = (screen.width - 36).clamp(270.0, 380.0);
+    final defaultH = (screen.height * 0.56).clamp(320.0, 480.0);
+    final maxW = (screen.width - 16).clamp(220.0, double.infinity);
+    final maxH = (screen.height - 80).clamp(200.0, double.infinity);
+    final width = (_winSize?.width ?? defaultW).clamp(220.0, maxW);
+    final height = (_winSize?.height ?? defaultH).clamp(200.0, maxH);
     final clamped = Offset(
       _pos.dx.clamp(8.0, (screen.width - width - 8).clamp(8.0, double.infinity)),
       _pos.dy.clamp(48.0, (screen.height - height - 16).clamp(48.0, double.infinity)),
@@ -204,21 +209,24 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
       top: clamped.dy,
       width: width,
       height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xD90F172A),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-              boxShadow: const [
-                BoxShadow(color: Color(0x66000000), blurRadius: 32, offset: Offset(0, 14)),
-              ],
-            ),
-            child: Column(
-              children: [
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xD90F172A),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x66000000), blurRadius: 32, offset: Offset(0, 14)),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
                 GestureDetector(
                   onPanUpdate: (d) => setState(() => _pos += d.delta),
                   child: Container(
@@ -435,6 +443,62 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
             ),
           ),
         ),
+      ),
+    ),
+          // Right-edge resize handle (X axis)
+          Positioned(
+            right: 0,
+            top: 48,
+            bottom: 24,
+            width: 14,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanUpdate: (d) => setState(() {
+                _winSize = Size((width + d.delta.dx).clamp(220.0, maxW), height);
+              }),
+            ),
+          ),
+          // Bottom-edge resize handle (Y axis)
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 0,
+            height: 14,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanUpdate: (d) => setState(() {
+                _winSize = Size(width, (height + d.delta.dy).clamp(200.0, maxH));
+              }),
+            ),
+          ),
+          // Bottom-right resize grip (X & Y axes)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            width: 28,
+            height: 28,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanUpdate: (d) => setState(() {
+                _winSize = Size(
+                  (width + d.delta.dx).clamp(220.0, maxW),
+                  (height + d.delta.dy).clamp(200.0, maxH),
+                );
+              }),
+              child: const Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
+                    LucideIcons.moveDiagonal2,
+                    size: 13,
+                    color: Colors.white54,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

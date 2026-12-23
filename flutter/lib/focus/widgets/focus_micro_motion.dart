@@ -64,7 +64,9 @@ class FocusDirectionalSwitcher extends StatelessWidget {
   }
 }
 
-/// Crisp vertical slide/fade tabular counter matching Web Obsidian `FlipCounter`.
+/// Per-digit vertical slide/fade tabular counter matching Web Obsidian `FlipCounter`.
+/// Only the individual digits that actually changed animate — unchanged digits
+/// remain completely still with zero full-clock re-render or jitter.
 class FocusFlipDigit extends StatelessWidget {
   const FocusFlipDigit({
     super.key,
@@ -92,26 +94,65 @@ class FocusFlipDigit extends StatelessWidget {
       );
     }
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 190),
-      switchInCurve: const Cubic(0.16, 1, 0.3, 1),
-      switchOutCurve: Curves.easeIn,
-      transitionBuilder: (child, anim) {
-        final offset = Tween<Offset>(
-          begin: const Offset(0, 0.22),
-          end: Offset.zero,
-        ).animate(anim);
-        return FadeTransition(
-          opacity: anim,
-          child: SlideTransition(position: offset, child: child),
-        );
-      },
-      child: Text(
-        value,
-        key: ValueKey<String>(value),
-        style: tabularStyle,
-        maxLines: maxLines,
-        overflow: TextOverflow.ellipsis,
+    // Split into per-character slots so e.g. 26:57 -> 26:56 only animates 7 -> 6.
+    final chars = value.split('');
+    return RepaintBoundary(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          for (int i = 0; i < chars.length; i++)
+            _SingleFlipGlyph(
+              key: ValueKey<int>(i),
+              glyph: chars[i],
+              style: tabularStyle,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SingleFlipGlyph extends StatelessWidget {
+  const _SingleFlipGlyph({
+    super.key,
+    required this.glyph,
+    required this.style,
+  });
+
+  final String glyph;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    // Punctuation like ':' never animates.
+    if (glyph == ':' || glyph == ' ') {
+      return Text(glyph, style: style, maxLines: 1);
+    }
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: const Cubic(0.16, 1, 0.3, 1),
+        switchOutCurve: Curves.easeIn,
+        transitionBuilder: (child, anim) {
+          final isIncoming = child.key == ValueKey<String>(glyph);
+          final offset = Tween<Offset>(
+            begin: Offset(0, isIncoming ? 0.55 : -0.55),
+            end: Offset.zero,
+          ).animate(anim);
+          return FadeTransition(
+            opacity: anim,
+            child: SlideTransition(position: offset, child: child),
+          );
+        },
+        child: Text(
+          glyph,
+          key: ValueKey<String>(glyph),
+          style: style,
+          maxLines: 1,
+        ),
       ),
     );
   }

@@ -2768,7 +2768,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                     minScale: 0.25,
                                     maxScale: 8.0,
                                     boundaryMargin: const EdgeInsets.all(double.infinity),
-                                    clipBehavior: Clip.none,
+                                    clipBehavior: Clip.hardEdge,
                                     panEnabled: allowPanOrScroll,
                                     scaleEnabled: true,
                                     child: SingleChildScrollView(

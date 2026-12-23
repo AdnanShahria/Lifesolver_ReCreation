@@ -130,14 +130,36 @@ class EisenhowerMatrixView extends ConsumerWidget {
     }
   }
 
-  List<Task> _tasksForQuadrant(_QuadrantConfig quad, List<Task> activeTasks) {
-    return activeTasks.where((t) {
-      if (quad.includeNone) {
-        return t.priority == PriorityLevel.low ||
-            t.priority == PriorityLevel.none;
+  /// Automated Eisenhower classification combining Importance (priority)
+  /// and Urgency (overdue / due today / due within 48h).
+  static String _classifyTaskQuadrant(Task t, String todayIso) {
+    final bool isImportant = t.priority == PriorityLevel.urgent ||
+        t.priority == PriorityLevel.high;
+    final rawDue = t.dueDate;
+    bool isUrgent = t.priority == PriorityLevel.urgent;
+    if (!isUrgent && rawDue != null && rawDue.length >= 10) {
+      final dueStr = rawDue.substring(0, 10);
+      final dueDate = DateTime.tryParse(dueStr);
+      final today = DateTime.tryParse(todayIso);
+      if (dueDate != null && today != null) {
+        final daysAway = dueDate.difference(today).inDays;
+        if (daysAway <= 1) isUrgent = true; // Overdue, today, or tomorrow
       }
-      return t.priority == quad.priority;
-    }).toList();
+    }
+    if (isImportant && isUrgent) return 'q1'; // Do First
+    if (isImportant && !isUrgent) return 'q2'; // Schedule / Plan & Focus
+    if (!isImportant && isUrgent) return 'q3'; // Quick / Delegate
+    return 'q4'; // Backlog / Low Priority
+  }
+
+  List<Task> _tasksForQuadrant(
+    _QuadrantConfig quad,
+    List<Task> activeTasks,
+    String todayIso,
+  ) {
+    return activeTasks
+        .where((t) => _classifyTaskQuadrant(t, todayIso) == quad.id)
+        .toList();
   }
 
   @override
@@ -154,7 +176,7 @@ class EisenhowerMatrixView extends ConsumerWidget {
     }).toList();
 
     Widget buildCard(_QuadrantConfig quad) {
-      final quadTasks = _tasksForQuadrant(quad, activeTasks);
+      final quadTasks = _tasksForQuadrant(quad, activeTasks, todayIso);
       final overdueCount =
           quadTasks.where((t) => isTaskOverdue(t, todayIso: todayIso)).length;
 

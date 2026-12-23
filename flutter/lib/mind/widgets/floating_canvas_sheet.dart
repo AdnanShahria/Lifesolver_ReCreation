@@ -101,8 +101,12 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
   ];
 
   Offset _winPos = const Offset(20, 96);
+  Size? _winSize;
   Offset _toolbarPos = const Offset(12, 12);
-  String _tool = 'pen'; // 'pen' | 'eraser' | 'text'
+  Offset _panOffset = Offset.zero;
+  bool _limitX = false;
+  bool _limitY = false;
+  String _tool = 'pen'; // 'pen' | 'eraser' | 'text' | 'pan'
   String _paper = 'grid'; // 'grid' | 'dots' | 'plain'
   int _colorValue = _penColors.first;
   double _strokeSize = 3.2;
@@ -215,11 +219,26 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
     }
   }
 
+  Offset _toScene(Offset local) {
+    return (local - _panOffset) / _boardZoom;
+  }
+
+  Offset _clampScenePoint(Offset scene, double viewW, double viewH) {
+    return Offset(
+      _limitX ? scene.dx.clamp(0.0, viewW) : scene.dx,
+      _limitY ? scene.dy.clamp(0.0, viewH) : scene.dy,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
-    final width = (screen.width - 32).clamp(280.0, 440.0);
-    final height = (screen.height * 0.56).clamp(320.0, 480.0);
+    final defaultW = (screen.width - 32).clamp(280.0, 460.0);
+    final defaultH = (screen.height * 0.56).clamp(320.0, 520.0);
+    final maxW = (screen.width - 16).clamp(240.0, double.infinity);
+    final maxH = (screen.height - 80).clamp(220.0, double.infinity);
+    final width = (_winSize?.width ?? defaultW).clamp(220.0, maxW);
+    final height = (_winSize?.height ?? defaultH).clamp(200.0, maxH);
     final clampedWin = Offset(
       _winPos.dx.clamp(8.0, (screen.width - width - 8).clamp(8.0, double.infinity)),
       _winPos.dy.clamp(48.0, (screen.height - height - 16).clamp(48.0, double.infinity)),
@@ -230,279 +249,399 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
       top: clampedWin.dy,
       width: width,
       height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xCC0F172A),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
-              boxShadow: const [
-                BoxShadow(color: Color(0x70000000), blurRadius: 36, offset: Offset(0, 16)),
-              ],
-            ),
-            child: Column(
-              children: [
-                // Draggable Glassmorphic Header
-                GestureDetector(
-                  onPanUpdate: (d) => setState(() => _winPos += d.delta),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      border: Border(
-                        bottom: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(LucideIcons.gripHorizontal, size: 15, color: Colors.white.withValues(alpha: 0.65)),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            widget.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        _HeaderChip(
-                          label: _paper.toUpperCase(),
-                          onTap: () => setState(() {
-                            _paper = _paper == 'grid'
-                                ? 'dots'
-                                : _paper == 'dots'
-                                    ? 'plain'
-                                    : 'grid';
-                          }),
-                        ),
-                        const SizedBox(width: 6),
-                        _HeaderChip(
-                          label: _savedBadge ?? 'Save',
-                          accent: true,
-                          onTap: _save,
-                        ),
-                        const SizedBox(width: 4),
-                        InkWell(
-                          onTap: widget.onClose,
-                          borderRadius: BorderRadius.circular(8),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(LucideIcons.x, size: 15, color: Colors.white.withValues(alpha: 0.85)),
-                          ),
-                        ),
-                      ],
-                    ),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC0F172A),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x70000000), blurRadius: 36, offset: Offset(0, 16)),
+                    ],
                   ),
-                ),
-
-                // Pure White Drawing Canvas + Draggable Glassmorphic Toolbar + Corner Zoom
-                Expanded(
-                  child: ClipRect(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: Transform.scale(
-                            scale: _boardZoom,
-                            alignment: Alignment.topLeft,
-                            child: GestureDetector(
-                            onTapUp: _tool == 'text'
-                                ? (d) => _addTextAt(d.localPosition)
-                                : null,
-                            onPanStart: _tool == 'text'
-                                ? null
-                                : (d) {
-                                    setState(() {
-                                      _activeStroke = _ScratchStroke(
-                                        points: [d.localPosition],
-                                        colorValue: _colorValue,
-                                        size: _tool == 'eraser' ? (_strokeSize * 4.5).clamp(14, 34) : _strokeSize,
-                                        isEraser: _tool == 'eraser',
-                                      );
-                                    });
-                                  },
-                            onPanUpdate: _tool == 'text'
-                                ? null
-                                : (d) {
-                                    if (_activeStroke == null) return;
-                                    setState(() {
-                                      _activeStroke!.points.add(d.localPosition);
-                                    });
-                                  },
-                            onPanEnd: _tool == 'text'
-                                ? null
-                                : (_) {
-                                    if (_activeStroke == null) return;
-                                    setState(() {
-                                      _strokes = [..._strokes, _activeStroke!];
-                                      _activeStroke = null;
-                                    });
-                                  },
-                            child: CustomPaint(
-                              painter: _ScratchCanvasPainter(
-                                strokes: _strokes,
-                                activeStroke: _activeStroke,
-                                paper: _paper,
-                              ),
-                              child: const SizedBox.expand(),
+                  child: Column(
+                    children: [
+                      // Draggable Glassmorphic Header
+                      GestureDetector(
+                        onPanUpdate: (d) => setState(() => _winPos += d.delta),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            border: Border(
+                              bottom: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
                             ),
                           ),
-                          ),
-                        ),
-
-                        // Corner Zoom Pill directly on the board
-                        Positioned(
-                          right: 10,
-                          bottom: 10,
-                          child: CornerZoomPill(
-                            zoom: _boardZoom,
-                            min: 0.5,
-                            max: 3.0,
-                            step: 0.25,
-                            dark: false,
-                            onChanged: (z) => setState(() => _boardZoom = z),
-                            onReset: () => setState(() => _boardZoom = 1.0),
-                          ),
-                        ),
-
-                        // Placed Text Items
-                        for (final t in _texts)
-                          Positioned(
-                            left: t.x,
-                            top: t.y,
-                            child: IgnorePointer(
-                              child: Text(
-                                t.text,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(t.colorValue),
+                          child: Row(
+                            children: [
+                              Icon(LucideIcons.gripHorizontal, size: 15, color: Colors.white.withValues(alpha: 0.65)),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  widget.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-
-                        // Independently Draggable Glassmorphic Toolbar
-                        Positioned(
-                          left: _toolbarPos.dx.clamp(4.0, (width - 250).clamp(4.0, double.infinity)),
-                          top: _toolbarPos.dy.clamp(4.0, (height - 105).clamp(4.0, double.infinity)),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.78),
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: const Color(0x220F172A)),
-                                  boxShadow: const [
-                                    BoxShadow(color: Color(0x260F172A), blurRadius: 16, offset: Offset(0, 6)),
-                                  ],
+                              _HeaderChip(
+                                label: _limitX ? 'X:Fix' : 'X:∞',
+                                accent: _limitX,
+                                onTap: () => setState(() => _limitX = !_limitX),
+                              ),
+                              const SizedBox(width: 4),
+                              _HeaderChip(
+                                label: _limitY ? 'Y:Fix' : 'Y:∞',
+                                accent: _limitY,
+                                onTap: () => setState(() => _limitY = !_limitY),
+                              ),
+                              const SizedBox(width: 4),
+                              _HeaderChip(
+                                label: _paper.toUpperCase(),
+                                onTap: () => setState(() {
+                                  _paper = _paper == 'grid'
+                                      ? 'dots'
+                                      : _paper == 'dots'
+                                          ? 'plain'
+                                          : 'grid';
+                                }),
+                              ),
+                              const SizedBox(width: 4),
+                              _HeaderChip(
+                                label: _savedBadge ?? 'Save',
+                                accent: true,
+                                onTap: _save,
+                              ),
+                              const SizedBox(width: 4),
+                              InkWell(
+                                onTap: widget.onClose,
+                                borderRadius: BorderRadius.circular(8),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(LucideIcons.x, size: 15, color: Colors.white.withValues(alpha: 0.85)),
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    GestureDetector(
-                                      onPanUpdate: (d) => setState(() => _toolbarPos += d.delta),
-                                      child: const Padding(
-                                        padding: EdgeInsets.only(right: 4),
-                                        child: Icon(LucideIcons.gripVertical, size: 14, color: Color(0xFF64748B)),
-                                      ),
-                                    ),
-                                    _ToolBtn(
-                                      icon: LucideIcons.penTool,
-                                      active: _tool == 'pen',
-                                      onTap: () => setState(() => _tool = 'pen'),
-                                    ),
-                                    _ToolBtn(
-                                      icon: LucideIcons.eraser,
-                                      active: _tool == 'eraser',
-                                      onTap: () => setState(() => _tool = 'eraser'),
-                                    ),
-                                    _ToolBtn(
-                                      icon: LucideIcons.type,
-                                      active: _tool == 'text',
-                                      onTap: () => setState(() => _tool = 'text'),
-                                    ),
-                                    Container(width: 1, height: 18, color: const Color(0x220F172A), margin: const EdgeInsets.symmetric(horizontal: 4)),
-                                    for (final col in _penColors)
-                                      GestureDetector(
-                                        onTap: () => setState(() {
-                                          _colorValue = col;
-                                          if (_tool == 'eraser') _tool = 'pen';
-                                        }),
-                                        child: Container(
-                                          width: 16,
-                                          height: 16,
-                                          margin: const EdgeInsets.symmetric(horizontal: 2),
-                                          decoration: BoxDecoration(
-                                            color: Color(col),
-                                            shape: BoxShape.circle,
-                                            border: _colorValue == col
-                                                ? Border.all(color: Colors.black, width: 2)
-                                                : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Infinite/Bounded Drawing Canvas + Unified Pan & Zoom + Draggable Toolbar
+                      Expanded(
+                        child: ClipRect(
+                          child: LayoutBuilder(
+                            builder: (ctx, box) {
+                              final viewW = box.maxWidth;
+                              final viewH = box.maxHeight;
+                              return Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTapUp: _tool == 'text'
+                                          ? (d) => _addTextAt(_clampScenePoint(_toScene(d.localPosition), viewW, viewH))
+                                          : null,
+                                      onPanStart: _tool == 'text'
+                                          ? null
+                                          : (d) {
+                                              if (_tool == 'pan') return;
+                                              final pt = _clampScenePoint(_toScene(d.localPosition), viewW, viewH);
+                                              setState(() {
+                                                _activeStroke = _ScratchStroke(
+                                                  points: [pt],
+                                                  colorValue: _colorValue,
+                                                  size: (_tool == 'eraser'
+                                                          ? (_strokeSize * 4.5).clamp(14, 34)
+                                                          : _strokeSize) /
+                                                      _boardZoom,
+                                                  isEraser: _tool == 'eraser',
+                                                );
+                                              });
+                                            },
+                                      onPanUpdate: _tool == 'text'
+                                          ? null
+                                          : (d) {
+                                              if (_tool == 'pan') {
+                                                setState(() {
+                                                  _panOffset = Offset(
+                                                    _limitX ? 0.0 : _panOffset.dx + d.delta.dx,
+                                                    _limitY ? 0.0 : _panOffset.dy + d.delta.dy,
+                                                  );
+                                                });
+                                                return;
+                                              }
+                                              if (_activeStroke == null) return;
+                                              final pt = _clampScenePoint(_toScene(d.localPosition), viewW, viewH);
+                                              setState(() {
+                                                _activeStroke!.points.add(pt);
+                                              });
+                                            },
+                                      onPanEnd: _tool == 'text' || _tool == 'pan'
+                                          ? null
+                                          : (_) {
+                                              if (_activeStroke == null) return;
+                                              setState(() {
+                                                _strokes = [..._strokes, _activeStroke!];
+                                                _activeStroke = null;
+                                              });
+                                            },
+                                      child: ColoredBox(
+                                        color: Colors.white,
+                                        child: Transform(
+                                          transform: Matrix4.identity()
+                                            ..translateByDouble(_panOffset.dx, _panOffset.dy, 0.0, 1.0)
+                                            ..scaleByDouble(_boardZoom, _boardZoom, 1.0, 1.0),
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: [
+                                              Positioned.fill(
+                                                child: CustomPaint(
+                                                  painter: _ScratchCanvasPainter(
+                                                    strokes: _strokes,
+                                                    activeStroke: _activeStroke,
+                                                    paper: _paper,
+                                                    panOffset: _panOffset,
+                                                    zoom: _boardZoom,
+                                                  ),
+                                                ),
+                                              ),
+                                              // Placed Text Items move & zoom WITH the canvas content
+                                              for (final t in _texts)
+                                                Positioned(
+                                                  left: t.x,
+                                                  top: t.y,
+                                                  child: IgnorePointer(
+                                                    child: Text(
+                                                      t.text,
+                                                      style: TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: Color(t.colorValue),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ),
                                       ),
-                                    Container(width: 1, height: 18, color: const Color(0x220F172A), margin: const EdgeInsets.symmetric(horizontal: 4)),
-                                    _ToolBtn(
-                                      icon: LucideIcons.minus,
-                                      active: false,
-                                      onTap: () => setState(() {
-                                        _strokeSize = (_strokeSize - 0.8).clamp(1.2, 10.0);
+                                    ),
+                                  ),
+
+                                  // Corner Zoom Pill directly on the board
+                                  Positioned(
+                                    right: 18,
+                                    bottom: 18,
+                                    child: CornerZoomPill(
+                                      zoom: _boardZoom,
+                                      min: 0.4,
+                                      max: 4.0,
+                                      step: 0.25,
+                                      dark: false,
+                                      onChanged: (z) => setState(() => _boardZoom = z),
+                                      onReset: () => setState(() {
+                                        _boardZoom = 1.0;
+                                        _panOffset = Offset.zero;
                                       }),
                                     ),
-                                    Text(
-                                      _strokeSize.round().toString(),
-                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                                  ),
+
+                                  // Independently Draggable Glassmorphic Toolbar
+                                  Positioned(
+                                    left: _toolbarPos.dx.clamp(4.0, (width - 260).clamp(4.0, double.infinity)),
+                                    top: _toolbarPos.dy.clamp(4.0, (height - 105).clamp(4.0, double.infinity)),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: BackdropFilter(
+                                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.85),
+                                            borderRadius: BorderRadius.circular(18),
+                                            border: Border.all(color: const Color(0x220F172A)),
+                                            boxShadow: const [
+                                              BoxShadow(color: Color(0x260F172A), blurRadius: 16, offset: Offset(0, 6)),
+                                            ],
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              GestureDetector(
+                                                onPanUpdate: (d) => setState(() => _toolbarPos += d.delta),
+                                                child: const Padding(
+                                                  padding: EdgeInsets.only(right: 4),
+                                                  child: Icon(LucideIcons.gripVertical, size: 14, color: Color(0xFF64748B)),
+                                                ),
+                                              ),
+                                              _ToolBtn(
+                                                icon: LucideIcons.hand,
+                                                active: _tool == 'pan',
+                                                onTap: () => setState(() => _tool = 'pan'),
+                                              ),
+                                              _ToolBtn(
+                                                icon: LucideIcons.penTool,
+                                                active: _tool == 'pen',
+                                                onTap: () => setState(() => _tool = 'pen'),
+                                              ),
+                                              _ToolBtn(
+                                                icon: LucideIcons.eraser,
+                                                active: _tool == 'eraser',
+                                                onTap: () => setState(() => _tool = 'eraser'),
+                                              ),
+                                              _ToolBtn(
+                                                icon: LucideIcons.type,
+                                                active: _tool == 'text',
+                                                onTap: () => setState(() => _tool = 'text'),
+                                              ),
+                                              Container(width: 1, height: 18, color: const Color(0x220F172A), margin: const EdgeInsets.symmetric(horizontal: 4)),
+                                              for (final col in _penColors)
+                                                GestureDetector(
+                                                  onTap: () => setState(() {
+                                                    _colorValue = col;
+                                                    if (_tool == 'eraser' || _tool == 'pan') _tool = 'pen';
+                                                  }),
+                                                  child: Container(
+                                                    width: 16,
+                                                    height: 16,
+                                                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: Color(col),
+                                                      shape: BoxShape.circle,
+                                                      border: _colorValue == col
+                                                          ? Border.all(color: Colors.black, width: 2)
+                                                          : null,
+                                                    ),
+                                                  ),
+                                                ),
+                                              Container(width: 1, height: 18, color: const Color(0x220F172A), margin: const EdgeInsets.symmetric(horizontal: 4)),
+                                              _ToolBtn(
+                                                icon: LucideIcons.minus,
+                                                active: false,
+                                                onTap: () => setState(() {
+                                                  _strokeSize = (_strokeSize - 0.8).clamp(1.2, 10.0);
+                                                }),
+                                              ),
+                                              Text(
+                                                _strokeSize.round().toString(),
+                                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                                              ),
+                                              _ToolBtn(
+                                                icon: LucideIcons.plus,
+                                                active: false,
+                                                onTap: () => setState(() {
+                                                  _strokeSize = (_strokeSize + 0.8).clamp(1.2, 10.0);
+                                                }),
+                                              ),
+                                              Container(width: 1, height: 18, color: const Color(0x220F172A), margin: const EdgeInsets.symmetric(horizontal: 4)),
+                                              _ToolBtn(
+                                                icon: LucideIcons.undo2,
+                                                active: false,
+                                                onTap: () {
+                                                  if (_strokes.isNotEmpty) {
+                                                    setState(() => _strokes = _strokes.sublist(0, _strokes.length - 1));
+                                                  }
+                                                },
+                                              ),
+                                              _ToolBtn(
+                                                icon: LucideIcons.trash2,
+                                                active: false,
+                                                danger: true,
+                                                onTap: () => setState(() {
+                                                  _strokes = [];
+                                                  _texts = [];
+                                                  _panOffset = Offset.zero;
+                                                }),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                    _ToolBtn(
-                                      icon: LucideIcons.plus,
-                                      active: false,
-                                      onTap: () => setState(() {
-                                        _strokeSize = (_strokeSize + 0.8).clamp(1.2, 10.0);
-                                      }),
-                                    ),
-                                    Container(width: 1, height: 18, color: const Color(0x220F172A), margin: const EdgeInsets.symmetric(horizontal: 4)),
-                                    _ToolBtn(
-                                      icon: LucideIcons.undo2,
-                                      active: false,
-                                      onTap: () {
-                                        if (_strokes.isNotEmpty) {
-                                          setState(() => _strokes = _strokes.sublist(0, _strokes.length - 1));
-                                        }
-                                      },
-                                    ),
-                                    _ToolBtn(
-                                      icon: LucideIcons.trash2,
-                                      active: false,
-                                      danger: true,
-                                      onTap: () => setState(() {
-                                        _strokes = [];
-                                        _texts = [];
-                                      }),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+
+          // Right-edge resize handle (X axis)
+          Positioned(
+            right: 0,
+            top: 48,
+            bottom: 24,
+            width: 14,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanUpdate: (d) => setState(() {
+                _winSize = Size(
+                  (width + d.delta.dx).clamp(220.0, maxW),
+                  height,
+                );
+              }),
+            ),
+          ),
+          // Bottom-edge resize handle (Y axis)
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 0,
+            height: 14,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanUpdate: (d) => setState(() {
+                _winSize = Size(
+                  width,
+                  (height + d.delta.dy).clamp(200.0, maxH),
+                );
+              }),
+            ),
+          ),
+          // Bottom-right corner resize grip (X & Y axes)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            width: 28,
+            height: 28,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanUpdate: (d) => setState(() {
+                _winSize = Size(
+                  (width + d.delta.dx).clamp(220.0, maxW),
+                  (height + d.delta.dy).clamp(200.0, maxH),
+                );
+              }),
+              child: const Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
+                    LucideIcons.moveDiagonal2,
+                    size: 13,
+                    color: Color(0xCC64748B),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -570,35 +709,52 @@ class _ToolBtn extends StatelessWidget {
 }
 
 class _ScratchCanvasPainter extends CustomPainter {
-  _ScratchCanvasPainter({required this.strokes, required this.activeStroke, required this.paper});
+  _ScratchCanvasPainter({
+    required this.strokes,
+    required this.activeStroke,
+    required this.paper,
+    this.panOffset = Offset.zero,
+    this.zoom = 1.0,
+  });
   final List<_ScratchStroke> strokes;
   final _ScratchStroke? activeStroke;
   final String paper;
+  final Offset panOffset;
+  final double zoom;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    final startX = (-panOffset.dx / zoom) - 200;
+    final startY = (-panOffset.dy / zoom) - 200;
+    final endX = startX + (size.width / zoom) + 400;
+    final endY = startY + (size.height / zoom) + 400;
+    final visible = Rect.fromLTRB(startX, startY, endX, endY);
+    canvas.drawRect(visible, Paint()..color = Colors.white);
 
     if (paper == 'grid') {
       final p = Paint()
         ..color = const Color(0x140F172A)
-        ..strokeWidth = 1;
-      for (double x = 20; x < size.width; x += 20) {
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
+        ..strokeWidth = 1 / zoom;
+      final firstX = (startX / 20).floor() * 20.0;
+      final firstY = (startY / 20).floor() * 20.0;
+      for (double x = firstX; x <= endX; x += 20) {
+        canvas.drawLine(Offset(x, startY), Offset(x, endY), p);
       }
-      for (double y = 20; y < size.height; y += 20) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+      for (double y = firstY; y <= endY; y += 20) {
+        canvas.drawLine(Offset(startX, y), Offset(endX, y), p);
       }
     } else if (paper == 'dots') {
       final p = Paint()..color = const Color(0x280F172A);
-      for (double x = 18; x < size.width; x += 18) {
-        for (double y = 18; y < size.height; y += 18) {
+      final firstX = (startX / 18).floor() * 18.0;
+      final firstY = (startY / 18).floor() * 18.0;
+      for (double x = firstX; x <= endX; x += 18) {
+        for (double y = firstY; y <= endY; y += 18) {
           canvas.drawCircle(Offset(x, y), 1.2, p);
         }
       }
     }
 
-    canvas.saveLayer(Offset.zero & size, Paint());
+    canvas.saveLayer(visible, Paint());
     final all = activeStroke != null ? [...strokes, activeStroke!] : strokes;
     for (final s in all) {
       if (s.points.isEmpty) continue;

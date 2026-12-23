@@ -269,6 +269,19 @@ googleAuthRoute.get('/google', async (c) => {
     c.env.JWT_SECRET,
   );
 
+  // Persist PKCE verifier + nonce in KV so mobile Custom Tabs never fail on dropped cookies
+  if (c.env.KV) {
+    try {
+      await c.env.KV.put(
+        `oauth:state:${nonce}`,
+        JSON.stringify({ nonce, verifier: codeVerifier, client: isMobile ? 'mobile' : 'web' }),
+        { expirationTtl: 600 },
+      );
+    } catch (err) {
+      console.warn('KV OAuth state store failed, relying on cookie:', err);
+    }
+  }
+
   setCookie(c, OAUTH_STATE_COOKIE, encodeOAuthStateCookie({ nonce, verifier: codeVerifier }), {
     httpOnly: true,
     sameSite: 'Lax',
@@ -344,9 +357,26 @@ googleAuthRoute.get('/google/callback', async (c) => {
     mode = payload.mode === 'register' ? 'register' : 'login';
     isMobile = payload.client === 'mobile';
 
-    if (!parsedStateCookie || !parsedStateCookie.verifier || payload.nonce !== parsedStateCookie.nonce) {
+    let resolvedState = parsedStateCookie;
+    if ((!resolvedState || !resolvedState.verifier || payload.nonce !== resolvedState.nonce) && payload.nonce && c.env.KV) {
+      try {
+        const kvRaw = await c.env.KV.get(`oauth:state:${payload.nonce}`);
+        if (kvRaw) {
+          const kvParsed = JSON.parse(kvRaw) as { nonce?: string; verifier?: string };
+          if (kvParsed.nonce && kvParsed.verifier) {
+            resolvedState = { nonce: kvParsed.nonce, verifier: kvParsed.verifier };
+          }
+          await c.env.KV.delete(`oauth:state:${payload.nonce}`);
+        }
+      } catch (err) {
+        console.warn('KV OAuth state read failed:', err);
+      }
+    }
+
+    if (!resolvedState || !resolvedState.verifier || payload.nonce !== resolvedState.nonce) {
       return c.redirect(buildCallbackRedirect({ oauth_error: 'csrf_mismatch' }));
     }
+    var verifiedPkceVerifier = resolvedState.verifier;
   } catch {
     return c.redirect(`${fallbackOrigin}/auth?mode=login&oauth_error=invalid_state`);
   }
@@ -370,7 +400,7 @@ googleAuthRoute.get('/google/callback', async (c) => {
         client_secret: c.env.GOOGLE_CLIENT_SECRET,
         redirect_uri: redirectUri,
         grant_type: 'authorization_code',
-        code_verifier: parsedStateCookie.verifier,
+        code_verifier: verifiedPkceVerifier!,
       }),
     });
 

@@ -18,7 +18,7 @@ final selectedSmartViewProvider = StateProvider<SmartView>((ref) {
 final selectedListIdProvider = StateProvider<String?>((ref) => null);
 
 final plannerViewModeProvider = StateProvider<PlannerViewMode>((ref) {
-  return PlannerViewMode.list;
+  return PlannerViewMode.kanban;
 });
 
 final plannerSearchProvider = StateProvider<String>((ref) => '');

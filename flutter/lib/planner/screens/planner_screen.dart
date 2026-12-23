@@ -53,6 +53,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
   bool _isSearchOpen = false;
   bool _isEmptyingTrash = false;
   bool _isBatchBusy = false;
+  bool _isSecondarySidebarCollapsed = false;
   String? _selectedTaskId;
 
   late final AnimationController _menuCtrl;
@@ -749,20 +750,76 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        width: isFullDesktop ? 228 : 204,
-                        child: DecoratedBox(
+                      if (!_isSecondarySidebarCollapsed)
+                        SizedBox(
+                          width: isFullDesktop ? 228 : 204,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                right: BorderSide(color: c.separator),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                                    child: IconButton(
+                                      tooltip: 'Collapse Sidebar',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        LucideIcons.panelLeftClose,
+                                        size: 17,
+                                        color: c.textSecondary,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _isSecondarySidebarCollapsed = true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: PlannerViewsDrawer(
+                                    isDocked: true,
+                                    onClose: () {},
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          width: 38,
                           decoration: BoxDecoration(
+                            color: c.bgPrimary,
                             border: Border(
                               right: BorderSide(color: c.separator),
                             ),
                           ),
-                          child: PlannerViewsDrawer(
-                            isDocked: true,
-                            onClose: () {},
+                          child: SafeArea(
+                            bottom: false,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: IconButton(
+                                  tooltip: 'Expand Sidebar',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    LucideIcons.panelLeftOpen,
+                                    size: 17,
+                                    color: c.textPrimary,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _isSecondarySidebarCollapsed = false,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
                       Expanded(child: canvasBody),
                       if (splitSelectedTask != null)
                         Container(

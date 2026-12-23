@@ -1284,9 +1284,13 @@ class _QuickAddTaskSheetState extends ConsumerState<QuickAddTaskSheet> {
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(financeThemeModeProvider);
-    final financeTheme = FinanceTheme.build(
-      themeMode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-    );
+    final platformBrightness = MediaQuery.platformBrightnessOf(context);
+    final effectiveBrightness = switch (themeMode) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => platformBrightness,
+    };
+    final financeTheme = FinanceTheme.build(effectiveBrightness);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final optionsState = ref.watch(quickAddOptionsProvider);
     final bundle = ref.watch(plannerListsProvider).valueOrNull;
@@ -1299,15 +1303,22 @@ class _QuickAddTaskSheetState extends ConsumerState<QuickAddTaskSheet> {
           final c = FinanceColors.of(themedCtx);
           return Container(
             decoration: BoxDecoration(
-              color: c.bgFull,
+              color: c.isDark ? c.bgSecondary : c.bgFull,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(26)),
-              border: Border(top: BorderSide(color: c.separator)),
+              border: Border(
+                top: BorderSide(
+                  color: c.isDark
+                      ? Colors.white.withValues(alpha: 0.18)
+                      : c.separator,
+                  width: 1.2,
+                ),
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: c.isDark ? 0.55 : 0.16),
-                  blurRadius: 28,
-                  offset: const Offset(0, -8),
+                  color: Colors.black.withValues(alpha: c.isDark ? 0.72 : 0.16),
+                  blurRadius: 32,
+                  offset: const Offset(0, -10),
                 ),
               ],
             ),
@@ -1321,10 +1332,12 @@ class _QuickAddTaskSheetState extends ConsumerState<QuickAddTaskSheet> {
                   children: [
                     Center(
                       child: Container(
-                        width: 36,
-                        height: 4,
+                        width: 40,
+                        height: 4.5,
                         decoration: BoxDecoration(
-                          color: c.separator,
+                          color: c.isDark
+                              ? Colors.white.withValues(alpha: 0.34)
+                              : c.separator,
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),

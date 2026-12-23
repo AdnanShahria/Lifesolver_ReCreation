@@ -323,10 +323,15 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     // 1. Try zero-API local parser first for structured EN/BN commands
     final localHit = LocalCommandParser.parse(prompt);
     if (localHit != null) {
+      final hasFocusStart =
+          localHit.actions.any((a) => a.type == 'start_focus');
+      final botMsgId = 'a_${DateTime.now().millisecondsSinceEpoch}';
       final botMsg = CopilotMessage(
-        id: 'a_${DateTime.now().millisecondsSinceEpoch}',
+        id: botMsgId,
         role: 'assistant',
-        content: localHit.reply,
+        content: hasFocusStart
+            ? 'Starting your focus session right now — the floating mini-bar is active!'
+            : localHit.reply,
         createdAtMs: DateTime.now().millisecondsSinceEpoch,
         generatedBy: 'local',
         actions: localHit.actions
@@ -336,6 +341,13 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
       _updateActiveMessages([..._messages, botMsg]);
       setState(() => _sending = false);
       _scrollToBottom();
+      // Auto-execute start_focus immediately without requiring a second tap
+      for (final a in localHit.actions) {
+        if (a.type == 'start_focus') {
+          await _approveAction(botMsgId, a);
+          break;
+        }
+      }
       return;
     }
 

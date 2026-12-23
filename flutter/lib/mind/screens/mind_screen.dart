@@ -1901,6 +1901,111 @@ class _MindScreenState extends ConsumerState<MindScreen>
                       ),
                     ),
                 ] else ...[
+                  if (selectedFolderId != null) ...[
+                    Builder(
+                      builder: (_) {
+                        final allFolders =
+                            ref.watch(mindFoldersProvider).valueOrNull ??
+                                const <NoteFolder>[];
+                        final subfolders = allFolders
+                            .where((f) => f.parentFolderId == selectedFolderId)
+                            .toList()
+                          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+                        if (subfolders.isEmpty) {
+                          return const SliverToBoxAdapter(child: SizedBox.shrink());
+                        }
+                        return SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _inlineGroupLabel(
+                                  'SUBFOLDERS (${subfolders.length})',
+                                  LucideIcons.folderTree,
+                                  c.accent,
+                                  c,
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final sub in subfolders)
+                                      TdPressable(
+                                        onTap: () {
+                                          ref
+                                              .read(mindSelectedFolderIdProvider.notifier)
+                                              .state = sub.id;
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 9,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: c.glassCardBg,
+                                            borderRadius: BorderRadius.circular(14),
+                                            border: Border.all(color: c.glassCardBorder),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                LucideIcons.folder,
+                                                size: 16,
+                                                color: c.accent,
+                                              ),
+                                              const SizedBox(width: 7),
+                                              ConstrainedBox(
+                                                constraints: const BoxConstraints(maxWidth: 160),
+                                                child: Text(
+                                                  sub.name,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: c.textPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (sub.noteCount > 0) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: c.accent.withValues(alpha: 0.14),
+                                                    borderRadius: BorderRadius.circular(999),
+                                                  ),
+                                                  child: Text(
+                                                    '${sub.noteCount}',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: c.accent,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (pinnedNotes.isNotEmpty || otherNotes.isNotEmpty)
+                      _sectionHeader('FILES', c),
+                  ],
                   if (pinnedNotes.isNotEmpty) ...[
                     _sectionHeader('PINNED', c),
                     _buildNotesSliver(

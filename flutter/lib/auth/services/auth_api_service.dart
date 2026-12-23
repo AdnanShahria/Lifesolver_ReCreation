@@ -474,7 +474,7 @@ class AuthApiService {
         url: authUri.toString(),
         callbackUrlScheme: config.google.mobileCallbackScheme,
         options: const FlutterWebAuth2Options(
-          intentFlags: ephemeralIntentFlags,
+          preferEphemeral: false,
         ),
       );
     } on PlatformException catch (e) {

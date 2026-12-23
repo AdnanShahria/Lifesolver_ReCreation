@@ -156,13 +156,25 @@ class LocalCommandParser {
         }
       }
 
-      // 3. Focus session intent
-      final focusMatch = RegExp(
-        r'(focus|pomodoro|timer|study|ফোকাস|পড়ব|পড়ব)\D{0,12}(\d{1,3})\s*(m|min|mins|minute|minutes|মিনিট)?',
+      // 3. Focus session intent (supports both "focus 25 min" and "start a 25-minute focus session")
+      final focusMatchAfter = RegExp(
+        r'(focus|pomodoro|timer|study|ফোকাস|পড়ব|পড়ব)\D{0,14}(\d{1,3})\s*(m|min|mins|minute|minutes|মিনিট)?',
         caseSensitive: false,
       ).firstMatch(clause);
-      if (focusMatch != null) {
-        final mins = (int.tryParse(focusMatch.group(2) ?? '') ?? 25).clamp(1, 180);
+      final focusMatchBefore = RegExp(
+        r'(\d{1,3})\s*[-\s]?(m|min|mins|minute|minutes|মিনিট)\D{0,18}(focus|pomodoro|timer|study|session|ফোকাস|পড়ব|পড়ব)',
+        caseSensitive: false,
+      ).firstMatch(clause);
+      final rawMins = focusMatchAfter?.group(2) ?? focusMatchBefore?.group(1);
+      if (rawMins != null) {
+        final mins = (int.tryParse(rawMins) ?? 25).clamp(1, 180);
+        final topicMatch = RegExp(
+          r'(?:for|on|about|জন্য)\s+(.+)$',
+          caseSensitive: false,
+        ).firstMatch(clause);
+        final sessionLabel = topicMatch != null
+            ? topicMatch.group(1)!.trim()
+            : (clause.length > 60 ? clause.substring(0, 60) : clause);
         actions.add(
           CopilotAction(
             id: 'loc_$idBase',
@@ -170,7 +182,7 @@ class LocalCommandParser {
             label: 'Start ${mins}m focus session',
             payload: {
               'minutes': mins,
-              'label': clause.length > 60 ? clause.substring(0, 60) : clause,
+              'label': sessionLabel.isEmpty ? 'Focus Session' : sessionLabel,
               'mode': 'pomodoro',
             },
           ),

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1240,6 +1242,53 @@ class _CreateMcqSheetState extends ConsumerState<_CreateMcqSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Quick shortcut to bulk-import from a .json file right inside +MCQ
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: c.sky.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.sky.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              children: [
+                Icon(LucideIcons.fileJson, size: 17, color: c.sky),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Have an MCQ JSON file?',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    final nav = Navigator.of(context);
+                    final count = await McqVaultView.showImportMcqSheet(
+                      context,
+                      defaultFolderId: _folderId,
+                    );
+                    if (count != null && count > 0 && mounted) {
+                      nav.pop(true);
+                    }
+                  },
+                  icon: Icon(LucideIcons.upload, size: 13, color: c.sky),
+                  label: Text(
+                    'Import JSON',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: c.sky,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               Expanded(
@@ -1376,6 +1425,33 @@ class _ImportMcqJsonSheetState extends ConsumerState<_ImportMcqJsonSheet> {
     super.dispose();
   }
 
+  Future<void> _pickJsonFile() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['json', 'txt'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      String content = '';
+      if (file.bytes != null) {
+        content = utf8.decode(file.bytes!, allowMalformed: true);
+      } else if (file.path != null) {
+        content = await File(file.path!).readAsString();
+      }
+      if (content.trim().isNotEmpty && mounted) {
+        setState(() => _jsonCtrl.text = content.trim());
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not read JSON file: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _import() async {
     final raw = _jsonCtrl.text.trim();
     if (raw.isEmpty) return;
@@ -1435,6 +1511,26 @@ class _ImportMcqJsonSheetState extends ConsumerState<_ImportMcqJsonSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          OutlinedButton.icon(
+            onPressed: _importing ? null : _pickJsonFile,
+            icon: Icon(LucideIcons.folderOpen, size: 16, color: c.sky),
+            label: Text(
+              'Pick .json File from Device',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: c.sky,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              side: BorderSide(color: c.sky.withValues(alpha: 0.45)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           if (folders.isNotEmpty) ...[
             DropdownButtonFormField<String?>(
               value: folders.any((f) => f.id == _folderId) ? _folderId : null,
