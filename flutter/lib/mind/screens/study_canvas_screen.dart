@@ -16,6 +16,7 @@ import 'package:printing/printing.dart';
 
 import '../../_core/offline/session_state_store.dart';
 import '../../_core/offline/sync_engine.dart';
+import '../../_core/responsive.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
@@ -143,6 +144,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   // Floating Study Note (MCQ/Cards JSON) & Floating White Canvas overlays
   bool _showFloatingNote = false;
   bool _showFloatingCanvas = false;
+
+  // Toggleable Expandable / Infinite Canvas (Full-Width X + Auto-Expand Y) for blank pages
+  bool _fullWidthInfiniteY = false;
+  bool _expandingPage = false;
+
+  // Separate writing layer control: when viewing PDF/image pages, turning this OFF
+  // lets users scroll & zoom safely without accidentally drawing on top of the PDF.
+  bool _pdfAnnotateEnabled = true;
 
   // Save & UI state
   Timer? _autoSaveTimer;
@@ -352,6 +361,27 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     return page.height * scaleFactor;
   }
 
+  bool _isPdfOrImagePage(int pageIndex) {
+    if (pageIndex < 0 || pageIndex >= _doc.pages.length) return false;
+    final page = _doc.pages[pageIndex];
+    return page.pdfPageNumber != null || page.images.isNotEmpty;
+  }
+
+  void _extendPageHeight(int pageIndex, {double delta = 600.0}) {
+    if (_expandingPage || pageIndex < 0 || pageIndex >= _doc.pages.length) return;
+    if (_isPdfOrImagePage(pageIndex)) return;
+    final page = _doc.pages[pageIndex];
+    if (page.height >= 12000) return;
+    _expandingPage = true;
+    setState(() {
+      page.height += delta;
+    });
+    _scheduleAutoSave();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _expandingPage = false;
+    });
+  }
+
   void _onCanvasScrolled() {
     if (!_scrollCtrl.hasClients || _drawingPointerId != null || _doc.pages.isEmpty) {
       return;
@@ -359,6 +389,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     final offset = _scrollCtrl.offset;
     final delta = offset - _lastScrollOffset;
     _lastScrollOffset = offset;
+
+    // Auto-expand Y-axis when scrolling near the bottom in Infinite/Expandable Canvas mode
+    if (_fullWidthInfiniteY &&
+        _doc.pages.isNotEmpty &&
+        !_isPdfOrImagePage(_doc.pages.length - 1)) {
+      final maxExtent = _scrollCtrl.position.maxScrollExtent;
+      if (maxExtent > 0 && maxExtent - offset < 220) {
+        _extendPageHeight(_doc.pages.length - 1, delta: 600.0);
+      }
+    }
 
     // Auto-hide mobile header when scrolling down, restore on scrolling up or near top
     if (offset < 24 && !_mobileHeaderVisible && mounted) {
@@ -482,7 +522,11 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       // Keep dark mode active while the note itself stays open;
       // _previousThemeMode is restored when the note is closed.
     }
-    _transformCtrl.value = Matrix4.identity();
+    // Preserve current zoom scale when toggling Focus Mode unless out of valid bounds.
+    final currentScale = _transformCtrl.value.getMaxScaleOnAxis();
+    if (!currentScale.isFinite || currentScale < 0.25 || currentScale > 8.0) {
+      _transformCtrl.value = Matrix4.identity();
+    }
   }
 
   void _setZoomScale(double targetScale) {
@@ -802,6 +846,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     }
 
     if (!_shouldHandleDraw(event, stylusOnly)) return;
+    if (_isPdfOrImagePage(pageIndex) && !_pdfAnnotateEnabled) {
+      _drawingPointerId = null;
+      return;
+    }
 
     _drawingPointerId = event.pointer;
     if (_activePageIndex != pageIndex) {
@@ -871,6 +919,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       thinning: isInkWithPressure
           ? (_tool == StudyToolType.ballpointPen ? 0.42 : 0.34)
           : 0.0,
+      layer: _isPdfOrImagePage(pageIndex) ? 'pdf' : 'canvas',
     );
 
     setState(() {
@@ -940,6 +989,11 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     }
 
     if (_currentStroke != null) {
+      if (_fullWidthInfiniteY &&
+          !_isPdfOrImagePage(pageIndex) &&
+          pos.dy > _doc.pages[pageIndex].height - 140) {
+        _extendPageHeight(pageIndex, delta: 600.0);
+      }
       setState(() {
         _currentStroke!.addPoint(StudyPoint(pos.dx, pos.dy, pressure));
       });
@@ -1010,6 +1064,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       smoothing: 0.0,
       streamline: 0.0,
       thinning: 0.0,
+      layer: stroke.layer,
     );
   }
 
@@ -1087,6 +1142,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           shapeRect: detected.rect,
           shapeCenter: detected.center,
           shapeRadius: detected.radius,
+          layer: finished.layer,
         );
       }
     } else if (_tool == StudyToolType.highlighter) {
@@ -1927,17 +1983,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     final title = _titleController.text.trim().isEmpty
         ? 'Study Notebook'
         : _titleController.text.trim();
-    final totalStrokes =
-        _doc.pages.fold<int>(0, (sum, p) => sum + p.strokes.length);
-    final totalPins =
-        _doc.pages.fold<int>(0, (sum, p) => sum + p.comments.length);
     final lines = <String>[
       'Core Idea: $title${_note.studySubject != null ? ' (${_note.studySubject})' : ''}.',
       if (_note.markedSnippet != null && _note.markedSnippet!.trim().isNotEmpty)
         '• Key Cue: ${_note.markedSnippet!.trim()}',
       for (final s in snippets.take(5)) '• $s',
       if (snippets.isEmpty)
-        '• $totalStrokes handwritten ink strokes and $totalPins comment pins across ${_doc.pages.length} page(s).',
+        '• Your notes and highlights are saved across ${_doc.pages.length} page(s). Add a bit more text for a fuller summary.',
     ];
     return lines.join('\n');
   }
@@ -2120,12 +2172,18 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                 ),
               ),
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
                 children: kStudyPaperColors.map((preset) {
                   final selected =
                       _activePage.paperColorValue == preset.colorValue;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 10),
+                  final presetColor = Color(preset.colorValue);
+                  final checkColor = isDarkPaperColor(presetColor)
+                      ? Colors.white
+                      : c.accent;
+                  return Tooltip(
+                    message: preset.name,
                     child: TdPressable(
                       onTap: () {
                         setState(
@@ -2138,7 +2196,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         width: 34,
                         height: 34,
                         decoration: BoxDecoration(
-                          color: Color(preset.colorValue),
+                          color: presetColor,
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: selected ? c.accent : c.borderButtonHover,
@@ -2146,13 +2204,48 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                           ),
                         ),
                         child: selected
-                            ? Icon(LucideIcons.check, size: 15, color: c.accent)
+                            ? Icon(LucideIcons.check, size: 15, color: checkColor)
                             : null,
                       ),
                     ),
                   );
                 }).toList(),
               ),
+              if (!_isPdfOrImagePage(_activePageIndex)) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Icon(LucideIcons.expand, size: 15, color: c.cyan),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Expandable Canvas (Full X / Infinite Y)',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Fill screen width & auto-expand page height as you scroll or write',
+                            style: TextStyle(fontSize: 11, color: c.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch.adaptive(
+                      value: _fullWidthInfiniteY,
+                      onChanged: (v) {
+                        setState(() => _fullWidthInfiniteY = v);
+                        setSheetState(() {});
+                      },
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 18),
               Divider(height: 1, color: c.separator),
               const SizedBox(height: 14),
@@ -2412,7 +2505,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       studioSurroundDark ? Brightness.dark : Brightness.light,
     );
     final c = studioTheme.extension<FinanceColors>()!;
-    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    final isWide = isTabletOrDesktop(context);
+    final isActivePdfOrImage = _isPdfOrImagePage(_activePageIndex);
 
     final surroundColor =
         studioSurroundDark ? const Color(0xFF06070B) : const Color(0xFFE5ECF5);
@@ -2427,6 +2521,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     final isStylusDrawing = _drawingPointerId != null &&
         _activePointers[_drawingPointerId] != PointerDeviceKind.touch;
     final allowPanOrScroll = _tool == StudyToolType.pan ||
+        (isActivePdfOrImage && !_pdfAnnotateEnabled) ||
         _activePointers.length >= 2 ||
         (effectiveMode == StudyInputMode.stylus &&
             !isStylusDrawing &&
@@ -2747,13 +2842,19 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         child: LayoutBuilder(
                           key: _viewportKey,
                           builder: (layoutCtx, constraints) {
-                            final sidePad = _focusMode
+                            final expandBlankX =
+                                _fullWidthInfiniteY && !isActivePdfOrImage;
+                            final sidePad = expandBlankX
                                 ? 12.0
-                                : (isWide ? 96.0 : 20.0);
+                                : (_focusMode
+                                    ? 12.0
+                                    : (isWide ? 96.0 : 20.0));
                             final screenW = constraints.maxWidth - sidePad;
-                            _lastDisplayW = _focusMode
-                                ? screenW.clamp(240.0, 1080.0)
-                                : math.min(screenW, 820.0).clamp(240.0, 820.0);
+                            _lastDisplayW = expandBlankX
+                                ? screenW.clamp(240.0, double.infinity)
+                                : (_focusMode
+                                    ? screenW.clamp(240.0, 1080.0)
+                                    : math.min(screenW, 820.0).clamp(240.0, 820.0));
                             _lastTopPadding = _focusMode ? 6.0 : 10.0;
 
                             return Stack(
@@ -3273,7 +3374,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
 
                   // ── Right-Side Vertical Stack (Bottom → Top):
                   //    Focus Session → Notes (+N pin) → Canvas (+C pin) → Zoom Pill
-                  //    In Focus Mode, auto-collapses into a draggable floating icon pill when idle.
+                  //    Zoom Pill ALWAYS stays visible in BOTH Normal & Focus Mode!
+                  //    Extra Canvas/Notes pin icons smoothly collapse after 7s in Focus Mode.
                   Positioned(
                     left: _rightToolsFloatingPos?.dx,
                     top: _rightToolsFloatingPos?.dy,
@@ -3297,101 +3399,105 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                               _resetRightToolsCollapseTimer();
                             }
                           : null,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutBack,
-                        switchOutCurve: Curves.easeInCubic,
-                        child: (_focusMode && _rightToolsCollapsed)
-                            ? TdPressable(
-                                key: const ValueKey('right-tools-collapsed'),
-                                onTap: _touchRightTools,
-                                child: GlassmorphicToolbarSurface(
-                                  isDark: studioSurroundDark,
-                                  borderRadius: 999,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                  accentBorderColor: const Color(0xFF06B6D4).withValues(alpha: 0.65),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(LucideIcons.penTool, size: 14, color: Colors.cyanAccent),
-                                      SizedBox(width: 5),
-                                      Icon(LucideIcons.stickyNote, size: 14, color: Colors.amberAccent),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            : Column(
-                                key: const ValueKey('right-tools-expanded'),
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  // 1. Zoom pill + custom zoom trigger (visible in BOTH normal & focus mode)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Tooltip(
-                                        message: 'Custom Zoom',
-                                        child: Material(
-                                          color: const Color(0xD90F172A),
-                                          borderRadius: BorderRadius.circular(999),
-                                          elevation: 5,
-                                          child: InkWell(
-                                            borderRadius: BorderRadius.circular(999),
-                                            onTap: () {
-                                              _touchRightTools();
-                                              _showCustomZoomSheet(themedCtx, c: c);
-                                            },
-                                            child: Padding(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 7,
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    LucideIcons.scanSearch,
-                                                    size: 13,
-                                                    color: c.cyan,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    '${(_currentScale * 100).round()}%',
-                                                    style: FinanceTypography.mono(
-                                                      fontSize: 10.5,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: Colors.white,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // 1. Zoom pill + custom zoom trigger (ALWAYS visible in BOTH normal & focus mode)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Tooltip(
+                                message: 'Custom Zoom',
+                                child: Material(
+                                  color: const Color(0xD90F172A),
+                                  borderRadius: BorderRadius.circular(999),
+                                  elevation: 5,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () {
+                                      _touchRightTools();
+                                      _showCustomZoomSheet(themedCtx, c: c);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 7,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            LucideIcons.scanSearch,
+                                            size: 13,
+                                            color: c.cyan,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '${(_currentScale * 100).round()}%',
+                                            style: FinanceTypography.mono(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
                                             ),
                                           ),
-                                        ),
+                                        ],
                                       ),
-                                      const SizedBox(width: 6),
-                                      CornerZoomPill(
-                                        zoom: _currentScale,
-                                        min: 0.25,
-                                        max: 8.0,
-                                        step: 0.25,
-                                        dark: studioSurroundDark,
-                                        onChanged: (target) {
-                                          _touchRightTools();
-                                          _setZoomScale(target);
-                                        },
-                                        onReset: () {
-                                          _touchRightTools();
-                                          _showCustomZoomSheet(themedCtx, c: c);
-                                        },
-                                      ),
-                                    ],
+                                    ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  // 2. Canvas pill + Place C pin button
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              CornerZoomPill(
+                                zoom: _currentScale,
+                                min: 0.25,
+                                max: 8.0,
+                                step: 0.25,
+                                dark: studioSurroundDark,
+                                onChanged: (target) {
+                                  _touchRightTools();
+                                  _setZoomScale(target);
+                                },
+                                onReset: () {
+                                  _touchRightTools();
+                                  _resetZoom();
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            switchInCurve: Curves.easeOutBack,
+                            switchOutCurve: Curves.easeInCubic,
+                            child: (_focusMode && _rightToolsCollapsed)
+                                ? TdPressable(
+                                    key: const ValueKey('right-tools-collapsed'),
+                                    onTap: _touchRightTools,
+                                    child: GlassmorphicToolbarSurface(
+                                      isDark: studioSurroundDark,
+                                      borderRadius: 999,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      accentBorderColor: const Color(0xFF06B6D4).withValues(alpha: 0.65),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(LucideIcons.penTool, size: 14, color: Colors.cyanAccent),
+                                          SizedBox(width: 5),
+                                          Icon(LucideIcons.stickyNote, size: 14, color: Colors.amberAccent),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : Column(
+                                    key: const ValueKey('right-tools-expanded'),
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      // 2. Canvas pill + Place C pin button
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -3604,6 +3710,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   ),
                                 ],
                               ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -3717,6 +3825,18 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (!_isPdfOrImagePage(_doc.pages.length - 1)) ...[
+                  ObsidianInteractiveButton(
+                    label: '+ Extend Space',
+                    icon: LucideIcons.arrowDownToLine,
+                    accentColor: c.cyan,
+                    compact: true,
+                    onPressed: () {
+                      _extendPageHeight(_doc.pages.length - 1, delta: 600.0);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 ObsidianInteractiveButton(
                   label: _isImportingPdf ? 'Importing...' : 'Import PDF',
                   icon: LucideIcons.fileUp,
@@ -4067,6 +4187,32 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
           ref.read(mindAutoStraightenProvider.notifier).state = !autoStraighten;
         },
       ),
+      if (_isPdfOrImagePage(_activePageIndex))
+        quickBtn(
+          icon: _pdfAnnotateEnabled ? LucideIcons.filePenLine : LucideIcons.hand,
+          tooltip: _pdfAnnotateEnabled
+              ? 'PDF / Image Annotate: ON (tap to scroll safely)'
+              : 'PDF / Image Annotate: OFF (safe scroll/zoom)',
+          active: _pdfAnnotateEnabled,
+          activeColor: _pdfAnnotateEnabled ? c.emerald : c.amber,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _pdfAnnotateEnabled = !_pdfAnnotateEnabled);
+          },
+        )
+      else
+        quickBtn(
+          icon: LucideIcons.expand,
+          tooltip: _fullWidthInfiniteY
+              ? 'Expandable Canvas (Full X / Y:∞): ON'
+              : 'Expandable Canvas (Full X / Y:∞): OFF',
+          active: _fullWidthInfiniteY,
+          activeColor: c.cyan,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _fullWidthInfiniteY = !_fullWidthInfiniteY);
+          },
+        ),
       quickBtn(
         icon: _focusMode ? LucideIcons.minimize2 : LucideIcons.maximize2,
         tooltip: _focusMode ? 'Exit Focus Mode' : 'Focus Mode',
@@ -4938,7 +5084,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                 Positioned.fill(
                                   child: CustomPaint(
                                     painter: StudyCanvasPainter(
-                                      invert: smartInvert,
+                                      invert: smartInvert || isDarkPaperColor(page.paperColor),
                                       strokes: page.strokes,
                                       laserStrokes: _laserStrokes,
                                       currentStroke: pageIndex == _activePageIndex
@@ -6345,7 +6491,7 @@ class _PageOutlineSheetState extends State<_PageOutlineSheet> {
                             Positioned.fill(
                               child: CustomPaint(
                                 painter: StudyCanvasPainter(
-                                  invert: widget.smartInvert,
+                                  invert: widget.smartInvert || isDarkPaperColor(page.paperColor),
                                   strokes: page.strokes,
                                   laserStrokes: const [],
                                   currentStroke: null,

@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../_core/offline/offline_store.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../models/quick_add_option.dart';
 
-/// Storage key for Quick Add toolbar option ordering, visibility, and custom templates.
+/// Storage key prefix for Quick Add toolbar option ordering, visibility, and custom templates.
 const String kQuickAddOptionsStorageKey = 'planner_quick_add_options_v1';
 
 /// Immutable state partitioning [QuickAddOptionId]s into active toolbar items, `More` items,
@@ -173,7 +175,20 @@ class QuickAddOptionsNotifier extends Notifier<QuickAddOptionsState> {
 
   final FlutterSecureStorage? _injectedStorage;
   bool _hasLocalMutation = false;
-  bool _loadRequested = false;
+  String? _loadedUserId;
+  static int _globalResetEpoch = 0;
+  int _seenEpoch = 0;
+
+  /// Resets in-memory state markers on logout so User B always reloads their own preferences.
+  static void reset() {
+    _globalResetEpoch++;
+  }
+
+  String _storageKey([String? explicitUserId]) {
+    final resolved = (explicitUserId ?? OfflineStore.ownerUserId)?.trim();
+    final scope = (resolved != null && resolved.isNotEmpty) ? resolved : 'anon';
+    return '${kQuickAddOptionsStorageKey}_$scope';
+  }
 
   FlutterSecureStorage get _storage =>
       _injectedStorage ??
@@ -186,17 +201,26 @@ class QuickAddOptionsNotifier extends Notifier<QuickAddOptionsState> {
 
   @override
   QuickAddOptionsState build() {
-    if (!_loadRequested) {
-      _loadRequested = true;
-      Future.microtask(_loadFromStorage);
+    final authUserId = ref.watch(
+      authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
+    );
+    final activeUserId = (authUserId != null && authUserId.isNotEmpty)
+        ? authUserId
+        : OfflineStore.ownerUserId;
+    if (_seenEpoch != _globalResetEpoch || _loadedUserId != activeUserId) {
+      _seenEpoch = _globalResetEpoch;
+      _loadedUserId = activeUserId;
+      _hasLocalMutation = false;
+      Future.microtask(() => _loadFromStorage(activeUserId));
     }
     return QuickAddOptionsState.defaults();
   }
 
-  Future<void> _loadFromStorage() async {
+  Future<void> _loadFromStorage(String? userId) async {
     try {
-      final raw = await _storage.read(key: kQuickAddOptionsStorageKey);
-      if (_hasLocalMutation || raw == null || raw.trim().isEmpty) return;
+      final raw = await _storage.read(key: _storageKey(userId));
+      if (_hasLocalMutation || _loadedUserId != userId) return;
+      if (raw == null || raw.trim().isEmpty) return;
       state = QuickAddOptionsState.fromJsonString(raw);
     } catch (_) {
       // Fallback gracefully to default options if secure storage is unavailable (e.g. unit tests).
@@ -206,7 +230,7 @@ class QuickAddOptionsNotifier extends Notifier<QuickAddOptionsState> {
   Future<void> _persist(QuickAddOptionsState next) async {
     try {
       await _storage.write(
-        key: kQuickAddOptionsStorageKey,
+        key: _storageKey(_loadedUserId),
         value: next.toJsonString(),
       );
     } catch (_) {

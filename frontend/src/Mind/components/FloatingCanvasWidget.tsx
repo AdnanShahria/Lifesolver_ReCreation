@@ -38,6 +38,7 @@ interface SavedScratchpadData {
   strokes: CanvasStroke[];
   texts: CanvasTextItem[];
   paper: 'plain' | 'grid' | 'dots';
+  paperColor?: string;
   savedAt: string;
 }
 
@@ -48,7 +49,16 @@ interface FloatingCanvasWidgetProps {
   title?: string;
 }
 
-const PEN_COLORS = ['#0f172a', '#2563eb', '#dc2626', '#059669', '#7c3aed'];
+const PEN_COLORS = ['#0f172a', '#2563eb', '#dc2626', '#059669', '#7c3aed', '#f8fafc'];
+
+const CANVAS_BG_PRESETS = [
+  { id: 'white', label: 'White', color: '#FFFFFF', isDark: false },
+  { id: 'dark', label: 'Dark', color: '#111318', isDark: true },
+  { id: 'grey', label: 'Soft Grey', color: '#E5E7EB', isDark: false },
+  { id: 'charcoal', label: 'Charcoal', color: '#2B303A', isDark: true },
+  { id: 'cream', label: 'Warm Cream', color: '#FFF9EC', isDark: false },
+  { id: 'mint', label: 'Soft Mint', color: '#ECFDF5', isDark: false },
+] as const;
 
 export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
   open,
@@ -66,10 +76,13 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
   const [size, setSize] = useState(3);
   const [boardZoom, setBoardZoom] = useState(1);
   const [paper, setPaper] = useState<'plain' | 'grid' | 'dots'>('grid');
+  const [paperColor, setPaperColor] = useState<string>('#FFFFFF');
   const [strokes, setStrokes] = useState<CanvasStroke[]>([]);
   const [texts, setTexts] = useState<CanvasTextItem[]>([]);
   const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string } | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const isDarkPaper = CANVAS_BG_PRESETS.some((p) => p.color.toLowerCase() === paperColor.toLowerCase() && p.isDark);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activeStrokeRef = useRef<CanvasStroke | null>(null);
@@ -88,6 +101,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
         setStrokes(Array.isArray(parsed.strokes) ? parsed.strokes : []);
         setTexts(Array.isArray(parsed.texts) ? parsed.texts : []);
         if (parsed.paper) setPaper(parsed.paper);
+        if (parsed.paperColor) setPaperColor(parsed.paperColor);
       } else {
         setStrokes([]);
         setTexts([]);
@@ -144,6 +158,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
       strokes,
       texts,
       paper,
+      paperColor,
       savedAt: new Date().toISOString(),
     };
     try {
@@ -154,7 +169,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
     } catch {
       toast.error('Could not save canvas');
     }
-  }, [fullKey, strokes, texts, paper]);
+  }, [fullKey, strokes, texts, paper, paperColor]);
 
   const handleExportPng = () => {
     const canvas = canvasRef.current;
@@ -164,7 +179,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
     out.height = canvas.height;
     const ctx = out.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = paperColor || '#FFFFFF';
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.drawImage(canvas, 0, 0);
     ctx.font = '15px Inter, system-ui, sans-serif';
@@ -236,21 +251,24 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
 
   if (!open) return null;
 
+  const lineRgba = isDarkPaper ? 'rgba(226,232,240,0.12)' : 'rgba(15,23,42,0.07)';
+  const dotRgba = isDarkPaper ? 'rgba(226,232,240,0.22)' : 'rgba(15,23,42,0.16)';
+
   const paperStyle: React.CSSProperties =
     paper === 'grid'
       ? {
-          backgroundColor: '#ffffff',
+          backgroundColor: paperColor,
           backgroundImage:
-            'linear-gradient(to right, rgba(15,23,42,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,23,42,0.07) 1px, transparent 1px)',
+            `linear-gradient(to right, ${lineRgba} 1px, transparent 1px), linear-gradient(to bottom, ${lineRgba} 1px, transparent 1px)`,
           backgroundSize: '20px 20px',
         }
       : paper === 'dots'
         ? {
-            backgroundColor: '#ffffff',
-            backgroundImage: 'radial-gradient(rgba(15,23,42,0.16) 1.2px, transparent 1.2px)',
+            backgroundColor: paperColor,
+            backgroundImage: `radial-gradient(${dotRgba} 1.2px, transparent 1.2px)`,
             backgroundSize: '18px 18px',
           }
-        : { backgroundColor: '#ffffff' };
+        : { backgroundColor: paperColor };
 
   return (
     <div
@@ -321,7 +339,40 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
         </div>
       </div>
 
-      {/* Pure White Drawing Area + Independently Draggable Glassmorphic Toolbar */}
+      {/* Canvas Background Color Preset Strip */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-slate-900/80 px-3 py-1.5 text-[10px] text-white/75 select-none">
+        <span className="font-semibold uppercase tracking-wider shrink-0">Canvas BG</span>
+        <div className="flex items-center gap-1.5">
+          {CANVAS_BG_PRESETS.map((preset) => {
+            const active = paperColor.toLowerCase() === preset.color.toLowerCase();
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                title={preset.label}
+                aria-label={`Canvas background ${preset.label}`}
+                onClick={() => {
+                  setPaperColor(preset.color);
+                  if (preset.isDark && color === '#0f172a') {
+                    setColor('#f8fafc');
+                  } else if (!preset.isDark && color === '#f8fafc') {
+                    setColor('#0f172a');
+                  }
+                }}
+                style={{ backgroundColor: preset.color }}
+                className={cx(
+                  'size-4.5 rounded-full border transition-transform cursor-pointer',
+                  active
+                    ? 'scale-115 border-cyan-400 ring-2 ring-cyan-400/50'
+                    : 'border-white/30 hover:scale-110',
+                )}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Drawing Area + Independently Draggable Glassmorphic Toolbar */}
       <div className="relative flex-1 overflow-auto" style={paperStyle}>
         <div
           className="relative origin-top-left transition-transform duration-100"
@@ -382,7 +433,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
           min={0.5}
           max={3}
           step={0.2}
-          dark={false}
+          dark={isDarkPaper}
           onChange={setBoardZoom}
           onFit={() => setBoardZoom(1)}
           className="sticky bottom-2.5 left-2.5 z-20 mb-2 ml-2"

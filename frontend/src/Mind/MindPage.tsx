@@ -866,6 +866,7 @@ export const MindPage: React.FC = () => {
       />
 
       {/* Column 2: Mind Study Explorer Secondary Sidebar */}
+      <div data-tour="mind-folders" className="shrink-0 flex">
       <FoldersSidebar
         folders={mind.folders}
         notes={mind.allNotes}
@@ -914,6 +915,7 @@ export const MindPage: React.FC = () => {
           toast.success('Folder deleted');
         }}
       />
+      </div>
 
       {/* Column 3: Main Mind Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -961,7 +963,7 @@ export const MindPage: React.FC = () => {
             </div>
 
             {/* Search + View Controls + Unified + Create */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div data-tour="mind-actions" className="flex flex-wrap items-center gap-2">
               <div className="relative w-44 sm:w-60">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-text-tertiary" />
                 <input

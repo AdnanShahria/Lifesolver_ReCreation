@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/responsive.dart';
+import '../_core/tutorial/tutorial_models.dart';
+import '../_core/tutorial/tutorial_overlay.dart';
+import '../_core/tutorial/tutorial_provider.dart';
 import '../finance/models/bill.dart';
 import '../finance/models/budget.dart';
 import '../finance/models/financial_account.dart';
@@ -56,6 +59,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
 
   bool _isAnimatingPage = false;
   bool _isSearchOpen = false;
+  bool _tutorialTriggered = false;
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _searchScope = 'all';
@@ -242,6 +246,18 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
         _animatePageTo(next);
       }
     });
+    final tutorialHydrated =
+        ref.watch(appTutorialProvider.select((t) => t.hydrated));
+    if (tutorialHydrated && !_tutorialTriggered) {
+      _tutorialTriggered = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref
+              .read(appTutorialProvider.notifier)
+              .maybeStartForFirstVisit(TutorialModule.finance);
+        }
+      });
+    }
 
     final ledgerSubMode = ref.watch(financeLedgerSubModeProvider);
     final ledgerFilterActive = ref.watch(financeLedgerHasFiltersProvider);
@@ -296,6 +312,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
             ledgerSubMode: ledgerSubMode,
             ledgerFilterActive: ledgerFilterActive,
             isTablet: isTablet,
+            isFullDesktop: isFullDesktop,
           );
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -323,11 +340,11 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
  child: Scaffold(
               backgroundColor: c.canvasBg,
               resizeToAvoidBottomInset: false,
-              body: isTablet
+              body: isFullDesktop
                   ? Row(
                       children: [
                         SizedBox(
-                          width: isFullDesktop ? 220 : 200,
+                          width: 220,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               border: Border(
@@ -462,7 +479,9 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
     required int ledgerSubMode,
     required bool ledgerFilterActive,
     required bool isTablet,
+    required bool isFullDesktop,
   }) {
+    final c = FinanceColors.of(themedCtx);
     return Stack(
                   children: [
                     // ── Main Content Column (Sticky TopNav + Swipeable PageView) ──
@@ -472,11 +491,44 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                           bottom: false,
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-                            child: FinanceTopNav(
-                              activeTab: activeTab,
-                              onSelectTab: _selectTab,
-                              overdueBillsCount: overdueBillsCount,
-                              activeLoansCount: activeLoansCount,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: FinanceTopNav(
+                                    activeTab: activeTab,
+                                    onSelectTab: _selectTab,
+                                    overdueBillsCount: overdueBillsCount,
+                                    activeLoansCount: activeLoansCount,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                TdPressable(
+                                  onTap: () => showModuleTutorialSheet(
+                                    themedCtx,
+                                    ref,
+                                    preferredModule: TutorialModule.finance,
+                                  ),
+                                  child: Tooltip(
+                                    message: 'Finance Guide',
+                                    child: Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: c.bgSecondary,
+                                        border: Border.all(
+                                          color: c.borderButton,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        LucideIcons.circleHelp,
+                                        size: 16,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -638,7 +690,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       bottom: actionDockBottom,
                       child: FinanceActionDock(
                         activeTab: activeTab,
-                        showMenuButton: !isTablet,
+                        showMenuButton: !isFullDesktop,
                         ledgerSubMode: ledgerSubMode,
                         onChangeLedgerSubMode: (mode) =>
                             ref.read(financeLedgerSubModeProvider.notifier).state = mode,

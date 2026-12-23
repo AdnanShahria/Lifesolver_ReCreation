@@ -5,7 +5,6 @@ import { getDb } from '../_core/db';
 import { accountsTable, financeTable } from '@lifesolver/database';
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
-import { ensureStarterAccounts } from './Seed';
 import type { Env, AppVariables } from '../types';
 
 export const accountsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -153,25 +152,11 @@ function computeSummary(accounts: Array<typeof accountsTable.$inferSelect>) {
 }
 
 export async function fetchAccountsData(db: ReturnType<typeof getDb>, userId: string) {
-  let accounts = await db
+  const accounts = await db
     .select()
     .from(accountsTable)
     .where(and(eq(accountsTable.userId, userId), eq(accountsTable.isActive, 1)))
     .orderBy(desc(accountsTable.createdAt));
-
-  // If no active accounts exist, check if user has ANY accounts at all
-  if (accounts.length === 0) {
-    const anyExisting = await db
-      .select({ id: accountsTable.id })
-      .from(accountsTable)
-      .where(eq(accountsTable.userId, userId))
-      .limit(1);
-
-    if (anyExisting.length === 0) {
-      accounts = await ensureStarterAccounts(db, userId);
-      accounts.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    }
-  }
 
   const summary = computeSummary(accounts);
   return {
@@ -181,7 +166,7 @@ export async function fetchAccountsData(db: ReturnType<typeof getDb>, userId: st
   };
 }
 
-// ── GET /accounts (List accounts + Auto-seed + Converted Balance) ────
+// ── GET /accounts (List accounts + Converted Balance) ────────────────
 accountsRoute.get('/accounts', async (c) => {
   try {
     const userId = c.get('userId')!;

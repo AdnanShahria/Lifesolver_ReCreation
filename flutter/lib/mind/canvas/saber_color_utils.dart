@@ -41,9 +41,15 @@ const List<Color> kStudyHighlighterColors = [
 ];
 
 const List<({String name, int colorValue})> kStudyPaperColors = [
-  (name: 'Pure Paper', colorValue: 0xFFFFFFFF),
-  (name: 'Warm Cream', colorValue: 0xFFFDF8EC),
-  (name: 'Soft Mint', colorValue: 0xFFF0FDF4),
-  (name: 'Ice Slate', colorValue: 0xFFF1F5F9),
-  (name: 'Lavender Mist', colorValue: 0xFFF5F3FF),
+  (name: 'Pure White', colorValue: 0xFFFFFFFF),
+  (name: 'Midnight Black', colorValue: 0xFF0D0F15),
+  (name: 'Charcoal Grey', colorValue: 0xFF2B303A),
+  (name: 'Soft Grey', colorValue: 0xFFE5E7EB),
+  (name: 'Warm Cream', colorValue: 0xFFFFF9EC),
+  (name: 'Soft Mint', colorValue: 0xFFECFDF5),
+  (name: 'Ice Slate', colorValue: 0xFFEEF4FF),
 ];
+
+/// Returns true when [color] is an intentionally dark paper color so painters
+/// avoid double-inverting it and automatically switch lines/ink for contrast.
+bool isDarkPaperColor(Color color) => color.computeLuminance() < 0.25;

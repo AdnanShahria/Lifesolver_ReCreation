@@ -16,6 +16,9 @@ import 'package:printing/printing.dart';
 import '../../_core/offline/session_state_store.dart';
 import '../../_core/offline/sync_engine.dart';
 import '../../_core/responsive.dart';
+import '../../_core/tutorial/tutorial_models.dart';
+import '../../_core/tutorial/tutorial_overlay.dart';
+import '../../_core/tutorial/tutorial_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
@@ -71,6 +74,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
   bool _isSearchOpen = false;
   bool _isTabletSidebarVisible = true;
   bool _restoredOpenNote = false;
+  double _mindDragStartX = 0.0;
   String _folderSubTab = 'all'; // 'all' | 'notes' | 'mcqs'
   String _pinnedFilter = 'all'; // 'all' | 'pdf' | 'study' | 'notes' | 'checklists'
 
@@ -103,6 +107,9 @@ class _MindScreenState extends ConsumerState<MindScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_maybeRestoreOpenNote());
+      ref
+          .read(appTutorialProvider.notifier)
+          .maybeStartForFirstVisit(TutorialModule.mind);
       final pending = ref.read(incomingSharedFilesProvider);
       if (pending.isNotEmpty) {
         unawaited(_consumeIncomingSharedFiles(pending));
@@ -1282,9 +1289,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
     final isWideLandscape = isTabletOrDesktop(context);
     final isFullDesktop = isWideDesktop(context);
     final desktopRailWidth = isWideLandscape ? (isFullDesktop ? 176.0 : 58.0) : 0.0;
-    final sidebarWidth = (isWideLandscape && _isTabletSidebarVisible)
-        ? (isFullDesktop ? 276.0 : 228.0)
-        : 0.0;
+    final sidebarWidth = (isFullDesktop && _isTabletSidebarVisible) ? 276.0 : 0.0;
     final workspaceWidth =
         math.max(320.0, screenWidth - desktopRailWidth - sidebarWidth);
     final drawerWidth = math.min(screenWidth * 0.82, 330.0);
@@ -2060,6 +2065,11 @@ class _MindScreenState extends ConsumerState<MindScreen>
                   onClearFolder: () {
                     ref.read(mindSelectedFolderIdProvider.notifier).state = null;
                   },
+                  onOpenGuide: () => showModuleTutorialSheet(
+                    context,
+                    ref,
+                    preferredModule: TutorialModule.mind,
+                  ),
                 ),
               ),
               if (activeView == MindView.study && selectedFolderId == null)
@@ -2183,14 +2193,14 @@ class _MindScreenState extends ConsumerState<MindScreen>
           bottom: actionDockBottom,
           child: MindActionDock(
             layoutMode: layoutMode,
-            showFoldersButton: !isWideLandscape,
+            showFoldersButton: !isFullDesktop,
             onToggleLayout: () {
               ref.read(mindLayoutModeProvider.notifier).state =
                   layoutMode == MindLayoutMode.grid
                       ? MindLayoutMode.list
                       : MindLayoutMode.grid;
             },
-            onOpenFolders: isWideLandscape
+            onOpenFolders: isFullDesktop
                 ? () {
                     HapticFeedback.selectionClick();
                     setState(
@@ -2238,12 +2248,46 @@ class _MindScreenState extends ConsumerState<MindScreen>
       ],
     );
 
-    final Widget responsiveBody = isWideLandscape
+    final swipeableCanvasBody = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (d) => _mindDragStartX = d.globalPosition.dx,
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0.0;
+        if (v.abs() < 340) return;
+        // Left-edge swipe right opens Folders drawer when not permanently embedded
+        if (!isFullDesktop && _mindDragStartX <= 36 && v > 320 && _menuCtrl.value < 0.1) {
+          _openMenu();
+          return;
+        }
+        if (!isFullDesktop && _menuCtrl.value > 0.2 && v < -320) {
+          _closeMenu();
+          return;
+        }
+        // Horizontal flick switches MindView tabs when not in a folder, search, or multi-select
+        if (_isSearchOpen || selectedFolderId != null || selectedIds.isNotEmpty) {
+          return;
+        }
+        if (v.abs() < 420) return;
+        const order = MindView.values;
+        final idx = order.indexOf(activeView);
+        if (idx < 0) return;
+        final nextIdx = v < 0
+            ? (idx + 1).clamp(0, order.length - 1)
+            : (idx - 1).clamp(0, order.length - 1);
+        if (nextIdx != idx) {
+          HapticFeedback.selectionClick();
+          ref.read(mindActiveViewProvider.notifier).state = order[nextIdx];
+        }
+      },
+      child: canvasBody,
+    );
+
+    final Widget responsiveBody = isFullDesktop
         ? Row(
             children: [
               if (_isTabletSidebarVisible)
                 SizedBox(
-                  width: isFullDesktop ? 276 : 228,
+                  width: 276,
                   child: MindFoldersDrawer(
                     onClose: null,
                     isEmbeddedSidebar: true,
@@ -2262,7 +2306,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
                     },
                   ),
                 ),
-              Expanded(child: canvasBody),
+              Expanded(child: swipeableCanvasBody),
             ],
           )
         : AnimatedBuilder(
@@ -2321,6 +2365,11 @@ class _MindScreenState extends ConsumerState<MindScreen>
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: _closeMenu,
+                                    onHorizontalDragEnd: (d) {
+                                      if ((d.primaryVelocity ?? 0) < -180) {
+                                        _closeMenu();
+                                      }
+                                    },
                                     child: Container(
                                       color: Colors.black.withValues(
                                         alpha: 0.14 * t,
@@ -2337,7 +2386,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
                 ],
               );
             },
-            child: canvasBody,
+            child: swipeableCanvasBody,
           );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -2353,7 +2402,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
             canPop: false,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
-              if (!isWideLandscape && _menuCtrl.value > 0.1) {
+              if (!isFullDesktop && _menuCtrl.value > 0.1) {
                 _closeMenu();
               } else if (_isSearchOpen) {
                 _closeSearch();
@@ -2594,6 +2643,98 @@ class _MindScreenState extends ConsumerState<MindScreen>
     );
   }
 
+  Widget _wrapDismissibleNoteCard({
+    required NoteItem note,
+    required Widget child,
+    required bool multiSelectActive,
+  }) {
+    if (multiSelectActive) return child;
+    final c = FinanceColors.of(context);
+    final isTrashed = note.isTrashed;
+    return Dismissible(
+      key: ValueKey('swipe_${note.id}'),
+      direction: DismissDirection.horizontal,
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        decoration: BoxDecoration(
+          color: c.emerald.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: c.emerald.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              note.isPinned ? LucideIcons.pinOff : LucideIcons.pin,
+              size: 18,
+              color: c.emerald,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              note.isPinned ? 'Unpin' : 'Pin',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: c.emerald,
+              ),
+            ),
+          ],
+        ),
+      ),
+      secondaryBackground: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        decoration: BoxDecoration(
+          color: (isTrashed ? c.emerald : c.rose).withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: (isTrashed ? c.emerald : c.rose).withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              isTrashed ? 'Restore' : 'Trash',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: isTrashed ? c.emerald : c.rose,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              isTrashed ? LucideIcons.rotateCcw : LucideIcons.trash2,
+              size: 18,
+              color: isTrashed ? c.emerald : c.rose,
+            ),
+          ],
+        ),
+      ),
+      confirmDismiss: (direction) async {
+        HapticFeedback.lightImpact();
+        try {
+          if (direction == DismissDirection.startToEnd) {
+            await ref.read(mindNotesProvider.notifier).updateNote(
+                  note.id,
+                  isPinned: !note.isPinned,
+                );
+            return false; // spring back cleanly
+          }
+          await ref.read(mindNotesProvider.notifier).updateNote(
+                note.id,
+                isTrashed: !isTrashed,
+              );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      },
+      child: child,
+    );
+  }
+
   Widget _buildNotesSliver(
     List<NoteItem> items,
     MindLayoutMode layoutMode,
@@ -2602,6 +2743,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
     double workspaceWidth, {
     bool highlightPinned = false,
   }) {
+    final multiSelectActive = selectedIds.isNotEmpty;
     if (layoutMode == MindLayoutMode.list) {
       return SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -2610,7 +2752,51 @@ class _MindScreenState extends ConsumerState<MindScreen>
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (_, idx) {
             final note = items[idx];
-            return NoteMasonryCard(
+            return _wrapDismissibleNoteCard(
+              note: note,
+              multiSelectActive: multiSelectActive,
+              child: NoteMasonryCard(
+                key: ValueKey(note.id),
+                note: note,
+                isSelected: selectedIds.contains(note.id),
+                smartInvert: smartInvert,
+                highlightPinned: highlightPinned,
+                onTap: () => _openNote(note),
+                onLongPress: () => _toggleSelectNote(note.id),
+                onTogglePin: highlightPinned
+                    ? () => ref.read(mindNotesProvider.notifier).updateNote(
+                          note.id,
+                          isPinned: !note.isPinned,
+                        )
+                    : null,
+                onToggleImportant: highlightPinned
+                    ? () => ref.read(mindNotesProvider.notifier).updateNote(
+                          note.id,
+                          isImportant: !note.isImportant,
+                        )
+                    : null,
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    final columns =
+        workspaceWidth >= 1020 ? 4 : (workspaceWidth >= 680 ? 3 : 2);
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      sliver: SliverMasonryGrid.count(
+        crossAxisCount: columns,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childCount: items.length,
+        itemBuilder: (_, idx) {
+          final note = items[idx];
+          return _wrapDismissibleNoteCard(
+            note: note,
+            multiSelectActive: multiSelectActive,
+            child: NoteMasonryCard(
               key: ValueKey(note.id),
               note: note,
               isSelected: selectedIds.contains(note.id),
@@ -2630,43 +2816,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
                         isImportant: !note.isImportant,
                       )
                   : null,
-            );
-          },
-        ),
-      );
-    }
-
-    final columns =
-        workspaceWidth >= 1020 ? 4 : (workspaceWidth >= 680 ? 3 : 2);
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      sliver: SliverMasonryGrid.count(
-        crossAxisCount: columns,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childCount: items.length,
-        itemBuilder: (_, idx) {
-          final note = items[idx];
-          return NoteMasonryCard(
-            key: ValueKey(note.id),
-            note: note,
-            isSelected: selectedIds.contains(note.id),
-            smartInvert: smartInvert,
-            highlightPinned: highlightPinned,
-            onTap: () => _openNote(note),
-            onLongPress: () => _toggleSelectNote(note.id),
-            onTogglePin: highlightPinned
-                ? () => ref.read(mindNotesProvider.notifier).updateNote(
-                      note.id,
-                      isPinned: !note.isPinned,
-                    )
-                : null,
-            onToggleImportant: highlightPinned
-                ? () => ref.read(mindNotesProvider.notifier).updateNote(
-                      note.id,
-                      isImportant: !note.isImportant,
-                    )
-                : null,
+            ),
           );
         },
       ),

@@ -133,24 +133,41 @@ export function useFinanceCurrency(): [FinanceCurrency, (curr: FinanceCurrency) 
 
 // ── Financial Accounts Queries & Mutations ────────────────────────
 
-export const DEFAULT_ACCOUNTS: FinancialAccount[] = [
-  { id: 'acc_bkash', userId: '', name: 'bKash Personal', type: 'mobile_wallet', subtype: 'bkash', currency: 'BDT', currentBalance: 42500, initialBalance: 12500, color: '#ec4899', icon: 'Smartphone', isActive: 1, excludeFromNetWorth: 0, createdAt: '' },
-  { id: 'acc_nagad', userId: '', name: 'Nagad Wallet', type: 'mobile_wallet', subtype: 'nagad', currency: 'BDT', currentBalance: 18500, initialBalance: 18500, color: '#f97316', icon: 'Smartphone', isActive: 1, excludeFromNetWorth: 0, createdAt: '' },
-  { id: 'acc_paypal', userId: '', name: 'PayPal USD', type: 'online_wallet', subtype: 'paypal', currency: 'USD', currentBalance: 1420, initialBalance: 1420, color: '#0a84ff', icon: 'Globe', isActive: 1, excludeFromNetWorth: 0, createdAt: '' },
-  { id: 'acc_chase', userId: '', name: 'Chase Checking', type: 'bank', subtype: 'bank', currency: 'USD', currentBalance: 3420.5, initialBalance: 3200, color: '#3b82f6', icon: 'Building2', isActive: 1, excludeFromNetWorth: 0, createdAt: '' },
-  { id: 'acc_cash', userId: '', name: 'Cash Vault', type: 'cash', subtype: 'cash', currency: 'BDT', currentBalance: 12000, initialBalance: 650, color: '#10b981', icon: 'Banknote', isActive: 1, excludeFromNetWorth: 0, createdAt: '' },
-  { id: 'acc_crypto', userId: '', name: 'Binance Crypto', type: 'crypto', subtype: 'crypto', currency: 'BTC', currentBalance: 0.24, initialBalance: 0.24, color: '#8b5cf6', icon: 'Coins', isActive: 1, excludeFromNetWorth: 0, createdAt: '' }
-];
-
 export const FINANCE_STALE_TIME = 1000 * 60 * 2; // 2 minutes (mutations invalidate affected keys)
 
-// ── LocalStorage Cache Helpers for Instant Optimistic UI ──────────
-const FINANCE_CACHE_PREFIX = 'lifesolver_finance_cache_v1_';
+// ── User-Scoped LocalStorage Cache Helpers for Instant Optimistic UI ──
+const FINANCE_CACHE_PREFIX = 'lifesolver_finance_cache_v2_';
+
+function getActiveFinanceCacheUserId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const ownerId = window.localStorage.getItem('ls_cache_owner_id');
+    if (ownerId && ownerId.trim().length > 0) return ownerId.trim();
+    const rawUser = window.localStorage.getItem('ls_user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser) as { id?: string };
+      if (parsed?.id && typeof parsed.id === 'string' && parsed.id.trim().length > 0) {
+        return parsed.id.trim();
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
+
+function getScopedFinanceCacheKey(key: string): string | null {
+  const uid = getActiveFinanceCacheUserId();
+  if (!uid) return null;
+  return `${FINANCE_CACHE_PREFIX}${uid}_${key}`;
+}
 
 function readFinanceCache<T>(key: string): T | undefined {
   if (typeof window === 'undefined') return undefined;
+  const scopedKey = getScopedFinanceCacheKey(key);
+  if (!scopedKey) return undefined;
   try {
-    const raw = window.localStorage.getItem(`${FINANCE_CACHE_PREFIX}${key}`);
+    const raw = window.localStorage.getItem(scopedKey);
     if (!raw) return undefined;
     return JSON.parse(raw) as T;
   } catch {
@@ -160,8 +177,10 @@ function readFinanceCache<T>(key: string): T | undefined {
 
 function writeFinanceCache<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
+  const scopedKey = getScopedFinanceCacheKey(key);
+  if (!scopedKey) return;
   try {
-    window.localStorage.setItem(`${FINANCE_CACHE_PREFIX}${key}`, JSON.stringify(value));
+    window.localStorage.setItem(scopedKey, JSON.stringify(value));
   } catch {
     // Ignore storage quota / restricted environment errors
   }
@@ -258,16 +277,13 @@ export function useAccounts(options?: QueryOptions) {
     queryFn: async () => {
       try {
         const res = await api.get<AccountsResponse>('/api/finance/accounts');
-        if (res?.accounts && res.accounts.length > 0) {
-          writeFinanceCache('accounts', res);
-          return res;
-        }
+        const safeAccounts = Array.isArray(res?.accounts) ? res.accounts : [];
+        const normalized: AccountsResponse = { accounts: safeAccounts };
+        writeFinanceCache('accounts', normalized);
+        return normalized;
       } catch {
-        // Fallback gracefully
+        return readFinanceCache<AccountsResponse>('accounts') ?? { accounts: [] };
       }
-      const fallback = { accounts: DEFAULT_ACCOUNTS };
-      writeFinanceCache('accounts', fallback);
-      return fallback;
     },
     enabled: options?.enabled ?? true,
     staleTime: FINANCE_STALE_TIME

@@ -273,142 +273,6 @@ export function formatNoteResponse(row: Note, opts?: { lite?: boolean }) {
   };
 }
 
-async function ensureStarterNotes(db: ReturnType<typeof getDb>, userId: string) {
-  const existing = await db
-    .select({ id: notesTable.id })
-    .from(notesTable)
-    .where(eq(notesTable.userId, userId))
-    .limit(1)
-    .get();
-  if (existing) return;
-
-  const existingFolder = await db
-    .select({ id: noteFoldersTable.id })
-    .from(noteFoldersTable)
-    .where(eq(noteFoldersTable.userId, userId))
-    .limit(1)
-    .get();
-
-  const now = new Date().toISOString();
-  let studyFolderId = existingFolder?.id ?? null;
-
-  if (!studyFolderId) {
-    studyFolderId = crypto.randomUUID();
-    await db.insert(noteFoldersTable).values({
-      id: studyFolderId,
-      userId,
-      name: 'Study Notebooks',
-      parentFolderId: null,
-      color: '#8b5cf6',
-      icon: 'book-open',
-      orderIndex: 0,
-      isCollapsed: 0,
-      createdAt: now
-    });
-  }
-
-  const starterCanvas = {
-    version: 1,
-    activePageIndex: 0,
-    pages: [
-      {
-        id: crypto.randomUUID(),
-        width: 1000,
-        height: 1414,
-        paperPattern: 'cornell',
-        paperColor: '#FFFFFF',
-        strokes: [],
-        images: [],
-        textBoxes: [
-          {
-            id: crypto.randomUUID(),
-            x: 48,
-            y: 44,
-            width: 390,
-            text: 'Topic: Active Recall & Cornell Method',
-            fontSize: 18,
-            color: 0xFF0F172A,
-            isBold: true
-          },
-          {
-            id: crypto.randomUUID(),
-            x: 54,
-            y: 170,
-            width: 260,
-            text: 'Key Cues:\n• Why Cornell?\n• Smart Highlighter\n• Dark Paper Mode',
-            fontSize: 14,
-            color: 0xFF4F46E5,
-            isBold: false
-          },
-          {
-            id: crypto.randomUUID(),
-            x: 380,
-            y: 170,
-            width: 560,
-            text: 'Use the left column for cues & exam questions, the main area for equations, diagrams & ink strokes, and the bottom band for your 2-sentence summary.',
-            fontSize: 15,
-            color: 0xFF1E293B,
-            isBold: false
-          }
-        ]
-      }
-    ]
-  };
-
-  await db.insert(notesTable).values([
-    {
-      id: crypto.randomUUID(),
-      userId,
-      folderId: studyFolderId,
-      title: 'Cornell Study Notebook',
-      content: 'Summary: Draw freely with Fountain Pen, Smart Highlighter, Shape Snap, and toggle Smart Dark Paper inversion anytime.',
-      noteType: 'study_canvas',
-      checklistJson: null,
-      canvasJson: JSON.stringify(starterCanvas),
-      paperPattern: 'cornell',
-      paperColor: '#FFFFFF',
-      studySubject: 'Study System',
-      tags: JSON.stringify(['study', 'cornell']),
-      isPinned: 1,
-      isFavorite: 1,
-      color: 'violet',
-      isArchived: 0,
-      isTrashed: 0,
-      serialNumber: 1,
-      lastOpenedAt: now,
-      createdAt: now,
-      updatedAt: now
-    },
-    {
-      id: crypto.randomUUID(),
-      userId,
-      folderId: null,
-      title: 'Quick Study Checklist',
-      content: 'Capture quick ideas, lecture reminders, and active recall items just like Google Keep.',
-      noteType: 'checklist',
-      checklistJson: JSON.stringify([
-        { id: crypto.randomUUID(), text: 'Review today’s flashcards (SM-2)', checked: false },
-        { id: crypto.randomUUID(), text: 'Try Shape Pen & Smart Highlighter in Study Canvas', checked: false },
-        { id: crypto.randomUUID(), text: 'Organize subjects in nested Study Folders', checked: true }
-      ]),
-      canvasJson: null,
-      paperPattern: 'none',
-      paperColor: '#FFFFFF',
-      studySubject: 'General',
-      tags: JSON.stringify(['quick', 'checklist']),
-      isPinned: 0,
-      isFavorite: 0,
-      color: 'cyan',
-      isArchived: 0,
-      isTrashed: 0,
-      serialNumber: 2,
-      lastOpenedAt: now,
-      createdAt: now,
-      updatedAt: now
-    }
-  ]);
-}
-
 async function computeCounts(db: ReturnType<typeof getDb>, userId: string) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const [noteRow, dueRow, mcqRow] = await Promise.all([
@@ -547,13 +411,7 @@ mindNotesRoute.get('/', async (c) => {
         computeCounts(db, userId)
       ]);
 
-    let [rows, counts] = await loadNotesAndCounts();
-
-    // Only seed starter notes when user has zero notes across all states (saves 1 D1 query on every GET)
-    if (counts.all === 0 && counts.archived === 0 && counts.trash === 0) {
-      await ensureStarterNotes(db, userId);
-      [rows, counts] = await loadNotesAndCounts();
-    }
+    const [rows, counts] = await loadNotesAndCounts();
 
     let formatted = rows.map((row) => formatNoteResponse(row, { lite }));
     const subjects = Array.from(
@@ -628,7 +486,7 @@ mindNotesRoute.post('/', async (c) => {
     const body = await c.req.json();
     const parsed = createNoteSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid note payload', 'VALIDATION_ERROR', 400);
+      return jsonError(c, parsed.error.issues[0]?.message || 'Please check your note details and try again.', 'VALIDATION_ERROR', 400);
     }
 
     const db = getDb(c.env);
@@ -670,7 +528,7 @@ mindNotesRoute.post('/', async (c) => {
 
     const canvasJson = defaultCanvas ? JSON.stringify(defaultCanvas) : null;
     if (canvasJson && new TextEncoder().encode(canvasJson).byteLength > MAX_CANVAS_JSON_BYTES) {
-      return jsonError(c, 'Canvas payload exceeds maximum allowed size', 'PAYLOAD_TOO_LARGE', 400);
+      return jsonError(c, 'This notebook is too large to save right now. Try removing a few large items.', 'PAYLOAD_TOO_LARGE', 400);
     }
 
     const created = await db
@@ -723,7 +581,7 @@ mindNotesRoute.put('/:id', async (c) => {
     const body = await c.req.json();
     const parsed = updateNoteSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid update payload', 'VALIDATION_ERROR', 400);
+      return jsonError(c, parsed.error.issues[0]?.message || 'Please check your changes and try again.', 'VALIDATION_ERROR', 400);
     }
 
     const db = getDb(c.env);
@@ -758,7 +616,7 @@ mindNotesRoute.put('/:id', async (c) => {
     if (data.canvasData !== undefined) {
       const nextCanvasJson = data.canvasData ? JSON.stringify(data.canvasData) : null;
       if (nextCanvasJson && new TextEncoder().encode(nextCanvasJson).byteLength > MAX_CANVAS_JSON_BYTES) {
-        return jsonError(c, 'Canvas payload exceeds maximum allowed size', 'PAYLOAD_TOO_LARGE', 400);
+        return jsonError(c, 'This notebook is too large to save right now. Try removing a few large items.', 'PAYLOAD_TOO_LARGE', 400);
       }
       updates.canvasJson = nextCanvasJson;
     }
@@ -814,7 +672,7 @@ mindNotesRoute.post('/batch', async (c) => {
     const body = await c.req.json();
     const parsed = batchSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonError(c, 'Invalid batch payload', 'VALIDATION_ERROR', 400);
+      return jsonError(c, 'Please select at least one note and try again.', 'VALIDATION_ERROR', 400);
     }
 
     const { noteIds, action, data } = parsed.data;
@@ -1028,7 +886,7 @@ mindNotesRoute.post('/:id/summarize', async (c) => {
           ? `Key Points:\n${uniquePoints.map((p) => `• ${p}`).join('\n')}`
           : '• Annotated study sheet ready for active recall review.',
         totalStrokes > 0
-          ? `Canvas Activity: ${totalStrokes} ink strokes across ${canvasPages.length || 1} page(s).`
+          ? `Your handwritten notes and annotations are saved across ${canvasPages.length || 1} page(s).`
           : ''
       ]
         .filter(Boolean)

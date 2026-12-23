@@ -21,6 +21,7 @@ class FocusTopNav extends StatefulWidget {
     required this.onNewTimer,
     this.strictModeActive = false,
     this.showMenuButton = true,
+    this.onOpenGuide,
   });
 
   final FocusViewTab activeTab;
@@ -30,6 +31,7 @@ class FocusTopNav extends StatefulWidget {
   final VoidCallback onNewTimer;
   final bool strictModeActive;
   final bool showMenuButton;
+  final VoidCallback? onOpenGuide;
 
   @override
   State<FocusTopNav> createState() => _FocusTopNavState();
@@ -190,6 +192,29 @@ class _FocusTopNavState extends State<FocusTopNav> {
               ),
 
               const SizedBox(width: 4),
+              if (widget.onOpenGuide != null) ...[
+                FocusTactileButton(
+                  onTap: widget.onOpenGuide!,
+                  child: Tooltip(
+                    message: 'Guide',
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: c.bgSecondary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.borderButton),
+                      ),
+                      child: Icon(
+                        LucideIcons.circleHelp,
+                        size: 14,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
               // Zen Fullscreen Button
               FocusTactileButton(
                 onTap: widget.onOpenZen,

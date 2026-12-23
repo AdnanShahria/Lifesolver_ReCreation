@@ -9,6 +9,8 @@ import { AppLayout } from './_core/AppLayout';
 import { FocusProvider } from './Focus/context/FocusContext';
 import { BenchoFocusMiniDock } from './Focus/components/BenchoFocusMiniDock';
 import { CopilotOmnibar } from './Copilot/CopilotOmnibar';
+import { TourProvider } from './_core/tour/TourContext';
+import { TourOverlay } from './_core/tour/TourOverlay';
 
 const loadLandingPage = () =>
   import('./Landing/LandingPage').then((m) => ({ default: m.LandingPage }));
@@ -201,11 +203,14 @@ export default function App() {
   return (
     <BrowserRouter>
       <FocusProvider>
-        <RouteChromeSync />
-        <AppRoutes />
-        <CopilotOmnibar />
-        <BenchoFocusMiniDock />
-        <OfflineSyncBanner />
+        <TourProvider>
+          <RouteChromeSync />
+          <AppRoutes />
+          <TourOverlay />
+          <CopilotOmnibar />
+          <BenchoFocusMiniDock />
+          <OfflineSyncBanner />
+        </TourProvider>
       </FocusProvider>
     </BrowserRouter>
   );

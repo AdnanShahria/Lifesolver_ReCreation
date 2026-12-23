@@ -24,7 +24,7 @@ export async function authMiddleware(c: Context<{ Bindings: Env; Variables: AppV
     if (!payload?.sub) {
       return jsonError(c, 'Invalid token payload', 'UNAUTHORIZED', 401);
     }
-    if (payload.purpose && payload.purpose !== 'session') {
+    if (payload.purpose !== 'session') {
       return jsonError(c, 'Invalid token type', 'UNAUTHORIZED', 401);
     }
 

@@ -25,19 +25,19 @@ class FloatingStudyNoteOverlay extends StatefulWidget {
 }
 
 class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
-  static const _sampleMcq = '''[
+  static const _mcqTemplate = '''[
   {
-    "question": "What is the SI unit of force?",
-    "options": ["Joule", "Newton", "Watt", "Pascal"],
-    "answerIndex": 1,
-    "explanation": "Force = mass × acceleration (kg·m/s² = Newton)."
+    "question": "",
+    "options": ["", "", "", ""],
+    "correctIndex": 0,
+    "explanation": ""
   }
 ]''';
 
-  static const _sampleCard = '''[
+  static const _cardTemplate = '''[
   {
-    "front": "Newton's Second Law",
-    "back": "F = m × a"
+    "front": "",
+    "back": ""
   }
 ]''';
 
@@ -132,11 +132,13 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
         final added = <Map<String, dynamic>>[];
         for (final item in list) {
           if (item is Map && item['question'] is String && item['options'] is List) {
+            final qText = item['question'].toString().trim();
+            if (qText.isEmpty) continue;
             added.add({
               'id': 'm_${DateTime.now().millisecondsSinceEpoch}_$count',
-              'question': item['question'].toString(),
+              'question': qText,
               'options': (item['options'] as List).map((e) => e.toString()).toList(),
-              'answerIndex': (item['answerIndex'] as num?)?.toInt() ?? 0,
+              'answerIndex': ((item['correctIndex'] ?? item['answerIndex']) as num?)?.toInt() ?? 0,
               'explanation': item['explanation']?.toString(),
               'pageNumber': (item['pageNumber'] as num?)?.toInt() ?? widget.pageNumber,
             });
@@ -155,10 +157,13 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
         final added = <Map<String, dynamic>>[];
         for (final item in list) {
           if (item is Map && item['front'] is String && item['back'] is String) {
+            final front = item['front'].toString().trim();
+            final back = item['back'].toString().trim();
+            if (front.isEmpty && back.isEmpty) continue;
             added.add({
               'id': 'c_${DateTime.now().millisecondsSinceEpoch}_$count',
-              'front': item['front'].toString(),
-              'back': item['back'].toString(),
+              'front': front,
+              'back': back,
               'pageNumber': (item['pageNumber'] as num?)?.toInt() ?? widget.pageNumber,
             });
             count++;
@@ -189,28 +194,38 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final defaultW = (screen.width - 36).clamp(270.0, 380.0);
-    final defaultH = (screen.height * 0.56).clamp(320.0, 480.0);
-    final maxW = (screen.width - 16).clamp(220.0, double.infinity);
-    final maxH = (screen.height - 80).clamp(200.0, double.infinity);
-    final width = (_winSize?.width ?? defaultW).clamp(220.0, maxW);
-    final height = (_winSize?.height ?? defaultH).clamp(200.0, maxH);
-    final clamped = Offset(
-      _pos.dx.clamp(8.0, (screen.width - width - 8).clamp(8.0, double.infinity)),
-      _pos.dy.clamp(48.0, (screen.height - height - 16).clamp(48.0, double.infinity)),
-    );
-
     final pageMcqs = _mcqs.where((m) => m['pageNumber'] == widget.pageNumber).toList();
     final pageCards = _cards.where((c) => c['pageNumber'] == widget.pageNumber).toList();
 
-    return Positioned(
-      left: clamped.dx,
-      top: clamped.dy,
-      width: width,
-      height: height,
-      child: Stack(
-        children: [
+    return Positioned.fill(
+      child: LayoutBuilder(
+        builder: (parentCtx, parentBox) {
+          final parentW = parentBox.maxWidth.isFinite
+              ? parentBox.maxWidth
+              : MediaQuery.sizeOf(context).width;
+          final parentH = parentBox.maxHeight.isFinite
+              ? parentBox.maxHeight
+              : MediaQuery.sizeOf(context).height;
+          final defaultW = (parentW - 36).clamp(270.0, 380.0);
+          final defaultH = (parentH * 0.56).clamp(320.0, 480.0);
+          final maxW = (parentW - 16).clamp(220.0, double.infinity);
+          final maxH = (parentH - 24).clamp(200.0, double.infinity);
+          final width = (_winSize?.width ?? defaultW).clamp(220.0, maxW);
+          final height = (_winSize?.height ?? defaultH).clamp(200.0, maxH);
+          final clamped = Offset(
+            _pos.dx.clamp(8.0, (parentW - width - 8).clamp(8.0, double.infinity)),
+            _pos.dy.clamp(8.0, (parentH - height - 8).clamp(8.0, double.infinity)),
+          );
+
+          return Stack(
+            children: [
+              Positioned(
+                left: clamped.dx,
+                top: clamped.dy,
+                width: width,
+                height: height,
+                child: Stack(
+                  children: [
           Positioned.fill(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
@@ -347,7 +362,7 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
                               setState(() {
                                 _showJson = !_showJson;
                                 if (_jsonCtrl.text.trim().isEmpty) {
-                                  _jsonCtrl.text = _tab == 'mcq' ? _sampleMcq : _sampleCard;
+                                  _jsonCtrl.text = _tab == 'mcq' ? _mcqTemplate : _cardTemplate;
                                 }
                               });
                             },
@@ -499,6 +514,11 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
             ),
           ),
         ],
+      ),
+    ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -3,10 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../_core/app_language_provider.dart';
 import '../_core/debug_server_banner.dart';
 import '../_core/offline/offline_store.dart';
 import '../_core/offline/sync_engine.dart';
 import '../_core/ota_updater.dart';
+import '../_core/tutorial/tutorial_models.dart';
+import '../_core/tutorial/tutorial_overlay.dart';
+import '../_core/tutorial/tutorial_provider.dart';
+import '../finance/providers/finance_providers.dart';
 import '../finance/theme/finance_theme.dart';
 import '../auth/models/app_user.dart';
 import '../auth/providers/auth_provider.dart';
@@ -153,11 +158,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final c = FinanceColors.of(context);
     final authAsync = ref.watch(authProvider);
     final user = authAsync.valueOrNull?.user;
+    final themeMode = ref.watch(financeThemeModeProvider);
+    final isDark = themeMode == ThemeMode.dark;
+    final lang = ref.watch(appLanguageProvider);
 
     return Scaffold(
       backgroundColor: c.canvasBg,
       appBar: AppBar(
-        title: const Text('Account & Profile'),
+        title: Text(trLang(lang, en: 'Account & Profile', bn: 'অ্যাকাউন্ট ও প্রোফাইল')),
+        actions: [
+          IconButton(
+            tooltip: trLang(lang, en: 'Tutorial & Guide', bn: 'গাইড'),
+            onPressed: () => showModuleTutorialSheet(
+              context,
+              ref,
+              preferredModule: TutorialModule.profile,
+            ),
+            icon: const Icon(LucideIcons.circleHelp, size: 20),
+          ),
+        ],
       ),
       body: SafeArea(
         child: ListView(
@@ -230,7 +249,127 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Workspace details',
+                    trLang(lang, en: 'Preferences & Help', bn: 'পছন্দ ও সহায়তা'),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Icon(
+                        isDark ? LucideIcons.moon : LucideIcons.sun,
+                        size: 18,
+                        color: c.textSecondary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          trLang(lang, en: 'Theme', bn: 'থিম'),
+                          style: TextStyle(fontSize: 14, color: c.textSecondary),
+                        ),
+                      ),
+                      SegmentedButton<ThemeMode>(
+                        showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        segments: [
+                          ButtonSegment(
+                            value: ThemeMode.light,
+                            label: Text(trLang(lang, en: 'Light', bn: 'লাইট')),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.dark,
+                            label: Text(trLang(lang, en: 'Dark', bn: 'ডার্ক')),
+                          ),
+                        ],
+                        selected: {isDark ? ThemeMode.dark : ThemeMode.light},
+                        onSelectionChanged: (sel) {
+                          if (sel.isNotEmpty) {
+                            ref
+                                .read(financeThemeModeProvider.notifier)
+                                .setMode(sel.first);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Divider(),
+                  ),
+                  Row(
+                    children: [
+                      Icon(
+                        LucideIcons.languages,
+                        size: 18,
+                        color: c.textSecondary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          trLang(lang, en: 'Language', bn: 'ভাষা'),
+                          style: TextStyle(fontSize: 14, color: c.textSecondary),
+                        ),
+                      ),
+                      SegmentedButton<String>(
+                        showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        segments: const [
+                          ButtonSegment(value: 'en', label: Text('English')),
+                          ButtonSegment(value: 'bn', label: Text('বাংলা')),
+                        ],
+                        selected: {lang},
+                        onSelectionChanged: (sel) {
+                          if (sel.isNotEmpty) {
+                            ref
+                                .read(appLanguageProvider.notifier)
+                                .setLanguage(sel.first);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        ref.read(appTutorialProvider.notifier).startFullTour();
+                      },
+                      icon: const Icon(LucideIcons.bookOpen, size: 16),
+                      label: Text(
+                        trLang(
+                          lang,
+                          en: 'Replay App Tutorial',
+                          bn: 'অ্যাপ টিউটোরিয়াল আবার দেখুন',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: c.bgPrimary,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: c.borderButton),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    trLang(lang, en: 'Workspace details', bn: 'ওয়ার্কস্পেস তথ্য'),
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -250,7 +389,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const _InfoRow(
                     icon: LucideIcons.refreshCw,
                     label: 'Data sync',
-                    value: 'Offline-first (45s batch)',
+                    value: 'Auto-sync enabled',
                   ),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -585,8 +724,8 @@ class _OfflineSyncCard extends ConsumerWidget {
           ),
           _InfoRow(
             icon: LucideIcons.clock,
-            label: 'Batch interval',
-            value: 'Every ~${sync.syncIntervalSeconds}s (idle = 0 calls)',
+            label: 'Sync schedule',
+            value: 'Syncs automatically when online',
           ),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),

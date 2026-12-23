@@ -644,7 +644,7 @@ export const PlannerPage: React.FC = () => {
               )}
 
               {/* View Mode Switcher */}
-              <div className="hidden md:block">
+              <div data-tour="planner-views" className="hidden md:block">
                 <SegmentedControl
                   aria-label="Planner view mode"
                   selectedKeys={[viewMode]}
@@ -812,7 +812,7 @@ export const PlannerPage: React.FC = () => {
 
           {/* ── Quick Add Input (NLP Powered) ── */}
           {!isTrashView && (
-            <div className="max-w-4xl mx-auto">
+            <div data-tour="planner-quick-add" className="max-w-4xl mx-auto">
               <QuickAddTaskInput
                 defaultListId={activeListId || (isInboxView ? resolvedActiveList?.id : null)}
                 defaultDueDate={
@@ -857,6 +857,7 @@ export const PlannerPage: React.FC = () => {
 
           {/* ── View Rendering (List, Board, Matrix) ── */}
           <div
+            data-tour="planner-task-area"
             className={cx(
               'mx-auto pb-20 transition-[max-width] duration-200 ease-out',
               viewMode === 'kanban' ? 'max-w-full' : contentWidthClass

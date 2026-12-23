@@ -580,7 +580,7 @@ copilotRouter.get('/briefing', async (c) => {
     });
   } catch (err) {
     console.error('GET /api/copilot/briefing error:', err);
-    return jsonError(c, 'Failed to build daily briefing', 'COPILOT_BRIEFING_ERROR', 500);
+    return jsonError(c, "I couldn't load your daily summary right now. Please try again in a moment.", 'COPILOT_BRIEFING_ERROR', 500);
   }
 });
 
@@ -591,7 +591,7 @@ copilotRouter.post('/chat', async (c) => {
     const rawBody = await c.req.json();
     const parsed = chatBodySchema.safeParse(rawBody);
     if (!parsed.success) {
-      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid chat request', 'VALIDATION_ERROR', 400);
+      return jsonError(c, parsed.error.issues[0]?.message || 'Please enter a message so I can help.', 'VALIDATION_ERROR', 400);
     }
 
     const { message, history, pageContext } = parsed.data;
@@ -654,8 +654,8 @@ copilotRouter.post('/chat', async (c) => {
       if (actions.length > 0) {
         reply =
           /[\u0980-\u09FF]/.test(message)
-            ? `আমি ${actions.length}টি অ্যাকশন প্রস্তুত করেছি। নিচের কার্ড থেকে যাচাই করে Approve করুন।`
-            : `I prepared ${actions.length} proposed action${actions.length === 1 ? '' : 's'} below. Review and approve any card to apply it.`;
+            ? `আমি নিচে ${actions.length}টি আইটেম প্রস্তুত করেছি। বিস্তারিত দেখে সংরক্ষণ করতে Confirm চাপুন।`
+            : `I prepared ${actions.length} item${actions.length === 1 ? '' : 's'} below. Check the details and tap Confirm to save.`;
       } else {
         reply = buildDeterministicBriefing(ctx);
       }
@@ -669,7 +669,7 @@ copilotRouter.post('/chat', async (c) => {
     });
   } catch (err) {
     console.error('POST /api/copilot/chat error:', err);
-    return jsonError(c, 'Copilot failed to process request', 'COPILOT_CHAT_ERROR', 500);
+    return jsonError(c, "I couldn't understand that request just now. Please try again.", 'COPILOT_CHAT_ERROR', 500);
   }
 });
 
@@ -680,7 +680,7 @@ copilotRouter.post('/execute', async (c) => {
     const rawBody = await c.req.json();
     const parsed = executeBodySchema.safeParse(rawBody);
     if (!parsed.success) {
-      return jsonError(c, parsed.error.issues[0]?.message || 'Invalid action payload', 'VALIDATION_ERROR', 400);
+      return jsonError(c, parsed.error.issues[0]?.message || 'Something looked off with that item. Please try again.', 'VALIDATION_ERROR', 400);
     }
 
     const { action } = parsed.data;
@@ -782,9 +782,9 @@ copilotRouter.post('/execute', async (c) => {
       return jsonOk(c, { executed: true, id, route: '/mind', actionType: action.type }, 201);
     }
 
-    return jsonError(c, 'Unsupported action type', 'INVALID_ACTION', 400);
+    return jsonError(c, "I can't save that type of item just yet.", 'INVALID_ACTION', 400);
   } catch (err) {
     console.error('POST /api/copilot/execute error:', err);
-    return jsonError(c, 'Failed to execute action', 'COPILOT_EXECUTE_ERROR', 500);
+    return jsonError(c, "Couldn't save that right now. Please try again.", 'COPILOT_EXECUTE_ERROR', 500);
   }
 });

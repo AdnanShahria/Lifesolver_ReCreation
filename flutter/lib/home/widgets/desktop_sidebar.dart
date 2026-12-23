@@ -6,6 +6,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../_core/offline/session_state_store.dart';
 import '../../_core/responsive.dart';
+import '../../_core/tutorial/tutorial_models.dart';
+import '../../_core/tutorial/tutorial_overlay.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 
@@ -191,6 +193,31 @@ class _DesktopSidebarState extends ConsumerState<DesktopSidebar> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  _SidebarTile(
+                    icon: LucideIcons.circleHelp,
+                    label: 'Guide',
+                    accent: c.accent,
+                    expanded: expanded,
+                    isActive: false,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      final preferred = switch (widget.currentVertical) {
+                        'planner' => TutorialModule.planner,
+                        'finance' => TutorialModule.finance,
+                        'mind' => TutorialModule.mind,
+                        'focus' => TutorialModule.focus,
+                        'copilot' => TutorialModule.copilot,
+                        'profile' => TutorialModule.profile,
+                        _ => TutorialModule.overview,
+                      };
+                      showModuleTutorialSheet(
+                        context,
+                        ref,
+                        preferredModule: preferred,
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 4),
                   _SidebarTile(
                     icon: isDark ? LucideIcons.sun : LucideIcons.moon,
                     label: isDark ? 'Light Mode' : 'Dark Mode',

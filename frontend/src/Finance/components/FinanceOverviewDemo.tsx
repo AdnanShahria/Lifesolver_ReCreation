@@ -146,7 +146,7 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
         'grid grid-cols-1 gap-5 items-start',
         accountsSlot ? 'lg:grid-cols-[minmax(0,36fr)_minmax(0,64fr)]' : ''
       )}>
-        {accountsSlot && <div className="min-w-0">{accountsSlot}</div>}
+        {accountsSlot && <div data-tour="finance-wallets" className="min-w-0">{accountsSlot}</div>}
 
         <div className="min-w-0 space-y-3">
           {/* Date & Quick Actions Row */}
@@ -191,6 +191,7 @@ export const FinanceOverviewDemo: React.FC<FinanceOverviewDemoProps> = ({
 
               <button
                 type="button"
+                data-tour="finance-quick-add"
                 onClick={() => onOpenTransactionModal('expense', 0)}
                 title="Add Transaction"
                 aria-label="Add Transaction"

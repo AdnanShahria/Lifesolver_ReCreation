@@ -65,4 +65,31 @@ class FinanceLocalCache {
       // Ignore storage write errors in restricted environments
     }
   }
+
+  /// Removes all cached Finance entries belonging to a specific [userId].
+  static Future<void> clearForUser(String userId) async {
+    final userPrefix = '$_prefix${userId}_';
+    _memory.removeWhere((k, _) => k.startsWith(userPrefix));
+    try {
+      final all = await _storage.readAll();
+      for (final key in all.keys) {
+        if (key.startsWith(userPrefix)) {
+          await _storage.delete(key: key);
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Clears all cached Finance entries across all users from memory and storage.
+  static Future<void> clearAll() async {
+    _memory.clear();
+    try {
+      final all = await _storage.readAll();
+      for (final key in all.keys) {
+        if (key.startsWith(_prefix)) {
+          await _storage.delete(key: key);
+        }
+      }
+    } catch (_) {}
+  }
 }

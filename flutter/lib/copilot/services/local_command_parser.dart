@@ -259,8 +259,8 @@ class LocalCommandParser {
 
     final isBengali = RegExp(r'[\u0980-\u09FF]').hasMatch(trimmed);
     final reply = isBengali
-        ? 'লোকাল পার্সারে (0 API কল) ${actions.length}টি অ্যাকশন তৈরি হয়েছে। নিচে যাচাই করে Approve করুন।'
-        : 'Parsed ${actions.length} action${actions.length == 1 ? '' : 's'} locally with zero AI API calls. Review and approve below.';
+        ? 'বুঝেছি! আমি ${actions.length}টি তথ্য সাজিয়ে রেখেছি। নিচে দেখে Confirm বাটনে ট্যাপ করুন।'
+        : 'Got it! I prepared ${actions.length} item(s) for you. Check the details below and tap Confirm to save.';
 
     return (actions: actions.take(5).toList(), reply: reply);
   }

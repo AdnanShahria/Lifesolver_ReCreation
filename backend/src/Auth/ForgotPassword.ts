@@ -10,6 +10,15 @@ import type { Env, AppVariables } from '../types';
 
 export const forgotPasswordRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const forgotPasswordSchema = z.object({
   email: z.string().trim().email('Invalid email address').toLowerCase()
 });
@@ -64,7 +73,7 @@ forgotPasswordRoute.post('/forgot-password', async (c) => {
                 <span style="font-size: 13px; color: #71717a; margin-left: 8px;">Password Recovery</span>
               </div>
               <h2 style="font-size: 22px; font-weight: 600; color: #ffffff; margin-top: 0;">Password Reset Request</h2>
-              <p style="color: #a1a1aa; line-height: 1.6; font-size: 15px;">Hello ${user.name}, we received a request to reset your password. Use the verification code below to proceed:</p>
+              <p style="color: #a1a1aa; line-height: 1.6; font-size: 15px;">Hello ${escapeHtml(user.name || 'there')}, we received a request to reset your password. Use the verification code below to proceed:</p>
               <div style="margin: 24px 0; text-align: center; background: #18181b; padding: 18px; border-radius: 8px; border: 1px solid #3f3f46;">
                 <span style="font-family: monospace; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #c084fc;">${otpCode}</span>
               </div>

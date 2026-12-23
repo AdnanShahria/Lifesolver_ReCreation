@@ -54,7 +54,7 @@ final selectedMonthProvider = StateProvider<DateTime>((ref) => DateTime.now());
 // Incremented whenever custom local metadata / categories update
 final financeMetaVersionProvider = StateProvider<int>((ref) => 0);
 
-// ── Theme Mode (Dark default matching Web ThemeContext.tsx, persisted) ──
+// ── Theme Mode (Light default matching FinanceTheme, persisted) ──
 class FinanceThemeModeNotifier extends Notifier<ThemeMode> {
   static const _key = 'lifesolver_theme';
   static const _storage = FlutterSecureStorage();
@@ -195,8 +195,8 @@ final financeBootstrapProvider = FutureProvider<FinanceBootstrapData?>((ref) asy
   );
   if (userId == null) return null;
   await Future.wait([
-    FinanceCategoryUtils.loadOverrides(),
-    FinanceCustomMetaStore.ensureLoaded(),
+    FinanceCategoryUtils.loadOverrides(userId: userId),
+    FinanceCustomMetaStore.ensureLoaded(userId: userId),
   ]);
   final api = ref.watch(financeApiServiceProvider);
   try {
@@ -218,7 +218,7 @@ class AccountsNotifier extends AsyncNotifier<List<FinancialAccount>> {
       authProvider.select((asyncAuth) => asyncAuth.valueOrNull?.user?.id),
     );
     if (userId == null) return const [];
-    await FinanceCustomMetaStore.ensureLoaded();
+    await FinanceCustomMetaStore.ensureLoaded(userId: userId);
     final api = ref.watch(financeApiServiceProvider);
     final cached = FinanceLocalCache.readSync<List<FinancialAccount>>(userId, 'accounts');
     if (cached != null) {
@@ -432,7 +432,7 @@ class LedgerNotifier extends AsyncNotifier<LedgerResponse> {
     if (userId == null) {
       return const LedgerResponse(transactions: [], summary: LedgerSummary());
     }
-    await FinanceCategoryUtils.loadOverrides();
+    await FinanceCategoryUtils.loadOverrides(userId: userId);
     final isSpecial = ref.watch(financeLedgerSubModeProvider);
     final selectedAcc = ref.watch(selectedAccountFilterProvider);
     final api = ref.watch(financeApiServiceProvider);
@@ -609,7 +609,7 @@ class BudgetsNotifier extends AsyncNotifier<BudgetsResponse> {
         overview: BudgetsOverview(totalTarget: 0, totalSpent: 0, totalRemaining: 0, overallPercent: 0),
       );
     }
-    await FinanceCustomMetaStore.ensureLoaded();
+    await FinanceCustomMetaStore.ensureLoaded(userId: userId);
     final cached = FinanceLocalCache.readSync<BudgetsResponse>(userId, 'budgets');
     if (cached != null) {
       unawaited(refresh());
@@ -847,7 +847,7 @@ class BillsNotifier extends AsyncNotifier<BillsResponse> {
     if (userId == null) {
       return const BillsResponse(bills: [], summary: BillsSummary());
     }
-    await FinanceCustomMetaStore.ensureLoaded();
+    await FinanceCustomMetaStore.ensureLoaded(userId: userId);
     final cached = FinanceLocalCache.readSync<BillsResponse>(userId, 'bills');
     if (cached != null) {
       unawaited(refresh());
@@ -948,7 +948,7 @@ class LoansNotifier extends AsyncNotifier<LoansResponse> {
     if (userId == null) {
       return const LoansResponse(loans: [], summary: LoansSummary());
     }
-    await FinanceCustomMetaStore.ensureLoaded();
+    await FinanceCustomMetaStore.ensureLoaded(userId: userId);
     final cached = FinanceLocalCache.readSync<LoansResponse>(userId, 'loans');
     if (cached != null) {
       unawaited(refresh());

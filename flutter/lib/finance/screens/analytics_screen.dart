@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../_core/theme.dart';
 import '../providers/finance_providers.dart';
@@ -17,11 +18,24 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   String _mode = 'Month'; // 'Month' | 'Year'
   int _selectedPeriodIndex = 3;
 
-  final List<String> _monthPeriods = ['2022.5', '2022.6', '2022.7', 'Last Month'];
+  List<String> _buildPeriods() {
+    final now = DateTime.now();
+    if (_mode == 'Year') {
+      return [
+        for (int i = 3; i >= 0; i--) '${now.year - i}',
+      ];
+    }
+    return [
+      for (int i = 3; i >= 0; i--)
+        DateFormat('MMM yyyy').format(DateTime(now.year, now.month - i, 1)),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final analyticsAsync = ref.watch(financeAnalyticsProvider);
+    final periods = _buildPeriods();
+    final safeIndex = _selectedPeriodIndex.clamp(0, periods.length - 1);
 
     return Scaffold(
       backgroundColor: CyberNoirTheme.bgRoot,
@@ -66,22 +80,22 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                // ── Period Carousel (2022.5, 2022.6, 2022.7, Last Month) ──
+                // ── Period Carousel ──
                 SizedBox(
                   height: 36,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
-                    itemCount: _monthPeriods.length,
+                    itemCount: periods.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 10),
                     itemBuilder: (context, idx) {
-                      final isSelected = _selectedPeriodIndex == idx;
+                      final isSelected = safeIndex == idx;
                       return InkWell(
                         onTap: () => setState(() => _selectedPeriodIndex = idx),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: isSelected ? Colors.white.withOpacity(0.12) : Colors.transparent,
+                            color: isSelected ? Colors.white.withValues(alpha: 0.12) : Colors.transparent,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: isSelected ? const Color(0xFFFBBF24) : Colors.transparent,
@@ -89,7 +103,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                           ),
                           child: Center(
                             child: Text(
-                              _monthPeriods[idx],
+                              periods[idx],
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,

@@ -118,7 +118,7 @@ export const CopilotOmnibar: React.FC = () => {
           <button
             type="button"
             onClick={toggleVoice}
-            title="Voice command (free, on-device)"
+            title="Voice input"
             className={
               isListening
                 ? 'inline-flex size-8 items-center justify-center rounded-xl bg-rose-500 text-white animate-pulse cursor-pointer'
@@ -180,7 +180,7 @@ export const CopilotOmnibar: React.FC = () => {
                 </div>
                 {msg.generatedBy === 'local' && (
                   <div className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 px-1">
-                    Local · 0 AI API cost
+                    Instant
                   </div>
                 )}
                 {msg.actions && msg.actions.length > 0 && (
@@ -207,7 +207,7 @@ export const CopilotOmnibar: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between border-t border-separator-border px-4 py-2 text-[11px] text-text-tertiary">
-          <span>Actions always require your approval before saving.</span>
+          <span>You can review and confirm every action before saving.</span>
           <button
             type="button"
             onClick={() => {

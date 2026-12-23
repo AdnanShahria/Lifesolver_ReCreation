@@ -12,7 +12,6 @@ import {
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import { resolveTodayIso, addDaysToIso } from './Tasks';
-import { ensureStarterPlannerData } from './Seed';
 import type { Env, AppVariables } from '../types';
 
 export const listsRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -127,29 +126,11 @@ listsRoute.get('/', async (c) => {
     const todayStr = resolveTodayIso(c.req.query('today'));
 
     // Run folders, lists, columns, per-list counts, and smart view counts in a single parallel roundtrip
-    let { folders, rawLists, columnRows, taskCounts, smartCountRow } = await loadListsOverview(
+    const { folders, rawLists, columnRows, taskCounts, smartCountRow } = await loadListsOverview(
       db,
       userId,
       todayStr
     );
-
-    // First-visit onboarding: only when user has no folders, no non-Inbox lists, and 0 tasks
-    const hasCustomLists = rawLists.some((l) => l.isInbox !== 1);
-    const totalAnyTasks =
-      Number(smartCountRow?.all || 0) +
-      Number(smartCountRow?.completed || 0) +
-      Number(smartCountRow?.wontDo || 0) +
-      Number(smartCountRow?.trashed || 0);
-    if (!hasCustomLists && folders.length === 0 && totalAnyTasks === 0) {
-      const seedResult = await ensureStarterPlannerData(db, userId);
-      if (seedResult.seeded) {
-        ({ folders, rawLists, columnRows, taskCounts, smartCountRow } = await loadListsOverview(
-          db,
-          userId,
-          todayStr
-        ));
-      }
-    }
 
     let lists = rawLists;
 

@@ -116,9 +116,11 @@ class FocusTimersView extends ConsumerWidget {
         else
           LayoutBuilder(
             builder: (context, constraints) {
-              final twoCol = constraints.maxWidth >= 620;
-              final cardWidth = twoCol
-                  ? (constraints.maxWidth - 12) / 2
+              final cols = constraints.maxWidth >= 860
+                  ? 3
+                  : (constraints.maxWidth >= 460 ? 2 : 1);
+              final cardWidth = cols > 1
+                  ? (constraints.maxWidth - (12.0 * (cols - 1))) / cols
                   : constraints.maxWidth;
               return Wrap(
                 spacing: 12,

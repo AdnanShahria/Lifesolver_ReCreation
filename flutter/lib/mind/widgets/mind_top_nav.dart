@@ -123,6 +123,7 @@ class MindTopNav extends StatelessWidget {
     required this.counts,
     required this.onSelectView,
     required this.onClearFolder,
+    this.onOpenGuide,
   });
 
   final MindView activeView;
@@ -131,6 +132,7 @@ class MindTopNav extends StatelessWidget {
   final MindCounts counts;
   final ValueChanged<MindView> onSelectView;
   final VoidCallback onClearFolder;
+  final VoidCallback? onOpenGuide;
 
   @override
   Widget build(BuildContext context) {
@@ -204,9 +206,35 @@ class MindTopNav extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (onOpenGuide != null) ...[
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: onOpenGuide,
+                        child: Tooltip(
+                          message: 'Guide',
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: c.bgSecondary,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: c.borderButton),
+                            ),
+                            child: Icon(
+                              LucideIcons.circleHelp,
+                              size: 14,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 )
-              : ListView.separated(
+              : Row(
+                  children: [
+                    Expanded(
+                      child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: _MindViewMeta.all.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 4),
@@ -270,6 +298,32 @@ class MindTopNav extends StatelessWidget {
                       ),
                     );
                   },
+                      ),
+                    ),
+                    if (onOpenGuide != null) ...[
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: onOpenGuide,
+                        child: Tooltip(
+                          message: 'Guide',
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: c.bgSecondary,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: c.borderButton),
+                            ),
+                            child: Icon(
+                              LucideIcons.circleHelp,
+                              size: 14,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
         ),
       ),

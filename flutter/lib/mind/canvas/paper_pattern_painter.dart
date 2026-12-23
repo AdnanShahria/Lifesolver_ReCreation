@@ -29,9 +29,13 @@ class PaperPatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final bgColor = invert && backgroundColor.toARGB32() == 0xFFFFFFFF
-        ? const Color(0xFF0D0F15)
-        : backgroundColor.withSaberInversion(invert);
+    final explicitlyDark = isDarkPaperColor(backgroundColor);
+    final bgColor = explicitlyDark
+        ? backgroundColor
+        : (invert && backgroundColor.toARGB32() == 0xFFFFFFFF
+            ? const Color(0xFF0D0F15)
+            : backgroundColor.withSaberInversion(invert));
+    final effectiveDark = explicitlyDark || invert;
 
     canvas.drawRect(rect, Paint()..color = bgColor);
 
@@ -40,15 +44,22 @@ class PaperPatternPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(rect);
 
-    final primaryAlpha = preview ? 0.34 : (invert ? 0.22 : 0.18);
-    final secondaryAlpha = preview ? 0.48 : (invert ? 0.38 : 0.30);
+    final primaryAlpha = preview ? 0.34 : (effectiveDark ? 0.26 : 0.18);
+    final secondaryAlpha = preview ? 0.48 : (effectiveDark ? 0.42 : 0.30);
+
+    final resolvedPrimary = explicitlyDark
+        ? Color.lerp(primaryLineColor, Colors.white, 0.45)!
+        : primaryLineColor;
+    final resolvedSecondary = explicitlyDark
+        ? Color.lerp(secondaryLineColor, Colors.white, 0.28)!
+        : secondaryLineColor;
 
     final primaryPaint = Paint()
-      ..color = primaryLineColor.withValues(alpha: primaryAlpha)
+      ..color = resolvedPrimary.withValues(alpha: primaryAlpha)
       ..strokeWidth = lineThickness.toDouble();
 
     final secondaryPaint = Paint()
-      ..color = secondaryLineColor.withValues(alpha: secondaryAlpha)
+      ..color = resolvedSecondary.withValues(alpha: secondaryAlpha)
       ..strokeWidth = (lineThickness * 1.4).toDouble();
 
     final lh = lineHeight.toDouble();

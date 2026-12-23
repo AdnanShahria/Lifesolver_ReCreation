@@ -73,57 +73,6 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
     return _sliceColors[index % _sliceColors.length];
   }
 
-  static const List<CategorySpend> _demoCategories = [
-    CategorySpend(
-      category: 'Shopping',
-      currentAmount: 236.0,
-      previousAmount: 180.0,
-      changePercent: 31.1,
-      percentageOfTotal: 37.94,
-      color: Color(0xFFF43F5E),
-    ),
-    CategorySpend(
-      category: 'Beauty',
-      currentAmount: 136.0,
-      previousAmount: 110.0,
-      changePercent: 23.6,
-      percentageOfTotal: 21.86,
-      color: Color(0xFFEC4899),
-    ),
-    CategorySpend(
-      category: 'Food & Dining',
-      currentAmount: 102.0,
-      previousAmount: 140.0,
-      changePercent: -27.1,
-      percentageOfTotal: 16.4,
-      color: Color(0xFFF97316),
-    ),
-    CategorySpend(
-      category: 'Transport',
-      currentAmount: 75.0,
-      previousAmount: 60.0,
-      changePercent: 25.0,
-      percentageOfTotal: 12.06,
-      color: Color(0xFF06B6D4),
-    ),
-    CategorySpend(
-      category: 'Entertainment',
-      currentAmount: 45.0,
-      previousAmount: 50.0,
-      changePercent: -10.0,
-      percentageOfTotal: 7.23,
-      color: Color(0xFF8B5CF6),
-    ),
-    CategorySpend(
-      category: 'Pets',
-      currentAmount: 28.0,
-      previousAmount: 25.0,
-      changePercent: 12.0,
-      percentageOfTotal: 4.51,
-      color: Color(0xFFEAB308),
-    ),
-  ];
-
   String _periodMode = 'month'; // 'month' | 'year' | 'all'
   String _selectedPeriod = DateFormat('MMM yyyy').format(DateTime.now());
   String _categoryView = 'top5'; // 'top3' | 'top5' | 'all'
@@ -214,8 +163,7 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
             : periods.last);
     final activePeriodIndex = periods.indexOf(activePeriod);
 
-    final rawCategories = analytics?.topCategories ?? const <CategorySpend>[];
-    final categories = rawCategories.isNotEmpty ? rawCategories : _demoCategories;
+    final categories = analytics?.topCategories ?? const <CategorySpend>[];
     final rankedCategories = [...categories]
       ..sort((a, b) => b.currentAmount.compareTo(a.currentAmount));
 
@@ -460,7 +408,52 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
               ),
               const SizedBox(height: 16),
 
-              if (donutSlices.length <= 2) ...[
+              if (donutSlices.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: c.bgSecondary,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: c.separator),
+                          ),
+                          child: Icon(
+                            LucideIcons.pieChart,
+                            size: 22,
+                            color: c.textTertiary,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          isLoading ? 'Loading spending breakdown...' : 'No expenses yet',
+                          style: FinanceTypography.display(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          isLoading
+                              ? 'Fetching your latest transactions.'
+                              : 'Add your first expense using the + button to see category insights here.',
+                          textAlign: TextAlign.center,
+                          style: FinanceTypography.body(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (donutSlices.length <= 2) ...[
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -784,7 +777,23 @@ class _FinanceAnalyticsTabState extends ConsumerState<FinanceAnalyticsTab> {
                 expanded: _isCategoriesOpen,
                 child: Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Column(
+                  child: rankedItems.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: Text(
+                              isLoading
+                                  ? 'Loading categories...'
+                                  : 'No spending categories to rank yet. Add your first expense to get started.',
+                              textAlign: TextAlign.center,
+                              style: FinanceTypography.body(
+                                fontSize: 12.5,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Column(
                     children: List.generate(rankedItems.length, (index) {
                       final cat = rankedItems[index];
                       final double pct = totalSpend > 0

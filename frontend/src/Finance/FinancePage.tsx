@@ -11,8 +11,7 @@ import {
   useBills,
   useLoans,
   useFinanceAnalytics,
-  useAccounts,
-  DEFAULT_ACCOUNTS
+  useAccounts
 } from './hooks/useFinance';
 
 import type { SavingsPot, Loan, FinancialAccount, Transaction, Budget, Bill } from './types';
@@ -68,7 +67,7 @@ export const FinancePage: React.FC = () => {
 
   // Financial Accounts
   const { data: accountsData, isLoading: isAccountsLoading } = useAccounts({ enabled: isBootstrapped });
-  const accounts = accountsData?.accounts ?? DEFAULT_ACCOUNTS;
+  const accounts = accountsData?.accounts ?? [];
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
 
   // Queries (hydrated by bootstrap; lazy-loaded per tab for bills & loans)

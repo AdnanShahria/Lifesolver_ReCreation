@@ -102,6 +102,7 @@ export const FocusPage: React.FC = () => {
   return (
     <div className="flex h-full w-full overflow-hidden bg-background-full text-text-primary">
 
+      <div data-tour="focus-nav" className="shrink-0 flex">
       <FocusSidebar
         activeView={activeView}
         onSelectView={navigateView}
@@ -114,6 +115,7 @@ export const FocusPage: React.FC = () => {
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
+      </div>
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <FocusTopNav
@@ -130,7 +132,7 @@ export const FocusPage: React.FC = () => {
           }}
         />
 
-        <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 pb-24">
+        <main data-tour="focus-stage" className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 pb-24">
           <div className="mx-auto max-w-6xl">
             <FocusViewTransition viewKey={activeView} direction={direction}>
               {activeView === 'stage' && (

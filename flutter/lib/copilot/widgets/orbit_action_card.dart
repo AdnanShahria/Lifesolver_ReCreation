@@ -215,7 +215,7 @@ class _OrbitActionCardState extends State<OrbitActionCard> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _compactField('Due YYYY-MM-DD', _secondaryCtrl),
+                    child: _compactField('Due date (optional)', _secondaryCtrl),
                   ),
                 ],
               )
@@ -268,7 +268,7 @@ class _OrbitActionCardState extends State<OrbitActionCard> {
             children: [
               if (isPending || isError) ...[
                 BoardButton(
-                  label: isExecuting ? 'Running...' : 'Approve & Run',
+                  label: isExecuting ? 'Saving...' : 'Confirm & Save',
                   height: 32,
                   variant: 'primary',
                   loading: isExecuting,
@@ -290,7 +290,7 @@ class _OrbitActionCardState extends State<OrbitActionCard> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Applying action...',
+                  'Saving...',
                   style: TextStyle(fontSize: 12, color: c.textSecondary),
                 ),
               ] else if (isExecuted && widget.item.resultRoute != null && widget.onOpenRoute != null) ...[

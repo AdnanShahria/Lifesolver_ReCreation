@@ -21,7 +21,6 @@ import { Select, SelectItem } from '@/components/base/select/select';
 import { toast } from '@/components/base/toast/toast';
 import type { Bill } from '../../types';
 import {
-  DEFAULT_ACCOUNTS,
   formatCurrency,
   useAccounts,
   useCreateBill,
@@ -95,10 +94,7 @@ export const BillModal: React.FC<BillModalProps> = ({
 
   const { data: accountsData } = useAccounts({ enabled: isOpen });
   const accounts = useMemo(
-    () =>
-      accountsData?.accounts && accountsData.accounts.length > 0
-        ? accountsData.accounts
-        : DEFAULT_ACCOUNTS,
+    () => accountsData?.accounts ?? [],
     [accountsData],
   );
 
@@ -404,6 +400,7 @@ export const BillModal: React.FC<BillModalProps> = ({
           </div>
 
           {/* Wallet + Cycle + Next Due */}
+          {accounts.length > 0 ? (
           <Select
             label={<span className={SOFT_FIELD_LABEL}>Pay from Wallet</span>}
             selectedKey={accountId || null}
@@ -444,6 +441,11 @@ export const BillModal: React.FC<BillModalProps> = ({
               </SelectItem>
             ))}
           </Select>
+          ) : (
+            <div className="rounded-xl border border-dashed border-separator-border bg-background-secondary-default/70 px-3 py-2 text-[11px] text-text-secondary">
+              No wallet or account yet — you can save this bill now or add a wallet first in Finance.
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             <Select

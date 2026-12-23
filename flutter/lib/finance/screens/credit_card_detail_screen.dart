@@ -33,16 +33,18 @@ class CreditCardDetailScreen extends ConsumerWidget {
     final totalOut = cardTx.where((t) => !t.isIncome).fold<double>(0.0, (s, t) => s + t.amount);
 
     final sym = card.currencySymbol;
-    final limit = card.creditLimit ?? 100000.0;
+    final double? limit = card.creditLimit;
     final used = card.creditUsed;
-    final available = ((limit - used).clamp(0.0, double.infinity));
-    final util = limit > 0 ? (used / limit).clamp(0.0, 1.0) : 0.0;
+    final double? available =
+        limit != null ? (limit - used).clamp(0.0, double.infinity) : null;
+    final util =
+        (limit != null && limit > 0) ? (used / limit).clamp(0.0, 1.0) : 0.0;
 
     final statementAmt = card.statementBalance ?? used;
     final minDue = card.minimumDue ?? (statementAmt * 0.05);
     final remaining = card.remainingStatement;
     final unbilled = card.unbilledAmount ?? (used - statementAmt).clamp(0.0, double.infinity);
-    final dueLabel = card.dueDate != null ? DateFormat('dd MMM yyyy').format(card.dueDate!) : '25 Dec 2026';
+    final dueLabel = card.dueDate != null ? DateFormat('dd MMM yyyy').format(card.dueDate!) : 'Not set';
 
     return Scaffold(
       backgroundColor: CyberNoirTheme.bgRoot,
@@ -161,7 +163,7 @@ class CreditCardDetailScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          'Due $dueLabel',
+                          card.dueDate != null ? 'Due $dueLabel' : 'Due: Not set',
                           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: CyberNoirTheme.textSecondary),
                         ),
                       ),
@@ -173,7 +175,9 @@ class CreditCardDetailScreen extends ConsumerWidget {
                       Expanded(
                         child: _ColumnStat(
                           label: 'Limit',
-                          value: FinancialAccount.formatAmount(limit, sym),
+                          value: limit != null
+                              ? FinancialAccount.formatAmount(limit, sym)
+                              : 'Not set',
                           color: CyberNoirTheme.textPrimary,
                         ),
                       ),
@@ -187,7 +191,9 @@ class CreditCardDetailScreen extends ConsumerWidget {
                       Expanded(
                         child: _ColumnStat(
                           label: 'Available',
-                          value: FinancialAccount.formatAmount(available, sym),
+                          value: available != null
+                              ? FinancialAccount.formatAmount(available, sym)
+                              : 'Not set',
                           color: CyberNoirTheme.emeraldGreen,
                         ),
                       ),
@@ -214,7 +220,9 @@ class CreditCardDetailScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '${(util * 100).round()}% of the limit used',
+                    limit != null && limit > 0
+                        ? '${(util * 100).round()}% of the limit used'
+                        : 'Credit limit not set',
                     style: const TextStyle(fontSize: 12, color: CyberNoirTheme.textSecondary),
                   ),
                   const Padding(
@@ -256,7 +264,7 @@ class CreditCardDetailScreen extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Due $dueLabel',
+                        card.dueDate != null ? 'Due $dueLabel' : 'Due: Not set',
                         style: const TextStyle(fontSize: 12, color: CyberNoirTheme.textSecondary),
                       ),
                       Text(

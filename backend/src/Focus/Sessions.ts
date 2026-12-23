@@ -4,6 +4,7 @@ import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import {
   focusSessionsTable,
   focusTimersTable,
+  notesTable,
   tasksTable,
 } from '@lifesolver/database';
 import { getDb } from '../_core/db';
@@ -132,21 +133,37 @@ sessionsRoute.post('/', async (c) => {
     new Date(new Date(endedAt).getTime() - durationSeconds * 1000).toISOString();
 
   let resolvedLabel = d.label ?? null;
-  if (!resolvedLabel && d.timerId) {
+  if (d.timerId) {
     const timer = await db
-      .select({ name: focusTimersTable.name })
+      .select({ id: focusTimersTable.id, name: focusTimersTable.name })
       .from(focusTimersTable)
       .where(and(eq(focusTimersTable.id, d.timerId), eq(focusTimersTable.userId, userId)))
       .get();
-    if (timer) resolvedLabel = timer.name;
+    if (!timer) {
+      return jsonError(c, 'Timer not found', 'NOT_FOUND', 404);
+    }
+    if (!resolvedLabel) resolvedLabel = timer.name;
   }
-  if (!resolvedLabel && d.taskId) {
+  if (d.taskId) {
     const task = await db
-      .select({ title: tasksTable.title })
+      .select({ id: tasksTable.id, title: tasksTable.title })
       .from(tasksTable)
       .where(and(eq(tasksTable.id, d.taskId), eq(tasksTable.userId, userId)))
       .get();
-    if (task) resolvedLabel = task.title;
+    if (!task) {
+      return jsonError(c, 'Task not found', 'NOT_FOUND', 404);
+    }
+    if (!resolvedLabel) resolvedLabel = task.title;
+  }
+  if (d.mindNoteId) {
+    const note = await db
+      .select({ id: notesTable.id })
+      .from(notesTable)
+      .where(and(eq(notesTable.id, d.mindNoteId), eq(notesTable.userId, userId)))
+      .get();
+    if (!note) {
+      return jsonError(c, 'Note not found', 'NOT_FOUND', 404);
+    }
   }
 
   const id = `fs_${crypto.randomUUID().slice(0, 12)}`;

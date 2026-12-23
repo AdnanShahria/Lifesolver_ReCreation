@@ -21,6 +21,7 @@ class PlannerDesktopHeader extends StatelessWidget {
     required this.onChangeViewMode,
     required this.onOpenSearch,
     required this.onAddTask,
+    this.onOpenGuide,
     this.isTrashView = false,
     this.hasTrashTasks = false,
     this.onEmptyTrash,
@@ -35,6 +36,7 @@ class PlannerDesktopHeader extends StatelessWidget {
   final ValueChanged<PlannerViewMode> onChangeViewMode;
   final VoidCallback onOpenSearch;
   final VoidCallback onAddTask;
+  final VoidCallback? onOpenGuide;
   final bool isTrashView;
   final bool hasTrashTasks;
   final VoidCallback? onEmptyTrash;
@@ -124,6 +126,29 @@ class PlannerDesktopHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          if (onOpenGuide != null) ...[
+            TdPressable(
+              onTap: onOpenGuide,
+              child: Tooltip(
+                message: 'Guide',
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: c.bgSecondary,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.borderButton),
+                  ),
+                  child: Icon(
+                    LucideIcons.circleHelp,
+                    size: 15,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           TdPressable(
             onTap: onOpenSearch,
             child: Container(

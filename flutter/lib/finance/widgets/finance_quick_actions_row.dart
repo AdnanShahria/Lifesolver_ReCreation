@@ -151,14 +151,6 @@ class FinanceQuickActionsRow extends ConsumerWidget {
   }
 
   void _showTemplatesSheet(BuildContext context) {
-    const templates = [
-      {'title': 'Monthly Salary', 'type': 'income', 'cat': 'Salary', 'amount': 37000.0},
-      {'title': 'Groceries & Dining', 'type': 'expense', 'cat': 'Food', 'amount': 1200.0},
-      {'title': 'Coffee & Snacks', 'type': 'expense', 'cat': 'Snacks', 'amount': 250.0},
-      {'title': 'Home Bills & Rent', 'type': 'expense', 'cat': 'Home', 'amount': 15000.0},
-      {'title': 'Shopping Spree', 'type': 'expense', 'cat': 'Shopping', 'amount': 2500.0},
-    ];
-
     showModalBottomSheet(
       context: context,
       backgroundColor: CyberNoirTheme.surfaceCard,
@@ -176,42 +168,58 @@ class FinanceQuickActionsRow extends ConsumerWidget {
                 'Quick Templates',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: CyberNoirTheme.textPrimary),
               ),
-              const SizedBox(height: 12),
-              ...templates.map((tpl) {
-                final isIncome = tpl['type'] == 'income';
-                final amt = tpl['amount'] as double;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    backgroundColor: isIncome ? CyberNoirTheme.successSurface : CyberNoirTheme.warningSurface,
-                    child: Icon(
-                      isIncome ? LucideIcons.arrowDownLeft : LucideIcons.zap,
-                      size: 18,
-                      color: isIncome ? CyberNoirTheme.emeraldGreen : CyberNoirTheme.amberOrange,
+              const SizedBox(height: 16),
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: CyberNoirTheme.surfaceCardElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: CyberNoirTheme.borderSubtle),
+                      ),
+                      child: const Icon(
+                        LucideIcons.zap,
+                        size: 20,
+                        color: CyberNoirTheme.textMuted,
+                      ),
                     ),
-                  ),
-                  title: Text(tpl['title'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text(tpl['cat'] as String, style: const TextStyle(fontSize: 12, color: CyberNoirTheme.textSecondary)),
-                  trailing: Text(
-                    FinancialAccount.formatAmount(amt, '৳'),
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: isIncome ? CyberNoirTheme.emeraldGreen : CyberNoirTheme.textPrimary,
+                    const SizedBox(height: 12),
+                    const Text(
+                      'No saved templates yet',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: CyberNoirTheme.textPrimary,
+                      ),
                     ),
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    AddTransactionSheet.show(
-                      context,
-                      initialType: tpl['type'] as String,
-                      initialCategory: tpl['cat'] as String,
-                      initialAmount: amt,
-                      initialPayee: tpl['title'] as String,
-                    );
-                  },
-                );
-              }),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Add a transaction directly to track your real spending and income.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: CyberNoirTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          AddTransactionSheet.show(context, initialType: 'expense');
+                        },
+                        icon: const Icon(LucideIcons.plus, size: 16),
+                        label: const Text('Add Transaction'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

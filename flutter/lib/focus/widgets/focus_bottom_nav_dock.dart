@@ -21,10 +21,12 @@ class FocusBottomNavDock extends ConsumerWidget {
     super.key,
     required this.activeTab,
     required this.onJumpToStage,
+    this.showMiniBar = true,
   });
 
   final FocusViewTab activeTab;
   final VoidCallback onJumpToStage;
+  final bool showMiniBar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,7 +36,8 @@ class FocusBottomNavDock extends ConsumerWidget {
         ref.watch(focusTimersProvider).valueOrNull ?? const <FocusTimer>[];
     final engine = ref.read(focusEngineProvider.notifier);
 
-    final showMiniBar = engineState.phase != EnginePhase.idle &&
+    final shouldShowMiniBar = showMiniBar &&
+        engineState.phase != EnginePhase.idle &&
         activeTab != FocusViewTab.stage;
 
     return Padding(
@@ -42,8 +45,8 @@ class FocusBottomNavDock extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (showMiniBar) ...[
-            _FloatingFocusMiniBar(
+          if (shouldShowMiniBar) ...[
+            FloatingFocusMiniBar(
               phase: engineState.phase,
               label: engine.resolveActiveLabel(timers),
               accentColor: parseFocusHexColor(
@@ -140,8 +143,11 @@ class FocusBottomNavDock extends ConsumerWidget {
   }
 }
 
-class _FloatingFocusMiniBar extends StatelessWidget {
-  const _FloatingFocusMiniBar({
+/// Floating running focus timer mini-bar displayed whenever a timer is active
+/// and the user navigates away from the Focus Stage (works on phones & all tablets).
+class FloatingFocusMiniBar extends StatelessWidget {
+  const FloatingFocusMiniBar({
+    super.key,
     required this.phase,
     required this.label,
     required this.accentColor,

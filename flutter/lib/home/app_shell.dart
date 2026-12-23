@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../_core/home_widget_sync.dart';
 import '../_core/responsive.dart';
+import '../_core/tutorial/tutorial_overlay.dart';
 import '../finance/providers/finance_providers.dart';
 import '../finance/theme/finance_theme.dart';
 import '../finance/widgets/finance_top_nav.dart';
@@ -75,28 +76,35 @@ class AppShell extends ConsumerWidget {
             },
             child: Scaffold(
               backgroundColor: theme.scaffoldBackgroundColor,
-              body: useDesktopShell
-                  ? Row(
-                      children: [
-                        if (!isImmersive)
-                          DesktopSidebar(currentVertical: currentVertical),
-                        Expanded(child: navigationShell),
-                      ],
-                    )
-                  : Stack(
-                      children: [
-                        Positioned.fill(child: navigationShell),
-                        if (!hideShellBottomBar)
-                          Positioned(
-                            left: 12,
-                            right: 12,
-                            bottom: MediaQuery.paddingOf(context).bottom > 0
-                                ? MediaQuery.paddingOf(context).bottom + 4
-                                : 10,
-                            child: _ShellDock(navigationShell: navigationShell),
+              body: Stack(
+                children: [
+                  Positioned.fill(
+                    child: useDesktopShell
+                        ? Row(
+                            children: [
+                              if (!isImmersive)
+                                DesktopSidebar(currentVertical: currentVertical),
+                              Expanded(child: navigationShell),
+                            ],
+                          )
+                        : Stack(
+                            children: [
+                              Positioned.fill(child: navigationShell),
+                              if (!hideShellBottomBar)
+                                Positioned(
+                                  left: 12,
+                                  right: 12,
+                                  bottom: MediaQuery.paddingOf(context).bottom > 0
+                                      ? MediaQuery.paddingOf(context).bottom + 4
+                                      : 10,
+                                  child: _ShellDock(navigationShell: navigationShell),
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
+                  ),
+                  const TutorialOverlayHost(),
+                ],
+              ),
             ),
           ),
         ),

@@ -87,7 +87,7 @@ app.onError((err, c) => {
       error: err instanceof Error ? err.message : String(err)
     })
   );
-  return jsonError(c, 'Internal server error', 'INTERNAL_ERROR', 500);
+  return jsonError(c, 'Something went wrong on our end. Please try again.', 'INTERNAL_ERROR', 500);
 });
 
 // ── System Diagnostics Probe ──────────────────────
@@ -173,7 +173,7 @@ app.get('/api/system/app-version', async (c) => {
 
 app.get('/api/system/download-apk', async (c) => {
   if (!c.env.R2_BUCKET) {
-    return c.json({ success: false, error: 'R2 storage not configured' }, 503);
+    return c.json({ success: false, error: 'File storage is temporarily unavailable.' }, 503);
   }
   const abiParam = (c.req.query('abi') || '').trim().toLowerCase();
   const preferredKey =
@@ -461,7 +461,7 @@ app.get('/cdn/:key{.*}', async (c) => {
     return c.notFound();
   }
   if (!c.env.R2_BUCKET) {
-    return jsonError(c, 'R2 storage not configured', 'STORAGE_UNAVAILABLE', 503);
+    return jsonError(c, 'File storage is temporarily unavailable.', 'STORAGE_UNAVAILABLE', 503);
   }
   const obj = await c.env.R2_BUCKET.get(rawKey);
   if (!obj) {

@@ -157,6 +157,7 @@ export const FinanceTopNav: React.FC<FinanceTopNavProps> = ({
 
   return (
     <nav
+      data-tour="finance-nav"
       aria-label="Finance Navigation"
       className="sticky top-2.5 z-30 flex items-center gap-2 pointer-events-none"
     >

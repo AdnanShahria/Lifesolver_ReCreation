@@ -25,6 +25,7 @@ import {
   RiQuestionLine,
   RiCloudLine,
   RiStarFill,
+  RiDownloadCloud2Line,
 } from '@remixicon/react';
 import logoImg from '../../assets/logo-192.png';
 import { cx } from '@/utils/cx';
@@ -1174,6 +1175,19 @@ export const MobileLandingExperience: React.FC<MobileLandingExperienceProps> = (
               </AnimatePresence>
             </div>
           </div>
+
+          {/* Download Android APK CTA */}
+          <a
+            href="/api/system/download-apk"
+            download="LifeSolver-latest.apk"
+            className="w-full flex items-center justify-center gap-2 rounded-2xl border border-border-button-default bg-background-primary-default px-4 py-2.5 text-caption-1-semibold text-text-primary shadow-xs hover:bg-background-secondary-default transition-colors"
+          >
+            <RiDownloadCloud2Line className="size-4 text-accent-600 shrink-0" aria-hidden />
+            <span>Download Android APK</span>
+            <span className="px-1.5 py-0.5 rounded bg-accent-600/12 text-accent-600 text-[10px] font-semibold">
+              Latest
+            </span>
+          </a>
 
           {/* Slim Single-Line Copyright */}
           <div className="flex items-center justify-between text-[11px] text-text-tertiary">

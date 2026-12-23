@@ -30,7 +30,7 @@ const ACTION_META: Record<
   log_expense: { title: 'Log Expense', icon: ArrowDownCircle, color: 'rose' },
   log_income: { title: 'Log Income', icon: ArrowUpCircle, color: 'lime' },
   create_note: { title: 'Mind Note', icon: FileText, color: 'blue' },
-  create_flashcard: { title: 'SM-2 Flashcard', icon: Layers, color: 'cyan' },
+  create_flashcard: { title: 'Study Flashcard', icon: Layers, color: 'cyan' },
   start_focus: { title: 'Focus Session', icon: Timer, color: 'orange' },
 };
 
@@ -198,7 +198,7 @@ export const ActionPreviewCard: React.FC<ActionPreviewCardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors cursor-pointer"
             >
               <Check className="size-3.5" />
-              <span>Approve &amp; Run</span>
+              <span>Confirm &amp; Save</span>
             </button>
           </>
         )}

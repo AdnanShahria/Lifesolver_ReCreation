@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../_core/offline/offline_store.dart';
 
 class FinanceCategoryItem {
   final String name;
@@ -75,8 +76,22 @@ class AccountChipVisualStyle {
 }
 
 class FinanceCategoryUtils {
-  static const String _storageKey = 'lifesolver_finance_categories_v1';
+  static const String _storageKeyPrefix = 'lifesolver_finance_categories_v1';
   static const _storage = FlutterSecureStorage();
+  static String? _loadedUserId;
+
+  static String _scope(String? userId) {
+    final resolved = (userId ?? OfflineStore.ownerUserId)?.trim();
+    return (resolved != null && resolved.isNotEmpty) ? resolved : 'anon';
+  }
+
+  static String _keyFor(String userId) => '${_storageKeyPrefix}_$userId';
+
+  static void reset() {
+    _cache = {};
+    _loaded = false;
+    _loadedUserId = null;
+  }
 
   static const List<String> defaultCategories = [
     'Shopping',
@@ -136,10 +151,15 @@ class FinanceCategoryUtils {
   static Map<String, FinanceCategoryItem> _cache = {};
   static bool _loaded = false;
 
-  static Future<Map<String, FinanceCategoryItem>> loadOverrides() async {
-    if (_loaded) return _cache;
+  static Future<Map<String, FinanceCategoryItem>> loadOverrides({String? userId}) async {
+    final activeUser = _scope(userId);
+    if (_loaded && _loadedUserId == activeUser) return _cache;
+    if (_loadedUserId != null && _loadedUserId != activeUser) {
+      reset();
+    }
+    _loadedUserId = activeUser;
     try {
-      final raw = await _storage.read(key: _storageKey);
+      final raw = await _storage.read(key: _keyFor(activeUser));
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         _cache = decoded.map(
@@ -156,8 +176,9 @@ class FinanceCategoryUtils {
 
   static Future<void> _saveOverrides() async {
     try {
+      final activeUser = _scope(_loadedUserId);
       final map = _cache.map((k, v) => MapEntry(k, v.toJson()));
-      await _storage.write(key: _storageKey, value: jsonEncode(map));
+      await _storage.write(key: _keyFor(activeUser), value: jsonEncode(map));
     } catch (_) {}
   }
 

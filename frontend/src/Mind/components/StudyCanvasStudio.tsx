@@ -167,6 +167,17 @@ const PAGE_WIDTH = 1000;
 const PAGE_HEIGHT = 1414;
 const BASE_DISPLAY_WIDTH = 820;
 
+const STUDY_BG_PRESETS = [
+  { id: 'white', label: 'White', color: '#FFFFFF', isDark: false },
+  { id: 'dark', label: 'Dark', color: '#111318', isDark: true },
+  { id: 'grey', label: 'Soft Grey', color: '#E5E7EB', isDark: false },
+  { id: 'charcoal', label: 'Charcoal', color: '#2B303A', isDark: true },
+  { id: 'cream', label: 'Warm Cream', color: '#FFF9EC', isDark: false },
+  { id: 'mint', label: 'Soft Mint', color: '#ECFDF5', isDark: false },
+] as const;
+
+const INFINITE_CANVAS_KEY = 'ls_mind_infinite_canvas';
+
 const INK_PALETTE = [
   '#0f172a',
   '#4f46e5',
@@ -477,7 +488,13 @@ function drawPaperBackground(
 ) {
   const w = page.width || PAGE_WIDTH;
   const h = page.height || PAGE_HEIGHT;
-  ctx.fillStyle = darkPaper ? '#111318' : page.paperColor || '#FFFFFF';
+  const rawColor = (page.paperColor || '').trim();
+  const isCustomDark = rawColor.toLowerCase() === '#2b303a' || rawColor.toLowerCase() === '#111318';
+  ctx.fillStyle = darkPaper
+    ? isCustomDark
+      ? rawColor
+      : '#111318'
+    : rawColor || '#FFFFFF';
   ctx.fillRect(0, 0, w, h);
 
   const pattern = page.paperPattern || 'none';
@@ -1088,6 +1105,8 @@ interface StudyPageSheetProps {
   page: StudyPageData;
   pageIndex: number;
   zoomScale: number;
+  baseWidth?: number;
+  pdfReadOnly?: boolean;
   darkPaper: boolean;
   darkBackdrop: boolean;
   tool: StudioTool;
@@ -1148,6 +1167,8 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
   page,
   pageIndex,
   zoomScale,
+  baseWidth = BASE_DISPLAY_WIDTH,
+  pdfReadOnly = false,
   darkPaper,
   darkBackdrop,
   tool,
@@ -1189,7 +1210,7 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pageW = page.width || PAGE_WIDTH;
   const pageH = page.height || PAGE_HEIGHT;
-  const displayW = Math.round(BASE_DISPLAY_WIDTH * zoomScale);
+  const displayW = Math.round(baseWidth * zoomScale);
   const displayH = Math.round((pageH / pageW) * displayW);
 
   const selectedSet = useMemo(
@@ -1351,6 +1372,18 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
                 PDF #{page.pdfPageNumber}
               </span>
             )}
+            {pdfReadOnly && (
+              <span
+                className={cx(
+                  'rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
+                  darkBackdrop
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                    : 'bg-amber-100 text-amber-800 border border-amber-300',
+                )}
+              >
+                Read-Only
+              </span>
+            )}
             {page.outlineTitle && page.outlineTitle !== `Page ${pageIndex + 1}` && (
               <span
                 className={cx(
@@ -1406,12 +1439,14 @@ const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
           style={{ width: '100%', height: '100%' }}
           className={cx(
             'block select-none',
-            tool === 'pan'
-              ? 'touch-none cursor-grab active:cursor-grabbing'
-              : inputMode === 'stylus'
-                ? 'touch-pan-x touch-pan-y'
-                : 'touch-none',
-            tool === 'pan'
+            pdfReadOnly
+              ? 'touch-pan-x touch-pan-y cursor-grab active:cursor-grabbing'
+              : tool === 'pan'
+                ? 'touch-none cursor-grab active:cursor-grabbing'
+                : inputMode === 'stylus'
+                  ? 'touch-pan-x touch-pan-y'
+                  : 'touch-none',
+            pdfReadOnly || tool === 'pan'
               ? ''
               : tool === 'text'
                 ? 'cursor-text'
@@ -1843,6 +1878,59 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
   const [isChromeVisible, setIsChromeVisible] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isOutlinePinned, setIsOutlinePinned] = useState(false);
+
+  // Canvas Background Color Picker, Infinite Expandable Mode & Separate PDF/Image Tool Scope
+  const [isBgPickerOpen, setIsBgPickerOpen] = useState(false);
+  const [isInfiniteCanvas, setIsInfiniteCanvas] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(INFINITE_CANVAS_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [pdfAnnotationEnabled, setPdfAnnotationEnabled] = useState<boolean>(true);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1024,
+  );
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const computedBaseWidth = useMemo(() => {
+    if (!isInfiniteCanvas) return BASE_DISPLAY_WIDTH;
+    return Math.max(BASE_DISPLAY_WIDTH, viewportWidth - (viewportWidth >= 768 ? 88 : 28));
+  }, [isInfiniteCanvas, viewportWidth]);
+
+  const extendPageHeight = useCallback((pageIdx: number, delta = 600) => {
+    setPages((prev) => {
+      const target = prev[pageIdx];
+      if (!target || target.pdfPageNumber) return prev;
+      const nextHeight = Math.min(12000, (target.height || PAGE_HEIGHT) + delta);
+      if (nextHeight === (target.height || PAGE_HEIGHT)) return prev;
+      return prev.map((p, i) => (i === pageIdx ? { ...p, height: nextHeight } : p));
+    });
+  }, []);
+
+  const applyCanvasBgPreset = useCallback(
+    (preset: (typeof STUDY_BG_PRESETS)[number]) => {
+      setDarkPaper(preset.isDark);
+      if (preset.isDark && inkColor === '#0f172a') {
+        setInkColor('#f8fafc');
+      } else if (!preset.isDark && inkColor === '#f8fafc') {
+        setInkColor('#0f172a');
+      }
+      setPages((prev) =>
+        prev.map((p, idx) =>
+          idx === activePageIndex ? { ...p, paperColor: preset.color } : p,
+        ),
+      );
+      setIsBgPickerOpen(false);
+    },
+    [activePageIndex, inkColor],
+  );
 
   // Active inline text editor
   const [editingTextBox, setEditingTextBox] = useState<{
@@ -3018,7 +3106,16 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     if (bestIdx !== activePageIndex) {
       setActivePageIndex(bestIdx);
     }
-  }, [pages.length, activePageIndex]);
+
+    // Auto-expand vertical Y-axis space on blank canvas when scrolling near the bottom in Infinite mode
+    if (isInfiniteCanvas) {
+      const distToBottom = viewport.scrollHeight - (viewport.scrollTop + viewport.clientHeight);
+      const lastIdx = pages.length - 1;
+      if (distToBottom < 260 && lastIdx >= 0 && !pages[lastIdx]?.pdfPageNumber) {
+        extendPageHeight(lastIdx, 600);
+      }
+    }
+  }, [pages, activePageIndex, isInfiniteCanvas, extendPageHeight]);
 
   const getLogicalPoint = (
     pageIndex: number,
@@ -3155,6 +3252,12 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     setActiveCommentId(null);
     const page = pages[pageIndex];
     if (!page) return;
+
+    // Separate PDF/Image annotation safety lock: allow reading/scrolling without accidental marks
+    const isMediaPage = Boolean(page.pdfPageNumber || page.images.length > 0);
+    if (isMediaPage && !pdfAnnotationEnabled) {
+      return;
+    }
 
     const pt = getLogicalPoint(pageIndex, e);
     const pageW = page.width || PAGE_WIDTH;
@@ -3484,6 +3587,16 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
         ...page,
         strokes: [...page.strokes, finished],
       }));
+
+      // Auto-expand vertical Y-axis when drawing near the bottom edge in Infinite Canvas mode
+      if (isInfiniteCanvas) {
+        const curPage = pages[pageIndex];
+        const curH = curPage?.height || PAGE_HEIGHT;
+        const maxStrokeY = finished.points.reduce((m, pt) => Math.max(m, pt.y), 0);
+        if (curPage && !curPage.pdfPageNumber && maxStrokeY >= curH - 180) {
+          extendPageHeight(pageIndex, 600);
+        }
+      }
     }
   };
 
@@ -4148,7 +4261,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     const availableW = Math.max(320, viewport.clientWidth - 64);
     const fit = Math.min(
       2.0,
-      Math.max(0.45, Number((availableW / BASE_DISPLAY_WIDTH).toFixed(2))),
+      Math.max(0.45, Number((availableW / computedBaseWidth).toFixed(2))),
     );
     setZoomScale(fit);
   };
@@ -4365,21 +4478,132 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             ))}
           </select>
 
-          {/* Independent Control 1: Paper Sheet (White Paper vs Dark Paper) */}
+          {/* Canvas Background Color Preset Picker */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsBgPickerOpen((v) => !v)}
+              title="Canvas background color presets"
+              className={cx(
+                'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
+                darkPaper
+                  ? 'border-indigo-400/40 bg-indigo-500/20 text-indigo-300'
+                  : 'border-amber-400/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
+              )}
+            >
+              <span
+                className="size-3.5 rounded-full border border-black/20 dark:border-white/30"
+                style={{
+                  backgroundColor: currentPage?.paperColor || (darkPaper ? '#111318' : '#FFFFFF'),
+                }}
+              />
+              <span className="hidden sm:inline">Paper Color</span>
+            </button>
+
+            {isBgPickerOpen && (
+              <div
+                className={cx(
+                  'absolute right-0 top-10 z-50 w-52 rounded-2xl border p-3 shadow-2xl backdrop-blur-2xl td-popover-enter space-y-2.5',
+                  barSurface,
+                )}
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span>Canvas Background</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsBgPickerOpen(false)}
+                    className="opacity-60 hover:opacity-100"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {STUDY_BG_PRESETS.map((preset) => {
+                    const currentHex = (currentPage?.paperColor || (darkPaper ? '#111318' : '#FFFFFF')).toLowerCase();
+                    const active = currentHex === preset.color.toLowerCase();
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyCanvasBgPreset(preset)}
+                        className={cx(
+                          'flex flex-col items-center gap-1 rounded-xl border p-1.5 text-[10px] font-medium transition-all',
+                          active
+                            ? 'border-blue-500 ring-2 ring-blue-500/35'
+                            : 'border-current/15 hover:border-current/40',
+                        )}
+                      >
+                        <span
+                          className="size-6 rounded-full border border-black/15"
+                          style={{ backgroundColor: preset.color }}
+                        />
+                        <span className="truncate max-w-full">{preset.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Infinite / Expandable Canvas Toggle (Full-Width X + Auto-Grow Y) */}
           <button
             type="button"
-            onClick={() => setDarkPaper((d) => !d)}
-            title="Toggle Paper Sheet (White Paper vs Dark Paper)"
+            onClick={() => {
+              setIsInfiniteCanvas((prev) => {
+                const next = !prev;
+                try {
+                  localStorage.setItem(INFINITE_CANVAS_KEY, String(next));
+                } catch {
+                  // ignore
+                }
+                toast.success(
+                  next
+                    ? 'Infinite expandable canvas enabled (full width + auto vertical grow)'
+                    : 'Standard page framing enabled',
+                );
+                return next;
+              });
+            }}
+            title="Toggle Expandable Infinite Canvas (Full-width X & auto-growing Y axis)"
             className={cx(
               'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
-              darkPaper
-                ? 'border-indigo-400/40 bg-indigo-500/20 text-indigo-300'
-                : 'border-amber-400/40 bg-amber-500/15 text-amber-600 dark:text-amber-300',
+              isInfiniteCanvas
+                ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                : controlBtn,
             )}
           >
-            {darkPaper ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}
-            <span className="hidden sm:inline">
-              {darkPaper ? 'Dark Paper' : 'White Paper'}
+            <Maximize2 className="size-3.5" />
+            <span className="hidden lg:inline">
+              {isInfiniteCanvas ? 'Infinite' : 'Paged'}
+            </span>
+          </button>
+
+          {/* Independent PDF/Image Annotation Scope Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setPdfAnnotationEnabled((prev) => {
+                const next = !prev;
+                toast.success(
+                  next
+                    ? 'PDF & image annotation unlocked'
+                    : 'PDF & image read-only (free canvas still writable)',
+                );
+                return next;
+              });
+            }}
+            title="Toggle PDF / Image Annotation separately from free canvas writing"
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
+              pdfAnnotationEnabled
+                ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-400/50 bg-amber-500/20 text-amber-700 dark:text-amber-300',
+            )}
+          >
+            <Pen className="size-3.5" />
+            <span className="hidden lg:inline">
+              {pdfAnnotationEnabled ? 'PDF Draw On' : 'PDF Locked'}
             </span>
           </button>
 
@@ -5154,6 +5378,8 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                 page={page}
                 pageIndex={idx}
                 zoomScale={zoomScale}
+                baseWidth={computedBaseWidth}
+                pdfReadOnly={Boolean(page.pdfPageNumber || page.images.length > 0) && !pdfAnnotationEnabled}
                 darkPaper={darkPaper}
                 darkBackdrop={darkBackdrop}
                 tool={tool}
@@ -5229,7 +5455,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             <button
               type="button"
               onClick={handleAddPage}
-              style={{ width: Math.round(BASE_DISPLAY_WIDTH * zoomScale) }}
+              style={{ width: Math.round(computedBaseWidth * zoomScale) }}
               className={cx(
                 'flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed py-6 text-sm font-semibold transition-all',
                 darkBackdrop
@@ -5383,15 +5609,15 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           )}
         </div>
 
-        {/* Floating Bottom-Right Inner-Page Zoom Pill */}
+        {/* Floating Bottom-Right Inner-Page Zoom Pill (ALWAYS accessible in Normal & Fullscreen Focus modes) */}
         <div
           onMouseEnter={handleChromeEnter}
           onMouseLeave={handleChromeLeave}
           className={cx(
-            'fixed bottom-16 right-4 md:bottom-5 md:right-5 z-30 flex items-center gap-1 rounded-2xl border px-2 py-1 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-out',
+            'fixed bottom-16 right-4 md:bottom-5 md:right-5 z-40 flex items-center gap-1 rounded-2xl border px-2 py-1 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-out',
             showSummaryDrawer && 'md:right-100',
-            showChrome
-              ? 'translate-y-0 opacity-100'
+            showChrome || isFullscreen
+              ? 'translate-y-0 opacity-95 hover:opacity-100'
               : 'translate-y-2 opacity-0 pointer-events-none',
             barSurface,
           )}

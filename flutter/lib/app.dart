@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '_core/offline/session_state_store.dart';
 import '_core/offline/sync_engine.dart';
 import '_core/router.dart';
-import '_core/theme.dart';
 import 'finance/theme/finance_theme.dart';
 import 'finance/providers/finance_providers.dart';
 import 'mind/providers/mind_providers.dart';
@@ -121,20 +120,36 @@ class _LifeSolverAppState extends ConsumerState<LifeSolverApp>
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final themeMode = ref.watch(financeThemeModeProvider);
+    final platformBrightness = MediaQuery.platformBrightnessOf(context);
+    final effectiveBrightness = switch (themeMode) {
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.light => Brightness.light,
+      ThemeMode.system => platformBrightness,
+    };
+    final isDark = effectiveBrightness == Brightness.dark;
+    final lightTheme = FinanceTheme.build(Brightness.light);
+    final darkTheme = FinanceTheme.build(Brightness.dark);
+    final bgColor = isDark
+        ? darkTheme.scaffoldBackgroundColor
+        : lightTheme.scaffoldBackgroundColor;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: CyberNoirTheme.bgRoot,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: CyberNoirTheme.bgRoot,
-        systemNavigationBarIconBrightness: Brightness.light,
+      value: SystemUiOverlayStyle(
+        statusBarColor: bgColor,
+        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: bgColor,
+        systemNavigationBarIconBrightness:
+            isDark ? Brightness.light : Brightness.dark,
       ),
       child: MaterialApp.router(
         title: 'LifeSolver',
         restorationScopeId: 'app',
         debugShowCheckedModeBanner: false,
-        theme: CyberNoirTheme.darkTheme,
+        theme: lightTheme,
+        darkTheme: darkTheme,
+        themeMode: themeMode,
         routerConfig: router,
         builder: (context, child) {
           return Stack(

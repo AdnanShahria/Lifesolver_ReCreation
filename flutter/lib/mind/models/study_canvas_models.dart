@@ -48,6 +48,7 @@ class StudyStroke {
     this.shapeRect,
     this.shapeCenter,
     this.shapeRadius,
+    this.layer,
   });
 
   final String id;
@@ -65,6 +66,10 @@ class StudyStroke {
   final Rect? shapeRect;
   final Offset? shapeCenter;
   final double? shapeRadius;
+
+  /// Optional writing layer: `'pdf'` (PDF/image annotation) | `'canvas'` (free canvas).
+  /// Null preserves backward compatibility with existing notes.
+  final String? layer;
 
   Color get color => Color(colorValue);
 
@@ -107,6 +112,7 @@ class StudyStroke {
       shapeRect: shapeRect?.shift(delta),
       shapeCenter: shapeCenter == null ? null : shapeCenter! + delta,
       shapeRadius: shapeRadius,
+      layer: layer,
     );
   }
 
@@ -197,6 +203,7 @@ class StudyStroke {
           ],
         if (shapeCenter != null) 'shapeCenter': [shapeCenter!.dx, shapeCenter!.dy],
         if (shapeRadius != null) 'shapeRadius': shapeRadius,
+        if (layer != null && layer!.isNotEmpty) 'layer': layer,
         'points': points.map((p) => p.toJson()).toList(),
       };
 
@@ -228,6 +235,7 @@ class StudyStroke {
       shapeRadius: json['shapeRadius'] == null
           ? null
           : mindParseDouble(json['shapeRadius']),
+      layer: json['layer']?.toString(),
       points: rawPoints
           .whereType<Map>()
           .map((m) => StudyPoint.fromJson(Map<String, dynamic>.from(m)))
@@ -457,7 +465,7 @@ class StudyPage {
 
   final String id;
   final double width;
-  final double height;
+  double height;
   PaperPattern paperPattern;
   int paperColorValue;
   final List<StudyStroke> strokes;

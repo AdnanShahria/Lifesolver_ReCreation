@@ -131,7 +131,7 @@ export function createSyncBatchRouter(dispatchRequest: AppFetchDispatcher) {
     try {
       const userId = c.get('userId')!;
       const versions = await getAllDomainVersions(c.env, userId);
-      const etag = `W/"sv-${versions.planner}|${versions.mind}|${versions.finance}|${versions.profile}"`;
+      const etag = `W/"sv-${versions.planner}|${versions.mind}|${versions.finance}|${versions.focus}|${versions.profile}"`;
       const ifNoneMatch = c.req.header('If-None-Match');
 
       if (ifNoneMatch && ifNoneMatch === etag) {

@@ -101,6 +101,9 @@ class OfflineStore {
   static Map<String, dynamic>? _cachedUserMem;
   static String? _ownerUserIdMem;
 
+  /// Currently authenticated owner userId for cross-user cache scoping.
+  static String? get ownerUserId => _ownerUserIdMem;
+
   /// Enforces strict cross-user cache isolation on shared devices.
   /// If a different user signs in without an explicit logout wipe, purges all cached data & outbox.
   static Future<void> ensureOwner(String userId) async {

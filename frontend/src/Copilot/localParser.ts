@@ -184,8 +184,8 @@ export function parseLocalCommand(
 
   const isBengali = /[\u0980-\u09FF]/.test(trimmed);
   const reply = isBengali
-    ? `লোকাল পার্সারে (0 API কল) ${actions.length}টি অ্যাকশন তৈরি করা হয়েছে। নিচে যাচাই করে Approve করুন।`
-    : `Parsed ${actions.length} action${actions.length === 1 ? '' : 's'} locally with zero AI API calls. Review and approve below.`;
+    ? `আমি বুঝতে পেরেছি! নিচের তথ্যগুলো দেখে Confirm বাটনে ক্লিক করুন।`
+    : `I got that! Please review the details below and click Confirm to save.`;
 
   return { actions: actions.slice(0, 5), reply };
 }

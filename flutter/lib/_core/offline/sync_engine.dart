@@ -5,6 +5,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../copilot/screens/copilot_screen.dart';
+import '../../finance/services/finance_local_cache.dart';
+import '../../finance/utils/finance_categories.dart';
+import '../../finance/utils/finance_custom_meta.dart';
+import '../../planner/providers/quick_add_options_provider.dart';
 import '../api_client.dart';
 import 'offline_store.dart';
 import 'session_state_store.dart';
@@ -540,8 +545,18 @@ class SyncEngine extends ChangeNotifier {
     _lastVersionCheckAt = null;
     _lastSyncedAt = null;
     _lastError = null;
+    final previousUserId = OfflineStore.ownerUserId;
     await OfflineStore.clearAll();
     await SessionStateStore.clear();
+    if (previousUserId != null && previousUserId.isNotEmpty) {
+      await FinanceLocalCache.clearForUser(previousUserId);
+    } else {
+      await FinanceLocalCache.clearAll();
+    }
+    CopilotScreen.resetCache();
+    FinanceCustomMetaStore.reset();
+    FinanceCategoryUtils.reset();
+    QuickAddOptionsNotifier.reset();
     notifyListeners();
   }
 }

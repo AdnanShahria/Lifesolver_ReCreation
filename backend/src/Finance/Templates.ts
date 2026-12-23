@@ -10,7 +10,6 @@ import {
 import { jsonOk, jsonError } from '../_core/response';
 import { authMiddleware } from '../_core/auth.middleware';
 import { assertOwnedAccount } from '../_core/ownership';
-import { ensureStarterTemplates } from './Seed';
 import type { Env, AppVariables } from '../types';
 
 export const templatesRoute = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -33,18 +32,14 @@ const updateTemplateSchema = createTemplateSchema.partial();
 export async function fetchTemplatesData(
   db: ReturnType<typeof getDb>,
   userId: string,
-  defaultAccountId?: string | null
+  _defaultAccountId?: string | null
 ) {
-  let templates = await db
+  const templates = await db
     .select()
     .from(financeTemplatesTable)
     .where(eq(financeTemplatesTable.userId, userId))
     .orderBy(desc(financeTemplatesTable.usageCount));
 
-  if (templates.length === 0) {
-    templates = await ensureStarterTemplates(db, userId, defaultAccountId);
-    templates.sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
-  }
   return { templates };
 }
 

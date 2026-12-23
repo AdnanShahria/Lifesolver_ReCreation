@@ -37,63 +37,6 @@ const reorderSchema = z.object({
   orderedIds: z.array(z.string().min(1)).min(1).max(100),
 });
 
-function buildStarterTimers(userId: string) {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: `ft_${crypto.randomUUID().slice(0, 12)}`,
-      userId,
-      name: 'Deep Work',
-      icon: 'flame',
-      monogram: null,
-      color: '#8b5cf6',
-      mode: 'pomodoro',
-      defaultMinutes: 40,
-      shortBreakMinutes: 8,
-      longBreakMinutes: 20,
-      isPinned: 1,
-      sortOrder: 0,
-      archived: 0,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: `ft_${crypto.randomUUID().slice(0, 12)}`,
-      userId,
-      name: 'Study',
-      icon: 'book-open',
-      monogram: null,
-      color: '#10b981',
-      mode: 'pomodoro',
-      defaultMinutes: 25,
-      shortBreakMinutes: 5,
-      longBreakMinutes: 15,
-      isPinned: 1,
-      sortOrder: 1,
-      archived: 0,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: `ft_${crypto.randomUUID().slice(0, 12)}`,
-      userId,
-      name: 'Exam Prep',
-      icon: 'graduation-cap',
-      monogram: null,
-      color: '#6366f1',
-      mode: 'stopwatch',
-      defaultMinutes: 60,
-      shortBreakMinutes: 10,
-      longBreakMinutes: 20,
-      isPinned: 0,
-      sortOrder: 2,
-      archived: 0,
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
-}
-
 function getSessionDurationMinutes(s: {
   durationSeconds: number;
   durationMinutes: number;
@@ -115,25 +58,12 @@ timersRoute.get('/', async (c) => {
   const db = getDb(c.env);
   const includeArchived = c.req.query('archived') === '1';
 
-  let timers = await db
+  const timers = await db
     .select()
     .from(focusTimersTable)
     .where(eq(focusTimersTable.userId, userId))
     .orderBy(asc(focusTimersTable.sortOrder), asc(focusTimersTable.createdAt))
     .all();
-
-  if (timers.length === 0) {
-    const starterRows = buildStarterTimers(userId);
-    for (const row of starterRows) {
-      await db.insert(focusTimersTable).values({ ...row, userId }).run();
-    }
-    timers = await db
-      .select()
-      .from(focusTimersTable)
-      .where(eq(focusTimersTable.userId, userId))
-      .orderBy(asc(focusTimersTable.sortOrder), asc(focusTimersTable.createdAt))
-      .all();
-  }
 
   const sessions = await db
     .select()

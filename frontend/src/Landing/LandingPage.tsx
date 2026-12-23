@@ -10,6 +10,7 @@ import {
   RiSunLine,
   RiMoonLine,
   RiStackLine,
+  RiDownloadCloud2Line,
 } from '@remixicon/react';
 import { useAuth } from '../_core/AuthContext';
 import { useTheme } from '../_core/ThemeContext';
@@ -245,6 +246,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
 
             {/* Header Actions (BoardUI Controls) */}
             <div className="hidden md:flex items-center gap-2">
+              <a
+                href="/api/system/download-apk"
+                download="LifeSolver-latest.apk"
+                title="Download Android App (APK)"
+                aria-label="Download Android APK"
+                className="inline-flex size-8 items-center justify-center rounded-full border border-border-button-default bg-background-secondary-default/70 text-text-secondary hover:text-text-primary hover:bg-background-secondary-default transition-colors"
+              >
+                <RiDownloadCloud2Line className="size-4" aria-hidden />
+              </a>
+
               <IconButton
                 size="small"
                 icon={theme === 'dark' ? RiSunLine : RiMoonLine}
@@ -710,7 +721,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                   >
                     <span>Download Android APK</span>
                     <span className="px-1.5 py-0.5 rounded bg-accent-600/15 text-accent-600 text-[10px] font-semibold">
-                      Latest v3.2.0
+                      Latest v3.2.2
                     </span>
                   </a>
                 </li>

@@ -21,9 +21,9 @@ class CopilotAction {
         'log_expense' => 'Log Expense',
         'log_income' => 'Log Income',
         'create_note' => 'Mind Note',
-        'create_flashcard' => 'SM-2 Flashcard',
+        'create_flashcard' => 'Study Card',
         'start_focus' => 'Focus Session',
-        _ => 'Action',
+        _ => 'Item',
       };
 
   IconData get icon => switch (type) {

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { useTheme } from './ThemeContext';
+import { useLanguage } from './LanguageContext';
+import { useTour } from './tour/TourContext';
 import { usePwa } from './pwa/PwaContext';
 import { useOfflineSyncState } from './offline/syncQueue';
 import { useQuery } from '@tanstack/react-query';
@@ -34,7 +36,10 @@ import {
   Laptop,
   Download,
   CloudOff,
-  RefreshCw
+  RefreshCw,
+  Compass,
+  Languages,
+  Smartphone
 } from 'lucide-react';
 import logoImg from '../assets/logo-192.png';
 
@@ -81,6 +86,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     staleTime: 1000 * 60 * 5,
   });
   const globalTheme = useTheme();
+  const { language, setLanguage } = useLanguage();
+  const { replayCurrentOrOverview } = useTour();
   const { canInstall, isStandalone, promptInstall } = usePwa();
   const { isOnline, pendingCount, isSyncing, syncNow } = useOfflineSyncState();
   const [avatarError, setAvatarError] = useState(false);
@@ -143,7 +150,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   // Keyboard shortcut listener (Alt/Option + 1-9 for core verticals)
@@ -202,7 +215,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return () => window.removeEventListener('keydown', handleKeyDown);
   }, [navigate]);
 
   // ── 8 Core Verticals strictly mapped per lifesolver-recreation.md Section 22 ──
@@ -308,6 +327,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isItemActive = (id: string, path: string) => {
     return id === currentVertical || location.pathname === path || (path !== '/' && location.pathname.startsWith(path));
+  };
+
+  const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
   };
 
   return (
@@ -443,7 +468,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-0.5">
             {(() => {
               const active = isItemActive('dashboard', '/dashboard');
-              return (
+              const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return (
                 <div className="relative">
                   <button
                     type="button"
@@ -498,10 +529,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const Icon = v.icon;
               const active = isItemActive(v.id, v.path);
 
-              return (
+              const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return (
                 <div key={v.id} className="relative">
                   <button
                     type="button"
+                    data-tour={`nav-${v.id}`}
                     onClick={() => navigate(v.path)}
                     onMouseEnter={() => {
                       setHoveredItemId(v.id);
@@ -567,10 +605,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const Icon = item.icon;
               const active = isItemActive(item.id, item.path);
 
-              return (
+              const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return (
                 <div key={item.id} className="relative">
                   <button
                     type="button"
+                    data-tour={`nav-${item.id}`}
                     onClick={() => navigate(item.path)}
                     onMouseEnter={() => {
                       setHoveredItemId(item.id);
@@ -609,104 +654,195 @@ export const Sidebar: React.FC<SidebarProps> = ({
             isDark ? 'border-white/8 bg-white/2' : 'border-black/5 bg-white/40'
           }`}
         >
-          {/* Compact Offline / Sync Pill + 1-Click PWA Install */}
-          {(canInstall || !isOnline || pendingCount > 0 || isSyncing) && (
-            <div className="space-y-1.5">
-              {(!isOnline || pendingCount > 0 || isSyncing) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isOnline && pendingCount > 0) void syncNow();
-                  }}
-                  title={
-                    !isOnline
-                      ? 'Offline mode active — edits are saved locally'
-                      : pendingCount > 0
-                        ? 'Click to sync queued offline edits now'
-                        : 'Syncing...'
-                  }
-                  className={`w-full flex items-center rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
-                    !isOnline
-                      ? 'bg-amber-500/12 text-amber-400 border border-amber-500/25'
-                      : 'bg-cyan-500/12 text-cyan-400 border border-cyan-500/25 hover:bg-cyan-500/20'
-                  } ${isExpanded ? 'justify-between' : 'justify-center'}`}
-                >
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    {!isOnline ? (
-                      <CloudOff className="size-3.5 shrink-0" />
-                    ) : (
-                      <RefreshCw className={`size-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
-                    )}
-                    {isExpanded && (
-                      <span className="truncate">
-                        {!isOnline ? 'Offline' : isSyncing ? 'Syncing' : 'Pending Sync'}
-                      </span>
-                    )}
-                  </span>
-                  {isExpanded && pendingCount > 0 && (
-                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums">
-                      {pendingCount}
+          {/* Compact Offline / Sync Pill, Tutorial Guide, PWA Install & Android APK */}
+          <div className="space-y-1.5">
+            {(!isOnline || pendingCount > 0 || isSyncing) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isOnline && pendingCount > 0) void syncNow();
+                }}
+                title={
+                  !isOnline
+                    ? 'Offline mode active — edits are saved locally'
+                    : pendingCount > 0
+                      ? 'Click to sync queued offline edits now'
+                      : 'Syncing...'
+                }
+                className={`w-full flex items-center rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                  !isOnline
+                    ? 'bg-amber-500/12 text-amber-400 border border-amber-500/25'
+                    : 'bg-cyan-500/12 text-cyan-400 border border-cyan-500/25 hover:bg-cyan-500/20'
+                } ${isExpanded ? 'justify-between' : 'justify-center'}`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {!isOnline ? (
+                    <CloudOff className="size-3.5 shrink-0" />
+                  ) : (
+                    <RefreshCw className={`size-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+                  )}
+                  {isExpanded && (
+                    <span className="truncate">
+                      {!isOnline ? 'Offline' : isSyncing ? 'Syncing' : 'Pending Sync'}
                     </span>
                   )}
-                </button>
-              )}
+                </span>
+                {isExpanded && pendingCount > 0 && (
+                  <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            )}
 
+            <div className={`grid gap-1.5 ${isExpanded ? (canInstall && !isStandalone ? 'grid-cols-2' : 'grid-cols-2') : 'grid-cols-1'}`}>
               {canInstall && !isStandalone && (
                 <button
                   type="button"
                   onClick={() => void promptInstall()}
                   title="Install LifeSolver App"
-                  className={`w-full flex items-center rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`col-span-full w-full flex items-center rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
                     isDark
                       ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 hover:bg-cyan-500/25'
                       : 'bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100'
-                  } ${isExpanded ? 'justify-center gap-1.5' : 'justify-center'}`}
+                  } justify-center gap-1.5`}
                 >
                   <Download className="size-3.5 shrink-0" />
                   {isExpanded && <span>Install App</span>}
                 </button>
               )}
-            </div>
-          )}
 
-          {/* Segmented Light / Dark Toggle Pill */}
-          <div
-            className={`flex items-center rounded-2xl p-1 transition-all ${
-              isDark
-                ? 'bg-zinc-900/80 border border-white/8'
-                : 'bg-black/4 border border-black/4'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                if (isDark) onToggleTheme();
-              }}
-              title="Switch to Light Mode"
-              className={`flex-1 min-h-7.5 flex items-center justify-center space-x-1.5 rounded-xl text-[11px] font-semibold transition-all ${
-                !isDark
-                  ? 'bg-white text-zinc-950 shadow-[0_2px_6px_rgba(0,0,0,0.08),inset_0_0.5px_0_rgba(255,255,255,1)] font-bold'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Sun className="text-amber-500 size-3.5" />
-              {isExpanded && <span>Light</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!isDark) onToggleTheme();
-              }}
-              title="Switch to Dark Mode"
-              className={`flex-1 min-h-7.5 flex items-center justify-center space-x-1.5 rounded-xl text-[11px] font-semibold transition-all ${
+              <a
+                href="/api/system/download-apk"
+                download="LifeSolver-latest.apk"
+                data-tour="apk-download"
+                title={language === 'bn' ? 'অ্যান্ড্রয়েড অ্যাপ ডাউনলোড (APK)' : 'Download Android App (APK)'}
+                className={`flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all border ${
+                  isDark
+                    ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25 hover:bg-emerald-500/20'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                <Smartphone className="size-3.5 shrink-0" />
+                {isExpanded && <span className="truncate">APK</span>}
+              </a>
+
+              <button
+                type="button"
+                data-tour="tour-replay"
+                onClick={replayCurrentOrOverview}
+                title={language === 'bn' ? 'টিউটোরিয়াল গাইড চালু করুন' : 'Start Guided Tutorial'}
+                className={`flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all border cursor-pointer ${
+                  isDark
+                    ? 'bg-violet-500/12 text-violet-300 border-violet-500/25 hover:bg-violet-500/20'
+                    : 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100'
+                }`}
+              >
+                <Compass className="size-3.5 shrink-0" />
+                {isExpanded && <span className="truncate">{language === 'bn' ? 'গাইড' : 'Guide'}</span>}
+              </button>
+            </div>
+          </div>
+
+          {/* Segmented Theme & Language Controls */}
+          <div data-tour="sidebar-preferences" className={`flex items-center gap-1.5 ${isExpanded ? 'flex-row' : 'flex-col'}`}>
+            <div
+              data-tour="theme-toggle"
+              className={`flex items-center rounded-2xl p-1 transition-all ${
+                isExpanded ? 'flex-1' : 'w-full'
+              } ${
                 isDark
-                  ? 'bg-zinc-800 text-white shadow-xs border border-white/8'
-                  : 'text-zinc-600 hover:text-zinc-950'
+                  ? 'bg-zinc-900/80 border border-white/8'
+                  : 'bg-black/4 border border-black/4'
               }`}
             >
-              <Moon className="text-cyan-400 size-3.5" />
-              {isExpanded && <span>Dark</span>}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isDark) onToggleTheme();
+                }}
+                title="Switch to Light Mode"
+                className={`flex-1 min-h-7.5 flex items-center justify-center rounded-xl text-[11px] font-semibold transition-all ${
+                  !isDark
+                    ? 'bg-white text-zinc-950 shadow-[0_2px_6px_rgba(0,0,0,0.08),inset_0_0.5px_0_rgba(255,255,255,1)] font-bold'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Sun className="text-amber-500 size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isDark) onToggleTheme();
+                }}
+                title="Switch to Dark Mode"
+                className={`flex-1 min-h-7.5 flex items-center justify-center rounded-xl text-[11px] font-semibold transition-all ${
+                  isDark
+                    ? 'bg-zinc-800 text-white shadow-xs border border-white/8'
+                    : 'text-zinc-600 hover:text-zinc-950'
+                }`}
+              >
+                <Moon className="text-cyan-400 size-3.5" />
+              </button>
+            </div>
+
+            {/* Compact Language Switcher (EN | বাংলা) */}
+            <div
+              data-tour="lang-toggle"
+              className={`flex items-center rounded-2xl p-1 transition-all ${
+                isExpanded ? 'shrink-0' : 'w-full'
+              } ${
+                isDark
+                  ? 'bg-zinc-900/80 border border-white/8'
+                  : 'bg-black/4 border border-black/4'
+              }`}
+            >
+              {isExpanded ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleLanguageSwitch('en')}
+                    title="English"
+                    className={`min-h-7.5 px-2 flex items-center justify-center rounded-xl text-[10.5px] font-bold transition-all cursor-pointer ${
+                      language === 'en'
+                        ? isDark
+                          ? 'bg-zinc-800 text-white shadow-xs border border-white/8'
+                          : 'bg-white text-zinc-950 shadow-xs'
+                        : isDark
+                          ? 'text-zinc-400 hover:text-white'
+                          : 'text-zinc-600 hover:text-zinc-950'
+                    }`}
+                  >
+                    EN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleLanguageSwitch('bn')}
+                    title="বাংলা (Bengali)"
+                    className={`min-h-7.5 px-2 flex items-center justify-center rounded-xl text-[10.5px] font-bold transition-all cursor-pointer ${
+                      language === 'bn'
+                        ? isDark
+                          ? 'bg-zinc-800 text-white shadow-xs border border-white/8'
+                          : 'bg-white text-zinc-950 shadow-xs'
+                        : isDark
+                          ? 'text-zinc-400 hover:text-white'
+                          : 'text-zinc-600 hover:text-zinc-950'
+                    }`}
+                  >
+                    বাং
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleLanguageSwitch(language === 'en' ? 'bn' : 'en')}
+                  title={language === 'en' ? 'Switch to বাংলা' : 'Switch to English'}
+                  className="w-full min-h-7.5 flex items-center justify-center rounded-xl text-[10px] font-bold cursor-pointer hover:bg-white/10"
+                >
+                  <Languages className="size-3.5 text-violet-400" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* User Profile Card with Popover */}
@@ -834,7 +970,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ].map((item) => {
             const Icon = item.icon;
             const active = isItemActive(item.id, item.path);
-            return (
+            const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return (
               <button
                 key={item.id}
                 type="button"
@@ -880,13 +1022,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="text-[11px] text-text-secondary">Switch Vertical & Preferences</div>
                 </div>
               </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleLanguageSwitch(language === 'en' ? 'bn' : 'en')}
+                  className="inline-flex items-center rounded-xl border border-border-button-default bg-background-secondary-default px-2.5 py-1.5 text-xs font-bold text-text-primary"
+                >
+                  {language === 'en' ? 'বাংলা' : 'EN'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-1.5 text-xs font-semibold text-text-primary"
+                >
+                  {isDark ? <Sun className="text-amber-400 size-3.5" /> : <Moon className="text-indigo-500 size-3.5" />}
+                  <span>{isDark ? 'Light' : 'Dark'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href="/api/system/download-apk"
+                download="LifeSolver-latest.apk"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-300"
+              >
+                <Smartphone className="size-3.5" />
+                <span>Download APK</span>
+              </a>
               <button
                 type="button"
-                onClick={onToggleTheme}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-1.5 text-xs font-semibold text-text-primary"
+                onClick={() => {
+                  setIsMobileAppsOpen(false);
+                  replayCurrentOrOverview();
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 py-2 text-xs font-semibold text-violet-600 dark:text-violet-300"
               >
-                {isDark ? <Sun className="text-amber-400 size-3.5" /> : <Moon className="text-indigo-500 size-3.5" />}
-                <span>{isDark ? 'Light' : 'Dark'}</span>
+                <Compass className="size-3.5" />
+                <span>{language === 'bn' ? 'টিউটোরিয়াল' : 'Tutorial Guide'}</span>
               </button>
             </div>
 
@@ -894,7 +1067,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {coreVerticals.map((v) => {
                 const Icon = v.icon;
                 const active = isItemActive(v.id, v.path);
-                return (
+                const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return (
                   <button
                     key={v.id}
                     type="button"
@@ -921,7 +1100,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className={`grid gap-2 pt-2 border-t border-separator-border ${systemItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {systemItems.map((sys) => {
                 const Icon = sys.icon;
-                return (
+                const handleLanguageSwitch = (next: 'en' | 'bn') => {
+    if (next === language) return;
+    setLanguage(next);
+    void api.put('/api/settings', { language: next }).catch(() => {});
+  };
+
+  return (
                   <button
                     key={sys.id}
                     type="button"

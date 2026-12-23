@@ -9,13 +9,13 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB
 
 const imageJsonSchema = z.object({
-  base64: z.string().min(1, 'base64 image payload is required'),
+  base64: z.string().min(1, 'Please choose an image to upload.'),
   filename: z.string().trim().optional(),
   mimeType: z.string().trim().optional()
 });
 
 const voiceJsonSchema = z.object({
-  audioBase64: z.string().min(1, 'audioBase64 payload is required'),
+  audioBase64: z.string().min(1, 'Please attach a voice recording.'),
   mimeType: z.string().trim().optional()
 });
 
@@ -56,7 +56,7 @@ mediaRoute.use('*', authMiddleware);
 mediaRoute.post('/image', async (c) => {
   try {
     if (!c.env.R2_BUCKET) {
-      return jsonError(c, 'R2 storage not configured', 'STORAGE_UNAVAILABLE', 503);
+      return jsonError(c, 'File uploads are temporarily unavailable.', 'STORAGE_UNAVAILABLE', 503);
     }
 
     const contentType = c.req.header('content-type') || '';
@@ -68,7 +68,7 @@ mediaRoute.post('/image', async (c) => {
       const formData = await c.req.formData();
       const fileEntry = formData.get('file');
       if (!fileEntry || typeof fileEntry !== 'object' || !('arrayBuffer' in fileEntry)) {
-        return jsonError(c, 'Multipart field "file" is required', 'VALIDATION_ERROR', 400);
+        return jsonError(c, 'Please choose an image to upload.', 'VALIDATION_ERROR', 400);
       }
       const file = fileEntry as File;
       if (file.size <= 0) {
@@ -101,7 +101,7 @@ mediaRoute.post('/image', async (c) => {
       try {
         decoded = decodeBase64Payload(parsed.data.base64);
       } catch {
-        return jsonError(c, 'Invalid base64 image encoding', 'VALIDATION_ERROR', 400);
+        return jsonError(c, 'We could not read that image. Please try another file.', 'VALIDATION_ERROR', 400);
       }
 
       if (decoded.bytes.byteLength <= 0) {
@@ -117,7 +117,7 @@ mediaRoute.post('/image', async (c) => {
     }
 
     if (!mimeType.toLowerCase().startsWith('image/')) {
-      return jsonError(c, 'Only image MIME types are allowed', 'VALIDATION_ERROR', 400);
+      return jsonError(c, 'Please upload an image file (PNG, JPG, or WebP).', 'VALIDATION_ERROR', 400);
     }
 
     const result = await uploadImage(buffer, filename, mimeType, c.env);
@@ -151,7 +151,7 @@ voiceRoute.post('/transcribe', async (c) => {
       const formData = await c.req.formData();
       const audioEntry = formData.get('audio') ?? formData.get('file');
       if (!audioEntry || typeof audioEntry !== 'object' || !('arrayBuffer' in audioEntry)) {
-        return jsonError(c, 'Multipart field "audio" is required', 'VALIDATION_ERROR', 400);
+        return jsonError(c, 'Please attach a voice recording.', 'VALIDATION_ERROR', 400);
       }
       const file = audioEntry as File;
       if (file.size <= 0) {
@@ -183,7 +183,7 @@ voiceRoute.post('/transcribe', async (c) => {
       try {
         decoded = decodeBase64Payload(parsed.data.audioBase64);
       } catch {
-        return jsonError(c, 'Invalid base64 audio encoding', 'VALIDATION_ERROR', 400);
+        return jsonError(c, 'We could not read that recording. Please try again.', 'VALIDATION_ERROR', 400);
       }
 
       if (decoded.bytes.byteLength <= 0) {
@@ -198,7 +198,7 @@ voiceRoute.post('/transcribe', async (c) => {
     }
 
     if (!c.env.AI && !c.env.GROQ_API_KEY) {
-      return jsonError(c, 'Voice transcription AI binding is not configured', 'AI_UNAVAILABLE', 503);
+      return jsonError(c, 'Voice-to-text is temporarily unavailable.', 'AI_UNAVAILABLE', 503);
     }
 
     let text = '';

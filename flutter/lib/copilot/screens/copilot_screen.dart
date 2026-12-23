@@ -13,6 +13,10 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../_core/offline/offline_store.dart';
 import '../../_core/responsive.dart';
+import '../../_core/tutorial/tutorial_models.dart';
+import '../../_core/tutorial/tutorial_overlay.dart';
+import '../../_core/tutorial/tutorial_provider.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
@@ -43,6 +47,11 @@ class _BriefingLiveState {
 
 class CopilotScreen extends ConsumerStatefulWidget {
   const CopilotScreen({super.key});
+
+  /// Clears cached cross-user briefing data on logout.
+  static void resetCache() {
+    _CopilotScreenState._cachedBriefing = null;
+  }
 
   @override
   ConsumerState<CopilotScreen> createState() => _CopilotScreenState();
@@ -94,6 +103,13 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     _activeThreadId = initial.id;
     _loadThreads();
     _loadBriefing();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref
+            .read(appTutorialProvider.notifier)
+            .maybeStartForFirstVisit(TutorialModule.copilot);
+      }
+    });
   }
 
   @override
@@ -105,11 +121,20 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
     super.dispose();
   }
 
+  String _activeUserScope() {
+    final fromAuth = ref.read(authProvider).valueOrNull?.user?.id.trim();
+    if (fromAuth != null && fromAuth.isNotEmpty) return fromAuth;
+    final fromStore = OfflineStore.ownerUserId?.trim();
+    if (fromStore != null && fromStore.isNotEmpty) return fromStore;
+    return 'anon';
+  }
+
   Future<File?> _threadsFile() async {
     if (kIsWeb) return null;
     try {
       final dir = await getApplicationDocumentsDirectory();
-      return File('${dir.path}/copilot_threads.json');
+      final userId = _activeUserScope().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      return File('${dir.path}/copilot_threads_$userId.json');
     } catch (_) {
       return null;
     }
@@ -211,12 +236,12 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
         loading: false,
         error: null,
       );
-    } catch (err) {
+    } catch (_) {
       if (!mounted) return;
       _briefingNotifier.value = _BriefingLiveState(
         briefing: _briefingNotifier.value.briefing ?? _cachedBriefing,
         loading: false,
-        error: err.toString(),
+        error: 'Could not load your daily summary right now. Please try again.',
       );
     }
   }
@@ -284,11 +309,13 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
           }
         },
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => _listening = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not start voice input: $e')),
+          const SnackBar(
+            content: Text('Could not start voice input right now. Please try again.'),
+          ),
         );
       }
     }
@@ -376,11 +403,11 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
             res.actions.map((a) => CopilotActionItem(action: a)).toList(),
       );
       _updateActiveMessages([..._messages, botMsg]);
-    } catch (err) {
+    } catch (_) {
       final errMsg = CopilotMessage(
         id: 'a_${DateTime.now().millisecondsSinceEpoch}',
         role: 'assistant',
-        content: 'Could not reach Orbit AI right now: $err',
+        content: 'Could not complete that right now. Please try again.',
         createdAtMs: DateTime.now().millisecondsSinceEpoch,
         generatedBy: 'deterministic',
       );
@@ -454,13 +481,13 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
       // Full cross-domain provider + OfflineStore read cache invalidation
       await _invalidateDomainCaches(editedAction.type);
       _loadBriefing();
-    } catch (err) {
+    } catch (_) {
       _patchActionStatus(
         msgId,
         editedAction.id,
         (a) => a.copyWith(
           status: CopilotActionStatus.error,
-          errorMessage: err.toString(),
+          errorMessage: 'Could not save this item right now. Please try again.',
         ),
       );
     }
@@ -627,13 +654,23 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                         ),
                       ),
                       Text(
-                        'Voice & text (EN / বাংলা) · Action approval mode',
+                        'Type or speak naturally in EN / বাংলা',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: c.textTertiary),
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Guide',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => showModuleTutorialSheet(
+                    context,
+                    ref,
+                    preferredModule: TutorialModule.copilot,
+                  ),
+                  icon: Icon(LucideIcons.circleHelp, size: 17, color: c.textSecondary),
                 ),
                 IconButton(
                   tooltip: 'New chat',
@@ -671,7 +708,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          'Briefing',
+                          'Summary',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
@@ -843,8 +880,8 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
                                       msg.generatedBy == 'ai'
                                           ? 'AI'
                                           : (msg.generatedBy == 'local'
-                                              ? 'Instant Local'
-                                              : 'Smart Fallback'),
+                                              ? 'Instant'
+                                              : 'Assistant'),
                                       style: TextStyle(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w700,

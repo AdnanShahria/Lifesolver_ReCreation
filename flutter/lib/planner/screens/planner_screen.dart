@@ -9,6 +9,9 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../_core/responsive.dart';
+import '../../_core/tutorial/tutorial_models.dart';
+import '../../_core/tutorial/tutorial_overlay.dart';
+import '../../_core/tutorial/tutorial_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../../finance/widgets/finance_ui_primitives.dart';
@@ -54,6 +57,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
   bool _isEmptyingTrash = false;
   bool _isBatchBusy = false;
   bool _isSecondarySidebarCollapsed = false;
+  bool _tutorialTriggered = false;
   String? _selectedTaskId;
 
   late final AnimationController _menuCtrl;
@@ -362,6 +366,18 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
     final viewMode = ref.watch(plannerViewModeProvider);
     final searchQuery = ref.watch(plannerSearchProvider);
     final selectedTaskIds = ref.watch(selectedPlannerTaskIdsProvider);
+    final tutorialHydrated =
+        ref.watch(appTutorialProvider.select((t) => t.hydrated));
+    if (tutorialHydrated && !_tutorialTriggered) {
+      _tutorialTriggered = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref
+              .read(appTutorialProvider.notifier)
+              .maybeStartForFirstVisit(TutorialModule.planner);
+        }
+      });
+    }
     final listsAsync = ref.watch(plannerListsProvider);
     final tasksAsync = ref.watch(tasksProvider);
 
@@ -445,6 +461,11 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                   onChangeViewMode: (mode) {
                     ref.read(plannerViewModeProvider.notifier).state = mode;
                   },
+                  onOpenGuide: () => showModuleTutorialSheet(
+                    context,
+                    ref,
+                    preferredModule: TutorialModule.planner,
+                  ),
                   onOpenSearch: _openSearch,
                   onAddTask: () => _openQuickAdd(),
                   isTrashView: isTrashView,
@@ -454,22 +475,53 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
               else
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
-                  child: PlannerTopNav(
-                    activeView: smartView,
-                    selectedListId: selectedListId,
-                    selectedListName: activeList?.name,
-                    counts: counts,
-                    onSelectView: (view) {
-                      ref.read(selectedListIdProvider.notifier).state = null;
-                      ref.read(selectedSmartViewProvider.notifier).state = view;
-                      ref.read(selectedPlannerDateProvider.notifier).state = null;
-                      ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
-                    },
-                    onClearList: () {
-                      ref.read(selectedListIdProvider.notifier).state = null;
-                      ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
-                    },
-                    onQuickAdd: null,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: PlannerTopNav(
+                          activeView: smartView,
+                          selectedListId: selectedListId,
+                          selectedListName: activeList?.name,
+                          counts: counts,
+                          onSelectView: (view) {
+                            ref.read(selectedListIdProvider.notifier).state = null;
+                            ref.read(selectedSmartViewProvider.notifier).state = view;
+                            ref.read(selectedPlannerDateProvider.notifier).state = null;
+                            ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
+                          },
+                          onClearList: () {
+                            ref.read(selectedListIdProvider.notifier).state = null;
+                            ref.read(selectedPlannerTaskIdsProvider.notifier).state = <String>{};
+                          },
+                          onQuickAdd: null,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      TdPressable(
+                        onTap: () => showModuleTutorialSheet(
+                          context,
+                          ref,
+                          preferredModule: TutorialModule.planner,
+                        ),
+                        child: Tooltip(
+                          message: 'Planner Guide',
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: c.bgSecondary,
+                              border: Border.all(color: c.borderButton),
+                            ),
+                            child: Icon(
+                              LucideIcons.circleHelp,
+                              size: 16,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               Expanded(
@@ -693,7 +745,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
             bottom: actionDockBottom,
             child: PlannerActionDock(
               viewMode: viewMode,
-              showMenuButton: !isTablet,
+              showMenuButton: !isFullDesktop,
               onChangeViewMode: (mode) {
                 ref.read(plannerViewModeProvider.notifier).state = mode;
               },
@@ -746,13 +798,13 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                 context.go('/home');
               }
             },
-            child: isTablet
+            child: isFullDesktop
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (!_isSecondarySidebarCollapsed)
                         SizedBox(
-                          width: isFullDesktop ? 228 : 204,
+                          width: 228,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               border: Border(

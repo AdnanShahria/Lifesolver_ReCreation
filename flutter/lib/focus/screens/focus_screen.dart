@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../_core/responsive.dart';
+import '../../_core/tutorial/tutorial_models.dart';
+import '../../_core/tutorial/tutorial_overlay.dart';
+import '../../_core/tutorial/tutorial_provider.dart';
 import '../../finance/providers/finance_providers.dart';
 import '../../finance/theme/finance_theme.dart';
 import '../models/focus_enums.dart';
@@ -47,9 +50,21 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
 
   bool _isTabletSidebarVisible = true;
   String? _shownReceiptSessionId;
+  double _dragStartX = 0.0;
 
   Brightness? _cachedBrightness;
   ThemeData? _cachedTheme;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(appTutorialProvider.notifier)
+          .maybeStartForFirstVisit(TutorialModule.focus);
+    });
+  }
 
   ThemeData _resolveTheme(Brightness brightness) {
     if (_cachedTheme != null && _cachedBrightness == brightness) {
@@ -135,15 +150,17 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
     );
 
     final mq = MediaQuery.of(context);
-    final isTablet = isTabletOrDesktop(context);
     final isWide = isWideDesktop(context);
     final bottomSafe = mq.padding.bottom;
     final floatingBottomOffset = bottomSafe > 0 ? bottomSafe + 4.0 : 10.0;
+    final timers =
+        ref.watch(focusTimersProvider).valueOrNull ?? const <FocusTimer>[];
+    final engine = ref.read(focusEngineProvider.notifier);
     final hasMiniBar = engineState.phase != EnginePhase.idle &&
         activeTab != FocusViewTab.stage;
-    final bottomClearance = isTablet
-        ? floatingBottomOffset + (hasMiniBar ? 68.0 : 24.0)
-        : 58.0 + floatingBottomOffset + (hasMiniBar ? 74.0 : 22.0);
+    final bottomClearance = !isWide
+        ? 58.0 + floatingBottomOffset + (hasMiniBar ? 74.0 : 22.0)
+        : floatingBottomOffset + (hasMiniBar ? 74.0 : 24.0);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
@@ -218,32 +235,70 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                           onOpenZen: () => ref
                               .read(focusEngineProvider.notifier)
                               .setZenFullscreen(true),
+                          onOpenGuide: () => showModuleTutorialSheet(
+                            themedCtx,
+                            ref,
+                            preferredModule: TutorialModule.focus,
+                          ),
                           onNewTimer: () => AddTimerSheet.show(themedCtx),
                         ),
                       ),
                     ),
                     Expanded(
-                      child: RefreshIndicator(
-                        color: c.accent,
-                        backgroundColor: c.bgSecondary,
-                        onRefresh: _refreshAll,
-                        child: SingleChildScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics(),
-                          ),
-                          padding: EdgeInsets.fromLTRB(
-                            12,
-                            8,
-                            12,
-                            bottomClearance,
-                          ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 960),
-                              child: FocusDirectionalSwitcher(
-                                viewKey: activeTab.apiValue,
-                                direction: direction,
-                                child: viewBody,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragStart: (d) =>
+                            _dragStartX = d.globalPosition.dx,
+                        onHorizontalDragEnd: (d) {
+                          final v = d.primaryVelocity ?? 0.0;
+                          if (v.abs() < 360) return;
+                          // Left-edge swipe opens FocusViewsDrawer on phones & portrait tablets
+                          if (!isWide && _dragStartX <= 36 && v > 320) {
+                            FocusSfx.instance.playSwoosh();
+                            FocusViewsDrawer.show(
+                              themedCtx,
+                              activeTab: activeTab,
+                              onSelectTab: _navigateTab,
+                              todayMinutes: stats.kpis.todayFocusMinutes,
+                              streakDays: stats.kpis.currentStreakDays,
+                              onNewTimer: () => AddTimerSheet.show(themedCtx),
+                              onLaunchTimer: _launchTimer,
+                            );
+                            return;
+                          }
+                          if (v.abs() < 420) return;
+                          final idx = _viewOrder.indexOf(activeTab);
+                          if (idx < 0) return;
+                          final nextIdx = v < 0
+                              ? (idx + 1).clamp(0, _viewOrder.length - 1)
+                              : (idx - 1).clamp(0, _viewOrder.length - 1);
+                          if (nextIdx != idx) {
+                            HapticFeedback.selectionClick();
+                            _navigateTab(_viewOrder[nextIdx]);
+                          }
+                        },
+                        child: RefreshIndicator(
+                          color: c.accent,
+                          backgroundColor: c.bgSecondary,
+                          onRefresh: _refreshAll,
+                          child: SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            padding: EdgeInsets.fromLTRB(
+                              12,
+                              8,
+                              12,
+                              bottomClearance,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 960),
+                                child: FocusDirectionalSwitcher(
+                                  viewKey: activeTab.apiValue,
+                                  direction: direction,
+                                  child: viewBody,
+                                ),
                               ),
                             ),
                           ),
@@ -253,14 +308,45 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                   ],
                 ),
 
-                // Floating Pill Bottom Nav Dock (phones only; tablets use DesktopSidebar)
-                if (!isTablet)
+                // Hoisted Running Timer Mini-Bar (visible on phones, portrait tablets, AND wide desktops)
+                if (hasMiniBar)
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: !isWide
+                        ? floatingBottomOffset + 66.0
+                        : floatingBottomOffset + 6.0,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: FloatingFocusMiniBar(
+                          phase: engineState.phase,
+                          label: engine.resolveActiveLabel(timers),
+                          accentColor: parseFocusHexColor(
+                            engine.resolveActiveColor(timers),
+                            c.accent,
+                          ),
+                          displaySeconds: engineState.remainingSeconds,
+                          onJumpToStage: () => _navigateTab(FocusViewTab.stage),
+                          onPause: engine.pauseSession,
+                          onResume: engine.resumeSession,
+                          onSkipBreak: engine.skipBreak,
+                          onStop: () => engine.stopSession(markAbandoned: false),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Floating Pill Bottom Nav Dock (phones & portrait tablets < 900dp;
+                // wide desktops >= 900dp embed FocusViewsDrawer)
+                if (!isWide)
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: floatingBottomOffset,
                     child: FocusBottomNavDock(
                       activeTab: activeTab,
+                      showMiniBar: false,
                       onJumpToStage: () => _navigateTab(FocusViewTab.stage),
                     ),
                   ),
@@ -289,10 +375,10 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                 resizeToAvoidBottomInset: false,
                 body: Stack(
                   children: [
-                    if (isTablet)
+                    if (isWide)
                       Row(
                         children: [
-                          if (isWide && _isTabletSidebarVisible)
+                          if (_isTabletSidebarVisible)
                             SizedBox(
                               width: 248,
                               child: FocusViewsDrawer(

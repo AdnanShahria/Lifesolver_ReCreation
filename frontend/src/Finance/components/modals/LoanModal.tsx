@@ -25,7 +25,6 @@ import { Select, SelectItem } from '@/components/base/select/select';
 import { toast } from '@/components/base/toast/toast';
 import type { Loan } from '../../types';
 import {
-  DEFAULT_ACCOUNTS,
   useAccounts,
   useCreateLoan,
   useUpdateLoan,
@@ -64,10 +63,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
 
   const { data: accountsData } = useAccounts({ enabled: isOpen });
   const accounts = useMemo(
-    () =>
-      accountsData?.accounts && accountsData.accounts.length > 0
-        ? accountsData.accounts
-        : DEFAULT_ACCOUNTS,
+    () => accountsData?.accounts ?? [],
     [accountsData]
   );
 
@@ -306,21 +302,27 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                 </Select>
               </div>
 
-              <Select
-                label={<span className={SOFT_OPTIONAL_LABEL}>{type === 'given' ? 'Lent from wallet' : 'Received into wallet'}</span>}
-                selectedKey={accountId || null}
-                onSelectionChange={(key) => {
-                  if (key != null) setAccountId(String(key));
-                }}
-                triggerClassName="w-full h-9"
-                popoverClassName="w-(--trigger-width)"
-              >
-                {accounts.map((acc) => (
-                  <SelectItem key={acc.id} id={acc.id} textValue={acc.name}>
-                    {acc.name} ({acc.currency})
-                  </SelectItem>
-                ))}
-              </Select>
+              {accounts.length > 0 ? (
+                <Select
+                  label={<span className={SOFT_OPTIONAL_LABEL}>{type === 'given' ? 'Lent from wallet' : 'Received into wallet'}</span>}
+                  selectedKey={accountId || null}
+                  onSelectionChange={(key) => {
+                    if (key != null) setAccountId(String(key));
+                  }}
+                  triggerClassName="w-full h-9"
+                  popoverClassName="w-(--trigger-width)"
+                >
+                  {accounts.map((acc) => (
+                    <SelectItem key={acc.id} id={acc.id} textValue={acc.name}>
+                      {acc.name} ({acc.currency})
+                    </SelectItem>
+                  ))}
+                </Select>
+              ) : (
+                <div className="rounded-xl border border-dashed border-separator-border bg-background-primary-default/60 px-3 py-2 text-[11px] text-text-secondary">
+                  Add a wallet or account first to link this loan to a balance (optional).
+                </div>
+              )}
 
               <div className="space-y-1">
                 <Label className={SOFT_OPTIONAL_LABEL}>Priority</Label>

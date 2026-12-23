@@ -28,7 +28,6 @@ import { AstryxSurface } from '@/components/libraries/astryx/AstryxPrimitives';
 import { cx } from '@/utils/cx';
 import type { FinancialAccount, Transaction } from '../../types';
 import {
-  DEFAULT_ACCOUNTS,
   formatCurrency,
   useAccounts,
   useCreateTransaction,
@@ -158,7 +157,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     if (accountsData?.accounts && accountsData.accounts.length > 0) {
       return accountsData.accounts;
     }
-    return DEFAULT_ACCOUNTS;
+    return [];
   }, [accountsProp, accountsData]);
 
   const transactions = useMemo(
@@ -503,53 +502,62 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               fieldClassName="h-10 bg-background-primary-default border border-border-button-default shadow-xs"
             />
 
-            <Select
-              label={<span className={SOFT_FIELD_LABEL}>Wallet</span>}
-              selectedKey={accountId || null}
-              onSelectionChange={(key) => {
-                if (key != null) setAccountId(String(key));
-              }}
-              className="min-w-0 w-full"
-              triggerClassName="w-full h-10"
-              popoverClassName="min-w-(--trigger-width) w-max max-w-70"
-              aria-label="Wallet"
-              renderValue={() => {
-                if (!selectedAccount) return 'Select wallet';
-                return (
-                  <span className="flex min-w-0 items-center gap-1.5 w-full">
+            {accounts.length > 0 ? (
+              <Select
+                label={<span className={SOFT_FIELD_LABEL}>Wallet</span>}
+                selectedKey={accountId || null}
+                onSelectionChange={(key) => {
+                  if (key != null) setAccountId(String(key));
+                }}
+                className="min-w-0 w-full"
+                triggerClassName="w-full h-10"
+                popoverClassName="min-w-(--trigger-width) w-max max-w-70"
+                aria-label="Wallet"
+                renderValue={() => {
+                  if (!selectedAccount) return 'Select wallet';
+                  return (
+                    <span className="flex min-w-0 items-center gap-1.5 w-full">
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor:
+                            selectedAccount.color || 'var(--color-accent-500)',
+                        }}
+                      />
+                      <span className="truncate font-medium text-body-2-medium">
+                        {selectedAccount.name}
+                      </span>
+                    </span>
+                  );
+                }}
+              >
+                {accounts.map((acc) => (
+                  <SelectItem
+                    key={acc.id}
+                    id={acc.id}
+                    textValue={`${acc.name} ${acc.currency}`}
+                  >
                     <span
-                      className="size-2 shrink-0 rounded-full"
+                      className="size-2.5 shrink-0 rounded-full"
                       style={{
-                        backgroundColor:
-                          selectedAccount.color || 'var(--color-accent-500)',
+                        backgroundColor: acc.color || 'var(--color-accent-500)',
                       }}
                     />
-                    <span className="truncate font-medium text-body-2-medium">
-                      {selectedAccount.name}
+                    <span className="min-w-0 flex-1 truncate">{acc.name}</span>
+                    <span className="shrink-0 font-mono text-caption-1-medium tabular-nums text-text-tertiary">
+                      {formatCurrency(acc.currentBalance, acc.currency)}
                     </span>
-                  </span>
-                );
-              }}
-            >
-              {accounts.map((acc) => (
-                <SelectItem
-                  key={acc.id}
-                  id={acc.id}
-                  textValue={`${acc.name} ${acc.currency}`}
-                >
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: acc.color || 'var(--color-accent-500)',
-                    }}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{acc.name}</span>
-                  <span className="shrink-0 font-mono text-caption-1-medium tabular-nums text-text-tertiary">
-                    {formatCurrency(acc.currentBalance, acc.currency)}
-                  </span>
-                </SelectItem>
-              ))}
-            </Select>
+                  </SelectItem>
+                ))}
+              </Select>
+            ) : (
+              <div className="min-w-0 flex flex-col gap-1">
+                <Label className={SOFT_FIELD_LABEL}>Wallet</Label>
+                <div className="flex h-10 items-center rounded-xl border border-dashed border-separator-border bg-background-secondary-default/70 px-2.5 text-[11px] text-text-secondary truncate">
+                  Add a wallet first (optional)
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 4. Row 2: Category (Left) + Date (Right) with matching soft faded labels */}

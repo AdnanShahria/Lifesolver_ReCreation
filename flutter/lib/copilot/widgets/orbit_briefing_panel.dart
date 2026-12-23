@@ -91,7 +91,7 @@ class OrbitBriefingPanel extends StatelessWidget {
                 ),
               ),
               child: Text(
-                b.generatedBy == 'ai' ? 'Orbit AI Synthesis' : 'Live Snapshot',
+                b.generatedBy == 'ai' ? 'Daily Summary' : 'Live Snapshot',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,

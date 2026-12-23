@@ -6,10 +6,14 @@ import {
   extensionUsageTable,
   focusSessionsTable,
   focusSettingsTable,
+  focusTimersTable,
   frictionEventsTable,
+  notesTable,
+  tasksTable,
 } from '@lifesolver/database';
 import { getDb } from '../_core/db';
 import { authMiddleware } from '../_core/auth.middleware';
+import { generateNumericOtp, timingSafeEqual } from '../Auth/crypto';
 import { jsonError, jsonOk } from '../_core/response';
 import type { AppVariables, Env } from '../types';
 
@@ -276,15 +280,58 @@ settingsRoute.put('/active-state', async (c) => {
     .get();
 
   const d = parsed.data;
+
+  // Verify ownership of referenced entities (clear foreign/missing IDs; allow ephemeral client session IDs not yet persisted)
+  let verifiedTimerId = d.timerId ?? null;
+  let verifiedTaskId = d.taskId ?? null;
+  let verifiedMindNoteId = d.mindNoteId ?? null;
+  let verifiedSessionId = d.sessionId ?? null;
+
+  const [ownedTimer, ownedTask, ownedNote, existingSession] = await Promise.all([
+    verifiedTimerId
+      ? db
+          .select({ id: focusTimersTable.id })
+          .from(focusTimersTable)
+          .where(and(eq(focusTimersTable.id, verifiedTimerId), eq(focusTimersTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined),
+    verifiedTaskId
+      ? db
+          .select({ id: tasksTable.id })
+          .from(tasksTable)
+          .where(and(eq(tasksTable.id, verifiedTaskId), eq(tasksTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined),
+    verifiedMindNoteId
+      ? db
+          .select({ id: notesTable.id })
+          .from(notesTable)
+          .where(and(eq(notesTable.id, verifiedMindNoteId), eq(notesTable.userId, userId)))
+          .get()
+      : Promise.resolve(undefined),
+    verifiedSessionId
+      ? db
+          .select({ id: focusSessionsTable.id, userId: focusSessionsTable.userId })
+          .from(focusSessionsTable)
+          .where(eq(focusSessionsTable.id, verifiedSessionId))
+          .get()
+      : Promise.resolve(undefined),
+  ]);
+
+  if (verifiedTimerId && !ownedTimer) verifiedTimerId = null;
+  if (verifiedTaskId && !ownedTask) verifiedTaskId = null;
+  if (verifiedMindNoteId && !ownedNote) verifiedMindNoteId = null;
+  if (existingSession && existingSession.userId !== userId) verifiedSessionId = null;
+
   const now = new Date().toISOString();
   const payload = {
     userId,
-    sessionId: d.sessionId ?? null,
+    sessionId: verifiedSessionId,
     status: d.status,
     mode: d.mode,
-    timerId: d.timerId ?? null,
-    taskId: d.taskId ?? null,
-    mindNoteId: d.mindNoteId ?? null,
+    timerId: verifiedTimerId,
+    taskId: verifiedTaskId,
+    mindNoteId: verifiedMindNoteId,
     label: d.label || 'Focus',
     startedAt: d.startedAt ?? null,
     pausedAt: d.pausedAt ?? null,
@@ -381,17 +428,31 @@ settingsRoute.post('/detox/lock', async (c) => {
   const userId = c.get('userId')!;
   const body = await c.req.json().catch(() => ({}));
   const minutes = Math.min(Math.max(Number((body as { minutes?: number }).minutes) || 30, 5), 240);
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+
+  if (!c.env.KV) {
+    return jsonError(
+      c,
+      'Detox lock is temporarily unavailable. Please try again in a moment.',
+      'KV_UNAVAILABLE',
+      503
+    );
+  }
+
+  const code = generateNumericOtp();
   const until = new Date(Date.now() + minutes * 60_000).toISOString();
 
-  if (c.env.KV) {
-    try {
-      await c.env.KV.put(`detox:${userId}`, JSON.stringify({ code, until }), {
-        expirationTtl: minutes * 60 + 300,
-      });
-    } catch {
-      // Fallback safely if KV not available
-    }
+  try {
+    await c.env.KV.put(`detox:${userId}`, JSON.stringify({ code, until }), {
+      expirationTtl: minutes * 60 + 300,
+    });
+  } catch (err) {
+    console.error('POST /api/focus/detox/lock KV error:', err);
+    return jsonError(
+      c,
+      'Could not start detox lock right now. Please try again.',
+      'KV_ERROR',
+      503
+    );
   }
 
   const db = getDb(c.env);
@@ -424,28 +485,59 @@ settingsRoute.post('/detox/unlock', async (c) => {
     return jsonError(c, 'Enter a valid 6-digit unlock code', 'VALIDATION_ERROR', 400);
   }
 
-  let valid = false;
-  if (c.env.KV) {
-    try {
-      const raw = await c.env.KV.get(`detox:${userId}`);
-      if (raw) {
-        const stored = JSON.parse(raw) as { code?: string };
-        if (stored.code === parsed.data.code) {
-          valid = true;
-          await c.env.KV.delete(`detox:${userId}`);
-        }
-      } else {
-        valid = true;
-      }
-    } catch {
-      valid = true;
-    }
-  } else {
-    valid = true;
+  if (!c.env.KV) {
+    return jsonError(
+      c,
+      'Unlock verification is temporarily unavailable. Please try again in a moment.',
+      'KV_UNAVAILABLE',
+      503
+    );
   }
 
-  if (!valid) {
+  let raw: string | null = null;
+  try {
+    raw = await c.env.KV.get(`detox:${userId}`);
+  } catch (err) {
+    console.error('POST /api/focus/detox/unlock KV read error:', err);
+    return jsonError(
+      c,
+      'Could not verify your unlock code right now. Please try again.',
+      'KV_ERROR',
+      503
+    );
+  }
+
+  if (!raw) {
+    return jsonError(c, 'No active detox lock was found.', 'NO_ACTIVE_LOCK', 400);
+  }
+
+  let storedCode = '';
+  try {
+    const stored = JSON.parse(raw) as { code?: unknown };
+    storedCode = typeof stored.code === 'string' ? stored.code : '';
+  } catch {
+    return jsonError(
+      c,
+      'Could not verify your unlock code right now. Please try again.',
+      'INVALID_LOCK_STATE',
+      503
+    );
+  }
+
+  if (!storedCode || !timingSafeEqual(storedCode, parsed.data.code)) {
     return jsonError(c, 'Incorrect emergency unlock code', 'INVALID_CODE', 403);
+  }
+
+  try {
+    await c.env.KV.delete(`detox:${userId}`);
+  } catch (err) {
+    console.error('POST /api/focus/detox/unlock KV delete error:', err);
+    return jsonError(
+      c,
+      'Could not clear your detox lock right now. Please try again.',
+      'KV_ERROR',
+      503
+    );
   }
 
   const db = getDb(c.env);

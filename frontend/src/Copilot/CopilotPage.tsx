@@ -226,7 +226,7 @@ export const CopilotPage: React.FC = () => {
                 {activeThread?.title || 'Orbit AI'}
               </h1>
               <p className="text-[11px] text-text-tertiary truncate">
-                Voice &amp; text commands (English &amp; বাংলা) · Zero-API local parser
+                Type or speak naturally in English or বাংলা
               </p>
             </div>
           </div>
@@ -265,7 +265,7 @@ export const CopilotPage: React.FC = () => {
                         How can Orbit help today?
                       </h2>
                       <p className="text-xs text-text-secondary max-w-md mx-auto">
-                        Type natural commands across Planner, Finance, Mind, and Focus. Every action renders an approval card before saving.
+                        Type or speak naturally across Planner, Finance, Mind, and Focus. Every action shows a quick preview card before saving.
                       </p>
                     </div>
 
@@ -303,7 +303,7 @@ export const CopilotPage: React.FC = () => {
                       </div>
                       {msg.generatedBy === 'local' && (
                         <span className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 px-1">
-                          Local · 0 AI API cost
+                          Instant
                         </span>
                       )}
 
@@ -335,6 +335,7 @@ export const CopilotPage: React.FC = () => {
             {/* Composer */}
             <form
               onSubmit={handleSend}
+              data-tour="copilot-composer"
               className="border-t border-separator-border bg-background-primary-default/85 backdrop-blur-md p-3.5"
             >
               <div className="max-w-3xl mx-auto flex items-end gap-2 rounded-2xl border border-border-button-default bg-background-secondary-default/55 p-2 focus-within:border-indigo-500 transition-colors">
@@ -361,7 +362,8 @@ export const CopilotPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  title={isListening ? 'Stop listening' : 'Voice command (on-device, free)'}
+                  data-tour="copilot-voice"
+                  title={isListening ? 'Stop listening' : 'Voice input'}
                   onClick={toggleVoiceInput}
                   className={cx(
                     'inline-flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer',

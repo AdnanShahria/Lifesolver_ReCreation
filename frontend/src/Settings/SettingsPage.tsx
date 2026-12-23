@@ -15,7 +15,9 @@ import {
   RiSendPlaneLine,
   RiSettings3Line,
   RiShieldUserLine,
+  RiSmartphoneLine,
   RiSunLine,
+  RiCompass3Line,
   RiWallet3Line,
   RiWifiLine,
   RiWifiOffLine,
@@ -23,6 +25,7 @@ import {
 import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
 import { useLanguage } from '../_core/LanguageContext';
+import { useTour } from '../_core/tour/TourContext';
 import type { Language } from '../_core/translations';
 import { usePwa } from '../_core/pwa/PwaContext';
 import { useOfflineSyncState } from '../_core/offline/syncQueue';
@@ -68,6 +71,7 @@ export const SettingsPage: React.FC = () => {
   const { theme, setTheme, toggleTheme } = useTheme();
   const { user, subscription, refreshUser, logout } = useAuth();
   const { language, setLanguage, autoDetectLanguage, t } = useLanguage();
+  const { resetAllTours } = useTour();
   const [currency, setCurrency] = useFinanceCurrency();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAutoDetecting, setIsAutoDetecting] = useState(false);
@@ -373,7 +377,7 @@ export const SettingsPage: React.FC = () => {
           </section>
 
           {/* Language & Localization */}
-          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+          <section data-tour="settings-language" className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
             <div className="flex flex-col gap-5">
               <div className="flex items-start gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-background-tertiary-default text-foreground-icon-secondary">
@@ -415,7 +419,7 @@ export const SettingsPage: React.FC = () => {
           </section>
 
           {/* Appearance */}
-          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+          <section data-tour="settings-theme" className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
             <div className="flex flex-col gap-5">
               <div className="flex items-start gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-background-tertiary-default text-foreground-icon-secondary">
@@ -557,7 +561,7 @@ export const SettingsPage: React.FC = () => {
           </section>
 
           {/* Offline-First & Installed App */}
-          <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
+          <section data-tour="settings-apk" className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-xs">
             <div className="flex flex-col gap-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
@@ -630,6 +634,25 @@ export const SettingsPage: React.FC = () => {
                     {isSyncing ? 'Syncing...' : `Sync ${pendingCount} Queued`}
                   </Button>
                 )}
+
+                <a
+                  href="/api/system/download-apk"
+                  download="LifeSolver-latest.apk"
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl bg-accent-600 px-3 text-caption-1-semibold text-white shadow-xs hover:bg-accent-700 transition-colors"
+                >
+                  <RiSmartphoneLine className="size-4" aria-hidden />
+                  <span>Android App (APK)</span>
+                </a>
+
+                <Button
+                  variant="secondary"
+                  size="small"
+                  leadingIcon={RiCompass3Line}
+                  data-tour="tour-replay"
+                  onClick={resetAllTours}
+                >
+                  {language === 'bn' ? 'টিউটোরিয়াল পুনরায় দেখুন' : 'Replay Tutorial'}
+                </Button>
 
                 {canInstall && !isStandalone && (
                   <Button

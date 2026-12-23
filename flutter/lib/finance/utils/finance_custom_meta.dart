@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../_core/offline/offline_store.dart';
 
 class AccountVisualMeta {
   final String? customIconDataUrl;
@@ -229,12 +230,13 @@ class LoanExtendedMeta {
       };
 }
 
-/// Port of Web `financeCustomMeta.ts` backed by FlutterSecureStorage + in-memory cache.
+/// Port of Web `financeCustomMeta.ts` backed by FlutterSecureStorage + in-memory cache,
+/// strictly scoped per authenticated userId.
 class FinanceCustomMetaStore {
-  static const _accKey = 'lifesolver_finance_account_visual_meta_v1';
-  static const _budgetKey = 'lifesolver_finance_budget_meta_v1';
-  static const _billKey = 'lifesolver_finance_bill_meta_v1';
-  static const _loanKey = 'lifesolver_finance_loan_meta_v1';
+  static const _accKeyPrefix = 'lifesolver_finance_account_visual_meta_v1';
+  static const _budgetKeyPrefix = 'lifesolver_finance_budget_meta_v1';
+  static const _billKeyPrefix = 'lifesolver_finance_bill_meta_v1';
+  static const _loanKeyPrefix = 'lifesolver_finance_loan_meta_v1';
   static const _storage = FlutterSecureStorage();
 
   static Map<String, AccountVisualMeta> _accounts = {};
@@ -242,15 +244,37 @@ class FinanceCustomMetaStore {
   static Map<String, BillExtendedMeta> _bills = {};
   static Map<String, LoanExtendedMeta> _loans = {};
   static bool _loaded = false;
+  static String? _loadedUserId;
 
-  static Future<void> ensureLoaded() async {
-    if (_loaded) return;
+  static String _scope(String? userId) {
+    final resolved = (userId ?? OfflineStore.ownerUserId)?.trim();
+    return (resolved != null && resolved.isNotEmpty) ? resolved : 'anon';
+  }
+
+  static String _k(String prefix, String userId) => '${prefix}_$userId';
+
+  static void reset() {
+    _accounts = {};
+    _budgets = {};
+    _bills = {};
+    _loans = {};
+    _loaded = false;
+    _loadedUserId = null;
+  }
+
+  static Future<void> ensureLoaded({String? userId}) async {
+    final activeUser = _scope(userId);
+    if (_loaded && _loadedUserId == activeUser) return;
+    if (_loadedUserId != null && _loadedUserId != activeUser) {
+      reset();
+    }
+    _loadedUserId = activeUser;
     try {
       final results = await Future.wait([
-        _storage.read(key: _accKey),
-        _storage.read(key: _budgetKey),
-        _storage.read(key: _billKey),
-        _storage.read(key: _loanKey),
+        _storage.read(key: _k(_accKeyPrefix, activeUser)),
+        _storage.read(key: _k(_budgetKeyPrefix, activeUser)),
+        _storage.read(key: _k(_billKeyPrefix, activeUser)),
+        _storage.read(key: _k(_loanKeyPrefix, activeUser)),
       ]);
       if (results[0] != null && results[0]!.isNotEmpty) {
         final raw = jsonDecode(results[0]!) as Map<String, dynamic>;
@@ -278,10 +302,11 @@ class FinanceCustomMetaStore {
 
   static Future<void> saveAccountVisualMeta(String accountId, AccountVisualMeta meta) async {
     await ensureLoaded();
+    final activeUser = _scope(_loadedUserId);
     _accounts[accountId] = meta;
     try {
       await _storage.write(
-        key: _accKey,
+        key: _k(_accKeyPrefix, activeUser),
         value: jsonEncode(_accounts.map((k, v) => MapEntry(k, v.toJson()))),
       );
     } catch (_) {}
@@ -293,10 +318,11 @@ class FinanceCustomMetaStore {
 
   static Future<void> saveBudgetExtendedMeta(String idOrName, BudgetExtendedMeta meta) async {
     await ensureLoaded();
+    final activeUser = _scope(_loadedUserId);
     _budgets[idOrName] = meta;
     try {
       await _storage.write(
-        key: _budgetKey,
+        key: _k(_budgetKeyPrefix, activeUser),
         value: jsonEncode(_budgets.map((k, v) => MapEntry(k, v.toJson()))),
       );
     } catch (_) {}
@@ -308,10 +334,11 @@ class FinanceCustomMetaStore {
 
   static Future<void> saveBillExtendedMeta(String idOrName, BillExtendedMeta meta) async {
     await ensureLoaded();
+    final activeUser = _scope(_loadedUserId);
     _bills[idOrName] = meta;
     try {
       await _storage.write(
-        key: _billKey,
+        key: _k(_billKeyPrefix, activeUser),
         value: jsonEncode(_bills.map((k, v) => MapEntry(k, v.toJson()))),
       );
     } catch (_) {}
@@ -323,10 +350,11 @@ class FinanceCustomMetaStore {
 
   static Future<void> saveLoanExtendedMeta(String idOrName, LoanExtendedMeta meta) async {
     await ensureLoaded();
+    final activeUser = _scope(_loadedUserId);
     _loans[idOrName] = meta;
     try {
       await _storage.write(
-        key: _loanKey,
+        key: _k(_loanKeyPrefix, activeUser),
         value: jsonEncode(_loans.map((k, v) => MapEntry(k, v.toJson()))),
       );
     } catch (_) {}
