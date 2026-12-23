@@ -17,6 +17,8 @@ import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import app.lifesolver.lifesolver.widgets.FocusFloatingOverlayService
+import app.lifesolver.lifesolver.widgets.WidgetStore
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -30,20 +32,28 @@ class MainActivity : FlutterActivity() {
         private const val UPDATER_CHANNEL = "app.lifesolver/updater"
         private const val AUDIO_CHANNEL = "app.lifesolver/audio"
         private const val INTENT_CHANNEL = "app.lifesolver/intents"
+        private const val WIDGET_CHANNEL = "app.lifesolver/widgets"
     }
 
     private val audioEngine = FocusNativeAudioEngine()
     private var intentChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetRoute: String? = null
     private val pendingSharedFiles = mutableListOf<Map<String, String>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingWidgetRoute = intent?.getStringExtra("widget_route")
         handleIncomingIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val route = intent.getStringExtra("widget_route")
+        if (!route.isNullOrBlank()) {
+            widgetChannel?.invokeMethod("onWidgetRoute", route)
+        }
         val extracted = handleIncomingIntent(intent)
         if (extracted.isNotEmpty()) {
             intentChannel?.invokeMethod("onSharedFiles", extracted)
@@ -422,6 +432,88 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                else -> result.notImplemented()
+            }
+        }
+
+        val wChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WIDGET_CHANNEL,
+        )
+        widgetChannel = wChannel
+        wChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updateFinance" -> {
+                    WidgetStore.updateFinanceFromFlutter(
+                        this,
+                        call.argument<String>("currencySymbol") ?: "৳",
+                        call.argument<Number>("netBalance")?.toDouble() ?: 0.0,
+                        call.argument<Number>("todayIncome")?.toDouble() ?: 0.0,
+                        call.argument<Number>("todayExpense")?.toDouble() ?: 0.0,
+                        call.argument<Number>("budgetPct")?.toInt() ?: 0,
+                    )
+                    result.success(true)
+                }
+                "updatePlanner" -> {
+                    WidgetStore.updatePlannerFromFlutter(
+                        this,
+                        call.argument<Number>("todayCount")?.toInt() ?: 0,
+                        call.argument<Number>("overdueCount")?.toInt() ?: 0,
+                        call.argument<String>("tasksJson") ?: "[]",
+                    )
+                    result.success(true)
+                }
+                "syncFocusState" -> {
+                    val running = call.argument<Boolean>("running") ?: false
+                    val mins = call.argument<Number>("minutes")?.toInt() ?: 25
+                    val label = call.argument<String>("label") ?: "Focus Session"
+                    if (running) {
+                        WidgetStore.startOrResumeFocus(this, mins, label)
+                    } else {
+                        WidgetStore.setFocusPreset(this, mins)
+                    }
+                    FocusFloatingOverlayService.syncIfRunning(this)
+                    result.success(true)
+                }
+                "consumePendingActions" -> {
+                    result.success(WidgetStore.consumePendingActionsJson(this))
+                }
+                "consumeInitialRoute" -> {
+                    val r = pendingWidgetRoute
+                    pendingWidgetRoute = null
+                    result.success(r)
+                }
+                "hasOverlayPermission" -> {
+                    val ok = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+                    result.success(ok)
+                }
+                "requestOverlayPermission" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName"),
+                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        startActivity(intent)
+                    }
+                    result.success(true)
+                }
+                "startFloatingOverlay" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                        result.success("needs_permission")
+                        return@setMethodCallHandler
+                    }
+                    val mins = call.argument<Number>("minutes")?.toInt()
+                    val label = call.argument<String>("label")
+                    if (mins != null) {
+                        WidgetStore.startOrResumeFocus(this, mins, label)
+                    }
+                    FocusFloatingOverlayService.start(this)
+                    result.success("started")
+                }
+                "stopFloatingOverlay" -> {
+                    FocusFloatingOverlayService.stop(this)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

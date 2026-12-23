@@ -2,4 +2,19 @@
 <resources>
     <color name="ic_launcher_background">#020814</color>
     <color name="launch_background_color">#020814</color>
+    <!-- LifeSolver BoardUI Dark Glass Widget Tokens -->
+    <color name="widget_bg">#F0111319</color>
+    <color name="widget_bg_surface">#FF181A22</color>
+    <color name="widget_border">#2BFFFFFF</color>
+    <color name="widget_text_primary">#FFF5F7FA</color>
+    <color name="widget_text_secondary">#FF94A3B8</color>
+    <color name="widget_text_tertiary">#FF64748B</color>
+    <color name="widget_accent">#FF6366F1</color>
+    <color name="widget_accent_soft">#2E6366F1</color>
+    <color name="widget_emerald">#FF10B981</color>
+    <color name="widget_emerald_soft">#2B10B981</color>
+    <color name="widget_rose">#FFF43F5E</color>
+    <color name="widget_rose_soft">#2BF43F5E</color>
+    <color name="widget_amber">#FFF59E0B</color>
+    <color name="widget_sky">#FF38BDF8</color>
 </resources>

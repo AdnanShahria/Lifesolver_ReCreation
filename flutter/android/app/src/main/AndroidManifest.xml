@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:allowBackup="false"
         android:largeHeap="true"
         android:label="LifeSolver"
@@ -86,6 +90,104 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/ota_file_paths" />
         </provider>
+
+        <!-- Lightweight Popup Activity for Widget Quick Add (Outside full Flutter app) -->
+        <activity
+            android:name=".widgets.QuickWidgetActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <!-- True System-Wide Draggable Floating Focus Mini-Bar Service -->
+        <service
+            android:name=".widgets.FocusFloatingOverlayService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating focus timer overlay displayed across apps while a study session is active." />
+        </service>
+
+        <!-- 6 Resizable Battery-Saver-Safe Android Home Screen Widgets -->
+        <receiver
+            android:name=".widgets.FinanceOverviewWidgetProvider"
+            android:exported="true"
+            android:label="LifeSolver Finance">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_finance_overview_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.FinanceExpenseWidgetProvider"
+            android:exported="true"
+            android:label="LifeSolver Expense">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_finance_expense_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.FinanceIncomeWidgetProvider"
+            android:exported="true"
+            android:label="LifeSolver Income">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_finance_income_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.PlannerTasksWidgetProvider"
+            android:exported="true"
+            android:label="LifeSolver Tasks">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.lifesolver.widget.COMPLETE_TASK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_planner_tasks_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.FocusTimerWidgetProvider"
+            android:exported="true"
+            android:label="LifeSolver Focus Timer">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.lifesolver.widget.FOCUS_TOGGLE" />
+                <action android:name="app.lifesolver.widget.FOCUS_STOP" />
+                <action android:name="app.lifesolver.widget.FOCUS_PRESET" />
+                <action android:name="app.lifesolver.widget.FOCUS_OVERLAY" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_focus_timer_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.FocusMinimalWidgetProvider"
+            android:exported="true"
+            android:label="LifeSolver Focus Pill">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_focus_minimal_info" />
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
