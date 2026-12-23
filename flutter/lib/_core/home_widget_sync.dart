@@ -17,6 +17,7 @@ import '../planner/models/planner_enums.dart';
 import '../planner/models/task.dart';
 import '../planner/providers/planner_providers.dart';
 import '../planner/services/planner_api_service.dart';
+import 'ota_updater.dart';
 
 /// Bridge between Flutter Riverpod state and Android native Home Screen Widgets
 /// + System-Wide Floating Focus Mini-Bar Service (`app.lifesolver/widgets`).
@@ -190,6 +191,9 @@ class _HomeWidgetSyncBridgeState extends ConsumerState<HomeWidgetSyncBridge>
       }
       await _flushPendingQueue();
       _pushAllSnapshots();
+      if (mounted) {
+        unawaited(OtaUpdater.checkForUpdate(context));
+      }
     });
   }
 
@@ -203,6 +207,9 @@ class _HomeWidgetSyncBridgeState extends ConsumerState<HomeWidgetSyncBridge>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_flushPendingQueue().then((_) => _pushAllSnapshots()));
+      if (mounted) {
+        unawaited(OtaUpdater.checkForUpdate(context));
+      }
     } else if (state == AppLifecycleState.paused) {
       _pushAllSnapshots();
     }

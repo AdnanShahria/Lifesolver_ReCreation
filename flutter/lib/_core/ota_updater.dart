@@ -42,7 +42,9 @@ class OtaUpdater {
     'APP_VERSION',
     defaultValue: '3.2.2',
   );
-  static bool _checkedThisSession = false;
+  static DateTime? _lastAutoCheckAt;
+  static bool _isCheckInFlight = false;
+  static const Duration _autoCheckCooldown = Duration(minutes: 15);
 
   static Future<InstalledAppInfo> getInstalledInfo() async {
     if (!kIsWeb && Platform.isAndroid) {
@@ -105,8 +107,14 @@ class OtaUpdater {
     BuildContext context, {
     bool manual = false,
   }) async {
-    if (!manual && _checkedThisSession) return;
+    if (_isCheckInFlight) return;
+    if (!manual && _lastAutoCheckAt != null) {
+      if (DateTime.now().difference(_lastAutoCheckAt!) < _autoCheckCooldown) {
+        return;
+      }
+    }
 
+    _isCheckInFlight = true;
     try {
       final local = await getInstalledInfo();
       final dio = Dio(
@@ -130,7 +138,7 @@ class OtaUpdater {
         return;
       }
 
-      _checkedThisSession = true;
+      _lastAutoCheckAt = DateTime.now();
 
       final remoteBuild = (data['build'] as num?)?.toInt() ?? 1;
       final remoteVersion = (data['version'] as String?) ?? local.version;
@@ -186,6 +194,8 @@ class OtaUpdater {
           ),
         );
       }
+    } finally {
+      _isCheckInFlight = false;
     }
   }
 }
