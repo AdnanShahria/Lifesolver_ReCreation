@@ -1,6 +1,8 @@
 import jwt from '@tsndr/cloudflare-worker-jwt';
 
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 25_000;
+const PBKDF2_LEGACY_ITERATIONS = 100_000;
+const PBKDF2_PREFIX = 'pbkdf2_sha256';
 const SALT_BYTE_LENGTH = 16;
 const DERIVED_KEY_BITS = 256;
 
@@ -35,14 +37,11 @@ export function bytesToHex(bytes: Uint8Array): string {
     .join('');
 }
 
-/**
- * Hash password using Web Crypto PBKDF2 (SHA-256, 100,000 iterations)
- */
-export async function hashPassword(
+async function derivePbkdf2Hex(
   password: string,
-  providedSalt?: string
-): Promise<{ hashHex: string; saltHex: string }> {
-  const saltHex = providedSalt || generateSalt();
+  saltHex: string,
+  iterations: number
+): Promise<string> {
   const saltBytes = hexToBytes(saltHex);
   const enc = new TextEncoder();
   const passwordBytes = enc.encode(password);
@@ -59,15 +58,33 @@ export async function hashPassword(
     {
       name: 'PBKDF2',
       salt: saltBytes as unknown as BufferSource,
-      iterations: PBKDF2_ITERATIONS,
+      iterations,
       hash: 'SHA-256'
     },
     keyMaterial,
     DERIVED_KEY_BITS
   );
 
-  const hashHex = bytesToHex(new Uint8Array(derivedBits));
-  return { hashHex, saltHex };
+  return bytesToHex(new Uint8Array(derivedBits));
+}
+
+/**
+ * Hash password using Web Crypto PBKDF2 (SHA-256).
+ * Uses 25,000 iterations by default to stay safely within Cloudflare Workers Free 10ms CPU limit
+ * while remaining backward-compatible with legacy unprefixed 100,000-iteration hashes.
+ *
+ * Format:
+ * - New:    `pbkdf2_sha256$25000$<hashHex>`
+ * - Legacy: `<hashHex>` (100,000 iterations)
+ */
+export async function hashPassword(
+  password: string,
+  providedSalt?: string,
+  iterations: number = PBKDF2_ITERATIONS
+): Promise<{ hashHex: string; saltHex: string }> {
+  const saltHex = providedSalt || generateSalt();
+  const rawHashHex = await derivePbkdf2Hex(password, saltHex, iterations);
+  return { hashHex: `${PBKDF2_PREFIX}$${iterations}$${rawHashHex}`, saltHex };
 }
 
 /**
@@ -85,7 +102,8 @@ export function timingSafeEqual(a: string, b: string): boolean {
 }
 
 /**
- * Verify password against stored PBKDF2 hash and salt
+ * Verify password against stored PBKDF2 hash and salt.
+ * Supports both versioned (`pbkdf2_sha256$<iters>$<hashHex>`) and legacy raw-hex 100k hashes.
  */
 export async function verifyPassword(
   password: string,
@@ -95,8 +113,24 @@ export async function verifyPassword(
   if (!password || !storedHashHex || !storedSaltHex) {
     return false;
   }
-  const { hashHex } = await hashPassword(password, storedSaltHex);
-  return timingSafeEqual(hashHex, storedHashHex);
+  let iterations = PBKDF2_LEGACY_ITERATIONS;
+  let expectedHashHex = storedHashHex;
+
+  if (storedHashHex.startsWith(`${PBKDF2_PREFIX}$`)) {
+    const parts = storedHashHex.split('$');
+    if (parts.length !== 3) {
+      return false;
+    }
+    const parsedIterations = parseInt(parts[1], 10);
+    if (!Number.isFinite(parsedIterations) || parsedIterations < 1000) {
+      return false;
+    }
+    iterations = parsedIterations;
+    expectedHashHex = parts[2];
+  }
+
+  const computedHashHex = await derivePbkdf2Hex(password, storedSaltHex, iterations);
+  return timingSafeEqual(computedHashHex, expectedHashHex);
 }
 
 /**

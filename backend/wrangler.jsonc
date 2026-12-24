@@ -102,8 +102,8 @@
     ]
   },
 
-  // Cloudflare Scheduled Cron Triggers (handled by `scheduled` in src/index.ts)
+  // Cloudflare Scheduled Cron Triggers (consolidated to 1 slot to preserve Free plan 5/account quota)
   "triggers": {
-    "crons": ["0 2 * * 7", "0 1 * * *"]
+    "crons": ["0 1 * * *"]
   }
 }
