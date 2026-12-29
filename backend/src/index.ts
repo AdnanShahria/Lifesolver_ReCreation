@@ -94,7 +94,7 @@ app.onError((err, c) => {
 app.get('/api/system/probe', (c) => {
   return jsonOk(c, {
     status: 'online',
-    version: '3.2.1',
+    version: '3.2.2',
     environment: c.env.ENVIRONMENT || 'production',
     timestamp: new Date().toISOString(),
     cloudflareEdge: true,
@@ -115,7 +115,7 @@ app.get('/api/system/probe', (c) => {
 app.get('/api/system/client-config', (c) => {
   c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   return jsonOk(c, {
-    version: '3.2.1',
+    version: '3.2.2',
     environment: c.env.ENVIRONMENT || 'production',
     apiBaseUrl: c.env.FRONTEND_URL || new URL(c.req.url).origin,
     auth: {
@@ -148,7 +148,7 @@ app.get('/api/system/app-version', async (c) => {
   c.header('Cache-Control', 'no-store');
   const origin = new URL(c.req.url).origin;
   const fallback = {
-    version: '3.2.1',
+    version: '3.2.2',
     build: 1,
     downloadUrl: `${origin}/api/system/download-apk`,
     releaseNotes: 'Latest LifeSolver Android APK',

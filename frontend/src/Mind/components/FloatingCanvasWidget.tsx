@@ -60,17 +60,77 @@ const CANVAS_BG_PRESETS = [
   { id: 'mint', label: 'Soft Mint', color: '#ECFDF5', isDark: false },
 ] as const;
 
+const WIN_POS_STORAGE_KEY = 'ls_floating_canvas_win_pos_v1';
+const TB_POS_STORAGE_KEY = 'ls_floating_canvas_tb_pos_v1';
+
+function clampWindowPosition(
+  pos: { x: number; y: number },
+  width = 470,
+  height = 490,
+): { x: number; y: number } {
+  if (typeof window === 'undefined') return pos;
+  const effW = Math.min(width, Math.max(240, window.innerWidth - 16));
+  const effH = Math.min(height, Math.max(200, window.innerHeight - 16));
+  const maxX = Math.max(8, window.innerWidth - effW - 8);
+  const maxY = Math.max(8, window.innerHeight - effH - 8);
+  return {
+    x: Math.round(Math.max(8, Math.min(maxX, pos.x))),
+    y: Math.round(Math.max(8, Math.min(maxY, pos.y))),
+  };
+}
+
+function readStoredPosition(
+  key: string,
+  fallback: { x: number; y: number },
+): { x: number; y: number } {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+    if (
+      typeof parsed.x === 'number' &&
+      Number.isFinite(parsed.x) &&
+      typeof parsed.y === 'number' &&
+      Number.isFinite(parsed.y)
+    ) {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function persistPosition(key: string, pos: { x: number; y: number }) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ x: Math.round(pos.x), y: Math.round(pos.y) }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
   open,
   onClose,
   storageKey,
   title = 'Floating Scratchpad',
 }) => {
-  const [winPos, setWinPos] = useState<{ x: number; y: number }>({
-    x: Math.max(20, typeof window !== 'undefined' ? window.innerWidth - 520 : 120),
-    y: 90,
+  const [winPos, setWinPos] = useState<{ x: number; y: number }>(() => {
+    const fallback = {
+      x: Math.max(16, typeof window !== 'undefined' ? window.innerWidth - 520 : 120),
+      y: 90,
+    };
+    return clampWindowPosition(readStoredPosition(WIN_POS_STORAGE_KEY, fallback));
   });
-  const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number }>({ x: 14, y: 54 });
+  const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number }>(() =>
+    readStoredPosition(TB_POS_STORAGE_KEY, { x: 14, y: 54 }),
+  );
+  const winPosRef = useRef(winPos);
+  const toolbarPosRef = useRef(toolbarPos);
+  winPosRef.current = winPos;
+  toolbarPosRef.current = toolbarPos;
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const [tool, setTool] = useState<'pen' | 'eraser' | 'text'>('pen');
   const [color, setColor] = useState(PEN_COLORS[0]);
   const [size, setSize] = useState(3);
@@ -152,6 +212,25 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
   useEffect(() => {
     if (open) redraw(strokes);
   }, [open, strokes, redraw]);
+
+  // Keep dragged position clamped cleanly within viewport on window resize without ever resetting
+  useEffect(() => {
+    if (!open) return;
+    const handleResize = () => {
+      const rect = panelRef.current?.getBoundingClientRect();
+      const clamped = clampWindowPosition(
+        winPosRef.current,
+        rect?.width || 470,
+        rect?.height || 490,
+      );
+      if (clamped.x !== winPosRef.current.x || clamped.y !== winPosRef.current.y) {
+        setWinPos(clamped);
+        persistPosition(WIN_POS_STORAGE_KEY, clamped);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [open]);
 
   const persistSave = useCallback(() => {
     const payload: SavedScratchpadData = {
@@ -272,6 +351,7 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
 
   return (
     <div
+      ref={panelRef}
       style={{ left: winPos.x, top: winPos.y }}
       className="fixed z-[80] flex w-[min(94vw,470px)] h-[min(78vh,490px)] flex-col overflow-hidden rounded-3xl border border-white/25 bg-slate-950/70 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.22)]"
     >
@@ -279,21 +359,46 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
       <div
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
-          winDragRef.current = { pid: e.pointerId, sx: e.clientX, sy: e.clientY, ox: winPos.x, oy: winPos.y };
+          e.stopPropagation();
+          winDragRef.current = {
+            pid: e.pointerId,
+            sx: e.clientX,
+            sy: e.clientY,
+            ox: winPosRef.current.x,
+            oy: winPosRef.current.y,
+          };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           const d = winDragRef.current;
           if (!d || d.pid !== e.pointerId) return;
-          setWinPos({
-            x: Math.max(8, Math.min(window.innerWidth - 180, d.ox + (e.clientX - d.sx))),
-            y: Math.max(8, Math.min(window.innerHeight - 100, d.oy + (e.clientY - d.sy))),
-          });
+          const rect = panelRef.current?.getBoundingClientRect();
+          const next = clampWindowPosition(
+            { x: d.ox + (e.clientX - d.sx), y: d.oy + (e.clientY - d.sy) },
+            rect?.width || 470,
+            rect?.height || 490,
+          );
+          setWinPos(next);
         }}
         onPointerUp={() => {
+          if (winDragRef.current) {
+            persistPosition(WIN_POS_STORAGE_KEY, winPosRef.current);
+          }
           winDragRef.current = null;
         }}
-        className="flex cursor-grab active:cursor-grabbing items-center justify-between border-b border-white/15 bg-white/10 px-3.5 py-2.5 text-white select-none"
+        onPointerCancel={() => {
+          if (winDragRef.current) {
+            persistPosition(WIN_POS_STORAGE_KEY, winPosRef.current);
+          }
+          winDragRef.current = null;
+        }}
+        onLostPointerCapture={() => {
+          if (winDragRef.current) {
+            persistPosition(WIN_POS_STORAGE_KEY, winPosRef.current);
+          }
+          winDragRef.current = null;
+        }}
+        className="flex cursor-grab active:cursor-grabbing items-center justify-between border-b border-white/15 bg-white/10 px-3.5 py-2.5 text-white select-none touch-none"
       >
         <div className="flex items-center gap-2 min-w-0">
           <GripHorizontal className="size-4 text-white/60 shrink-0" />
@@ -446,22 +551,47 @@ export const FloatingCanvasWidget: React.FC<FloatingCanvasWidgetProps> = ({
         >
           <div
             onPointerDown={(e) => {
-              tbDragRef.current = { pid: e.pointerId, sx: e.clientX, sy: e.clientY, ox: toolbarPos.x, oy: toolbarPos.y };
+              e.stopPropagation();
+              tbDragRef.current = {
+                pid: e.pointerId,
+                sx: e.clientX,
+                sy: e.clientY,
+                ox: toolbarPosRef.current.x,
+                oy: toolbarPosRef.current.y,
+              };
               e.currentTarget.setPointerCapture(e.pointerId);
             }}
             onPointerMove={(e) => {
               const d = tbDragRef.current;
               if (!d || d.pid !== e.pointerId) return;
+              const panelRect = panelRef.current?.getBoundingClientRect();
+              const maxX = Math.max(80, (panelRect?.width || 460) - 96);
+              const maxY = Math.max(80, (panelRect?.height || 420) - 130);
               setToolbarPos({
-                x: Math.max(4, Math.min(340, d.ox + (e.clientX - d.sx))),
-                y: Math.max(4, Math.min(360, d.oy + (e.clientY - d.sy))),
+                x: Math.round(Math.max(4, Math.min(maxX, d.ox + (e.clientX - d.sx)))),
+                y: Math.round(Math.max(4, Math.min(maxY, d.oy + (e.clientY - d.sy)))),
               });
             }}
             onPointerUp={() => {
+              if (tbDragRef.current) {
+                persistPosition(TB_POS_STORAGE_KEY, toolbarPosRef.current);
+              }
+              tbDragRef.current = null;
+            }}
+            onPointerCancel={() => {
+              if (tbDragRef.current) {
+                persistPosition(TB_POS_STORAGE_KEY, toolbarPosRef.current);
+              }
+              tbDragRef.current = null;
+            }}
+            onLostPointerCapture={() => {
+              if (tbDragRef.current) {
+                persistPosition(TB_POS_STORAGE_KEY, toolbarPosRef.current);
+              }
               tbDragRef.current = null;
             }}
             title="Drag toolbar anywhere"
-            className="cursor-grab active:cursor-grabbing px-0.5 text-slate-400 hover:text-slate-700"
+            className="cursor-grab active:cursor-grabbing px-0.5 text-slate-400 hover:text-slate-700 touch-none"
           >
             <GripVertical className="size-3.5" />
           </div>

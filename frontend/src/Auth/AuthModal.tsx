@@ -5,6 +5,7 @@ import { useTheme } from '../_core/ThemeContext';
 import { cx } from '@/utils/cx';
 import logoImg from '../assets/logo-192.png';
 import { GoogleAuthButton } from './GoogleAuthButton';
+import { PasskeyUnlockRow } from './PasskeyCard';
 import { AuthField, AuthStatusAlert } from './AuthShell';
 import { AuthCardHeader } from './AuthCardHeader';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
@@ -480,6 +481,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     loading={googleLoading}
                     label="Continue with Google"
                   />
+                  {mode === 'login' && (
+                    <PasskeyUnlockRow
+                      email={email}
+                      disabled={busy}
+                      onSuccess={() => {
+                        onClose();
+                        onSuccess?.();
+                      }}
+                      onOfflineContinue={() => {
+                        onClose();
+                        onSuccess?.();
+                      }}
+                      onError={(msg) => setError(msg)}
+                    />
+                  )}
                 </div>
               )}
 

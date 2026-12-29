@@ -26,6 +26,7 @@ import { SecurityArchitecture } from './components/SecurityArchitecture';
 import { MobileLandingExperience } from './components/MobileLandingExperience';
 import { DirectionalReveal, useScrollIntelligence } from './components/MotionReveal';
 import { AuthModal } from '../Auth/AuthModal';
+import { enableOfflineLocalMode } from '../Auth/passkeyClient';
 import logoImg from '../assets/logo-192.png';
 import { cx } from '@/utils/cx';
 import { Avatar } from '@/components/base/avatar/avatar';
@@ -468,12 +469,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                 >
                   Sign In
                 </Button>
+
+                <Link
+                  to="/mind"
+                  onClick={() => enableOfflineLocalMode()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full px-4 h-11 text-body-2-semibold text-text-secondary hover:text-text-primary border border-dashed border-separator-border hover:border-accent-500/40 hover:bg-background-secondary-default/80 transition-colors"
+                >
+                  <StatusDot color="green" />
+                  <span>Try Offline · Local Mode</span>
+                </Link>
               </div>
 
               {/* Quiet Metadata Line */}
               <div className="text-caption-2-medium text-text-tertiary pt-1 flex items-center justify-center lg:justify-start gap-2 shrink-0">
                 <StatusDot color="green" />
-                <span>No credit card required · Private & ad-free · Works offline</span>
+                <span>No credit card · Hard Passkey ready · Works offline with no database</span>
               </div>
             </DirectionalReveal>
 

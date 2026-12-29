@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LifeSolver — Edge Distraction Shield & Focus Telemetry",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "description": "Chrome MV3 Focus Gate, Feed Eradicator, Checkout Gate, and Screen Time edge sync for LifeSolver OS.",
   "permissions": [
     "storage",

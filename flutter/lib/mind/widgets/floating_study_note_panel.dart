@@ -41,8 +41,14 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
   }
 ]''';
 
-  Offset _pos = const Offset(18, 92);
-  Size? _winSize;
+  static Offset? _lastPos;
+  static Size? _lastWinSize;
+  static bool _layoutLoadedFromDisk = false;
+
+  Offset _pos = _lastPos ?? const Offset(18, 92);
+  Size? _winSize = _lastWinSize;
+  bool _userMoved = false;
+  bool _userResized = false;
   String _tab = 'notes'; // 'notes' | 'mcq' | 'cards'
   bool _showJson = false;
 
@@ -58,7 +64,78 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
   @override
   void initState() {
     super.initState();
+    if (_lastPos != null) _pos = _lastPos!;
+    if (_lastWinSize != null) _winSize = _lastWinSize;
+    if (!_layoutLoadedFromDisk) {
+      _loadLayout();
+    }
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant FloatingStudyNoteOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.noteId != widget.noteId) {
+      _load();
+    }
+  }
+
+  Future<File> _layoutFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/ls_float_note_layout.json');
+  }
+
+  Future<void> _loadLayout() async {
+    _layoutLoadedFromDisk = true;
+    try {
+      final f = await _layoutFile();
+      if (!await f.exists()) return;
+      final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final x = (data['x'] as num?)?.toDouble();
+      final y = (data['y'] as num?)?.toDouble();
+      final w = (data['w'] as num?)?.toDouble();
+      final h = (data['h'] as num?)?.toDouble();
+      if (!mounted) return;
+      setState(() {
+        if (!_userMoved && x != null && y != null && x.isFinite && y.isFinite) {
+          final loadedPos = Offset(x, y);
+          _pos = loadedPos;
+          _lastPos = loadedPos;
+        }
+        if (!_userResized &&
+            w != null &&
+            h != null &&
+            w.isFinite &&
+            h.isFinite &&
+            w >= 220 &&
+            h >= 200) {
+          final loadedSize = Size(w, h);
+          _winSize = loadedSize;
+          _lastWinSize = loadedSize;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveLayout() async {
+    try {
+      final f = await _layoutFile();
+      await f.writeAsString(jsonEncode({
+        'x': _pos.dx,
+        'y': _pos.dy,
+        if (_winSize != null) 'w': _winSize!.width,
+        if (_winSize != null) 'h': _winSize!.height,
+      }));
+    } catch (_) {}
+  }
+
+  Offset _clampPos(Offset pos, double parentW, double parentH, double w, double h) {
+    final maxX = (parentW - w - 8).clamp(8.0, double.infinity);
+    final maxY = (parentH - h - 8).clamp(8.0, double.infinity);
+    return Offset(
+      pos.dx.clamp(8.0, maxX),
+      pos.dy.clamp(8.0, maxY),
+    );
   }
 
   @override
@@ -212,10 +289,7 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
           final maxH = (parentH - 24).clamp(200.0, double.infinity);
           final width = (_winSize?.width ?? defaultW).clamp(220.0, maxW);
           final height = (_winSize?.height ?? defaultH).clamp(200.0, maxH);
-          final clamped = Offset(
-            _pos.dx.clamp(8.0, (parentW - width - 8).clamp(8.0, double.infinity)),
-            _pos.dy.clamp(8.0, (parentH - height - 8).clamp(8.0, double.infinity)),
-          );
+          final clamped = _clampPos(_pos, parentW, parentH, width, height);
 
           return Stack(
             children: [
@@ -243,7 +317,15 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
                   child: Column(
                     children: [
                 GestureDetector(
-                  onPanUpdate: (d) => setState(() => _pos += d.delta),
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (d) => setState(() {
+                    _userMoved = true;
+                    final next = _clampPos(_pos + d.delta, parentW, parentH, width, height);
+                    _pos = next;
+                    _lastPos = next;
+                  }),
+                  onPanEnd: (_) => _saveLayout(),
+                  onPanCancel: _saveLayout,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     decoration: BoxDecoration(
@@ -465,12 +547,17 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
             right: 0,
             top: 48,
             bottom: 24,
-            width: 14,
+            width: 10,
             child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => setState(() {
-                _winSize = Size((width + d.delta.dx).clamp(220.0, maxW), height);
+                _userResized = true;
+                final next = Size((width + d.delta.dx).clamp(220.0, maxW), height);
+                _winSize = next;
+                _lastWinSize = next;
               }),
+              onPanEnd: (_) => _saveLayout(),
+              onPanCancel: _saveLayout,
             ),
           ),
           // Bottom-edge resize handle (Y axis)
@@ -478,12 +565,17 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
             left: 24,
             right: 24,
             bottom: 0,
-            height: 14,
+            height: 10,
             child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => setState(() {
-                _winSize = Size(width, (height + d.delta.dy).clamp(200.0, maxH));
+                _userResized = true;
+                final next = Size(width, (height + d.delta.dy).clamp(200.0, maxH));
+                _winSize = next;
+                _lastWinSize = next;
               }),
+              onPanEnd: (_) => _saveLayout(),
+              onPanCancel: _saveLayout,
             ),
           ),
           // Bottom-right resize grip (X & Y axes)
@@ -495,11 +587,16 @@ class _FloatingStudyNoteOverlayState extends State<FloatingStudyNoteOverlay> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => setState(() {
-                _winSize = Size(
+                _userResized = true;
+                final next = Size(
                   (width + d.delta.dx).clamp(220.0, maxW),
                   (height + d.delta.dy).clamp(200.0, maxH),
                 );
+                _winSize = next;
+                _lastWinSize = next;
               }),
+              onPanEnd: (_) => _saveLayout(),
+              onPanCancel: _saveLayout,
               child: const Align(
                 alignment: Alignment.bottomRight,
                 child: Padding(

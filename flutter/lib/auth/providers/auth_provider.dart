@@ -9,6 +9,7 @@ import '../../_core/token_storage.dart';
 import '../models/app_user.dart';
 import '../models/auth_state.dart';
 import '../services/auth_api_service.dart';
+import '../services/passkey_service.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) {
   return TokenStorage();
@@ -16,6 +17,10 @@ final tokenStorageProvider = Provider<TokenStorage>((ref) {
 
 final authApiServiceProvider = Provider<AuthApiService>((ref) {
   return AuthApiService();
+});
+
+final passkeyServiceProvider = Provider<PasskeyService>((ref) {
+  return PasskeyService();
 });
 
 final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(
@@ -50,6 +55,23 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     }
 
     if (token == null) {
+      final offlineEnabled =
+          await ref.read(passkeyServiceProvider).isOfflineLocalMode();
+      if (offlineEnabled) {
+        final localUser = const AppUser(
+          id: 'local_offline_user',
+          name: 'Local Workspace',
+          email: 'local@device',
+          isVerified: true,
+        );
+        await OfflineStore.ensureOwner(localUser.id);
+        SyncEngine.instance.markOffline();
+        return AuthState(
+          status: AuthStatus.authenticated,
+          user: localUser,
+          onboardingSeen: onboardingSeen,
+        );
+      }
       return AuthState(
         status: AuthStatus.unauthenticated,
         onboardingSeen: onboardingSeen,
@@ -357,11 +379,66 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     await forceLogout();
   }
 
+  /// Enters Local Offline Mode immediately with zero remote database required.
+  Future<void> enterOfflineMode() async {
+    final storage = ref.read(tokenStorageProvider);
+    final passkey = ref.read(passkeyServiceProvider);
+    await storage.setOnboardingSeen(true);
+    await passkey.setOfflineLocalMode(true);
+    const localUser = AppUser(
+      id: 'local_offline_user',
+      name: 'Local Workspace',
+      email: 'local@device',
+      isVerified: true,
+    );
+    await OfflineStore.ensureOwner(localUser.id);
+    SyncEngine.instance.markOffline();
+    state = const AsyncValue.data(
+      AuthState(
+        status: AuthStatus.authenticated,
+        user: localUser,
+        onboardingSeen: true,
+      ),
+    );
+  }
+
+  /// Unlocks a previously cached account or local workspace via OS biometrics / passkey.
+  Future<bool> unlockWithDevicePasskey() async {
+    final passkey = ref.read(passkeyServiceProvider);
+    final verified = await passkey.unlockWithDeviceBiometric(
+      reason: 'Unlock your LifeSolver workspace',
+    );
+    if (!verified) return false;
+
+    final storage = ref.read(tokenStorageProvider);
+    final onboardingSeen = await _currentOnboardingSeen();
+    final token = await storage.readToken();
+    if (token != null) {
+      final cachedUser = await _restoreOfflineUser(token);
+      if (cachedUser != null) {
+        await OfflineStore.ensureOwner(cachedUser.id);
+        state = AsyncValue.data(
+          AuthState(
+            status: AuthStatus.authenticated,
+            user: cachedUser,
+            onboardingSeen: onboardingSeen,
+          ),
+        );
+        return true;
+      }
+    }
+
+    await enterOfflineMode();
+    return true;
+  }
+
   Future<void> forceLogout() async {
     final currentStatus = state.valueOrNull?.status;
     final storage = ref.read(tokenStorageProvider);
+    final passkey = ref.read(passkeyServiceProvider);
     try {
       await storage.deleteToken();
+      await passkey.setOfflineLocalMode(false);
     } catch (_) {}
     await SyncEngine.instance.resetOnLogout();
     final onboardingSeen = await _currentOnboardingSeen();

@@ -29,6 +29,8 @@ export interface Env extends CloudflareEnv {
   ORBITMAIL_FROM?: string;
   ORBITMAIL_FROM_EMAIL?: string;
   ORBITMAIL_FROM_NAME?: string;
+  PASSKEY_RP_ID?: string;
+  PASSKEY_RP_NAME?: string;
 }
 
 export interface UserPlan {

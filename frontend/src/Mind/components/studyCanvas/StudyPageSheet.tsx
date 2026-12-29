@@ -356,6 +356,12 @@ export const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
           onPointerMove={(e) => onPointerMove(pageIndex, e)}
           onPointerUp={(e) => onPointerUp(pageIndex, e.pointerId)}
           onPointerCancel={(e) => onPointerUp(pageIndex, e.pointerId)}
+          onContextMenu={(e) => {
+            // Prevent browser context menu from interrupting stylus barrel-button shortcuts
+            if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'pen') {
+              e.preventDefault();
+            }
+          }}
           style={{ width: '100%', height: '100%' }}
           className={cx(
             'block select-none',
@@ -586,7 +592,7 @@ export const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
           );
         })}
 
-        {/* Inline TextBox Editor Overlay with Live X/Y Axis Ratio Controls */}
+        {/* Inline TextBox Editor Overlay with Friendly Position Controls */}
         {editingTextBox && editingTextBox.pageIndex === pageIndex && (
           <div
             onClick={(e) => e.stopPropagation()}
@@ -596,13 +602,10 @@ export const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
             }}
             className="absolute z-30 w-72 sm:w-80 rounded-2xl border border-blue-500/80 bg-[#0f1322]/96 p-3 text-white shadow-2xl backdrop-blur-xl"
           >
-            <div className="mb-2 flex items-center justify-between text-[10px] font-mono text-cyan-300">
-              <span>
-                X: {Math.round((editingTextBox.x / pageW) * 100)}% · Y:{' '}
-                {Math.round((editingTextBox.y / pageH) * 100)}%
-              </span>
-              <span className="rounded bg-blue-500/20 px-1.5 py-0.5 font-sans font-semibold text-blue-300">
-                Position Ratio
+            <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-slate-300">
+              <span>Text Note</span>
+              <span className="rounded-md bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                Page {pageIndex + 1}
               </span>
             </div>
             <textarea
@@ -615,9 +618,10 @@ export const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
             />
             <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
               <label className="flex flex-col gap-0.5">
-                <span className="opacity-70">X Axis ({Math.round((editingTextBox.x / pageW) * 100)}%)</span>
+                <span className="opacity-75">Left / Right</span>
                 <input
                   type="range"
+                  aria-label="Move text left or right"
                   min={0}
                   max={Math.max(0, pageW - 120)}
                   value={Math.round(editingTextBox.x)}
@@ -626,9 +630,10 @@ export const StudyPageSheet: React.FC<StudyPageSheetProps> = ({
                 />
               </label>
               <label className="flex flex-col gap-0.5">
-                <span className="opacity-70">Y Axis ({Math.round((editingTextBox.y / pageH) * 100)}%)</span>
+                <span className="opacity-75">Up / Down</span>
                 <input
                   type="range"
+                  aria-label="Move text up or down"
                   min={0}
                   max={Math.max(0, pageH - 60)}
                   value={Math.round(editingTextBox.y)}

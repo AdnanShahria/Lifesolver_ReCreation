@@ -3,6 +3,7 @@ import { useAuth } from '../_core/AuthContext';
 import { AuthShell, AuthField, AuthStatusAlert } from './AuthShell';
 import { AuthCardHeader } from './AuthCardHeader';
 import { GoogleAuthButton } from './GoogleAuthButton';
+import { PasskeyUnlockRow } from './PasskeyCard';
 import { Button } from '@/components/base/buttons/button';
 import { LinkButton } from '@/components/base/buttons/link-button';
 import { Divider } from '@/components/base/divider/divider';
@@ -165,6 +166,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         disabled={busy}
         loading={googleLoading}
         label="Continue with Google"
+      />
+
+      <PasskeyUnlockRow
+        email={email}
+        disabled={busy}
+        onSuccess={() => onSuccess?.()}
+        onOfflineContinue={() => onSuccess?.()}
+        onError={(msg) => setError(msg)}
       />
     </AuthShell>
   );

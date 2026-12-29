@@ -182,3 +182,187 @@ export function trySnapShape(stroke: CanvasStroke): CanvasStroke {
 
   return stroke;
 }
+
+/**
+ * Detects a Katakati / GoodNotes-style rapid back-and-forth or looping scribble
+ * stroke inside a compact bounding box. Conservative thresholds prevent false
+ * positives on normal handwriting such as 'm', 'w', '3', or cursive loops.
+ */
+export function isKatakatiScribble(stroke: CanvasStroke): boolean {
+  if (stroke.tool !== 'pen') return false;
+  const pts = stroke.points;
+  if (!pts || pts.length < 12) return false;
+
+  // Resample lightly to ignore micro-jitter segments (< 4px)
+  const clean: CanvasPoint[] = [pts[0]];
+  let pathLength = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = clean[clean.length - 1];
+    const curr = pts[i];
+    const d = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+    if (d >= 4) {
+      clean.push(curr);
+      pathLength += d;
+    }
+  }
+  if (clean.length < 8 || pathLength < 110) return false;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of clean) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+
+  const bw = maxX - minX;
+  const bh = maxY - minY;
+  const diag = Math.hypot(bw, bh);
+  if (diag < 18) return false;
+
+  // Scribbles pack a long path into a compact bounding box.
+  const density = pathLength / diag;
+  if (density < 2.8) return false;
+
+  // Count sharp direction reversals (>= 115°) and dominant-axis sign flips.
+  let sharpReversals = 0;
+  let prevDx = 0;
+  let prevDy = 0;
+  let axisFlipsX = 0;
+  let axisFlipsY = 0;
+  let lastSignX = 0;
+  let lastSignY = 0;
+
+  for (let i = 1; i < clean.length; i++) {
+    const dx = clean[i].x - clean[i - 1].x;
+    const dy = clean[i].y - clean[i - 1].y;
+    const len = Math.hypot(dx, dy);
+    if (len < 4) continue;
+
+    if (prevDx !== 0 || prevDy !== 0) {
+      const prevLen = Math.hypot(prevDx, prevDy);
+      const cos = (dx * prevDx + dy * prevDy) / (len * prevLen);
+      // cos <= -0.4226 corresponds to >= 115° turn
+      if (cos <= -0.42) {
+        sharpReversals += 1;
+      }
+    }
+
+    if (Math.abs(dx) >= 3) {
+      const s = dx > 0 ? 1 : -1;
+      if (lastSignX !== 0 && s !== lastSignX) axisFlipsX += 1;
+      lastSignX = s;
+    }
+    if (Math.abs(dy) >= 3) {
+      const s = dy > 0 ? 1 : -1;
+      if (lastSignY !== 0 && s !== lastSignY) axisFlipsY += 1;
+      lastSignY = s;
+    }
+
+    prevDx = dx;
+    prevDy = dy;
+  }
+
+  const dominantAxisFlips = Math.max(axisFlipsX, axisFlipsY);
+  const totalReversals = Math.max(sharpReversals, dominantAxisFlips);
+
+  // Require >= 4 reversals AND either compact area with dense turns or >= 5 sharp reversals
+  if (totalReversals >= 4 && density >= 3.1) return true;
+  if (sharpReversals >= 4 && density >= 2.8) return true;
+  if (axisFlipsX >= 4 && axisFlipsY >= 3 && density >= 2.8) return true;
+  return false;
+}
+
+/**
+ * Returns IDs of existing strokes intersected by a scribble gesture.
+ */
+export function findScribbleIntersectedStrokeIds(
+  scribble: CanvasStroke,
+  strokes: CanvasStroke[],
+): string[] {
+  const sp = scribble.points;
+  if (sp.length < 2 || strokes.length === 0) return [];
+
+  const pad = Math.max(10, (scribble.size || 3) * 2.5);
+  let sMinX = Infinity;
+  let sMinY = Infinity;
+  let sMaxX = -Infinity;
+  let sMaxY = -Infinity;
+  for (const p of sp) {
+    if (p.x < sMinX) sMinX = p.x;
+    if (p.y < sMinY) sMinY = p.y;
+    if (p.x > sMaxX) sMaxX = p.x;
+    if (p.y > sMaxY) sMaxY = p.y;
+  }
+  sMinX -= pad;
+  sMinY -= pad;
+  sMaxX += pad;
+  sMaxY += pad;
+
+  const hitIds: string[] = [];
+
+  for (const target of strokes) {
+    if (target.id === scribble.id) continue;
+    const tp = target.points;
+    if (!tp || tp.length === 0) continue;
+
+    // Quick bounding-box rejection
+    let tMinX = Infinity;
+    let tMinY = Infinity;
+    let tMaxX = -Infinity;
+    let tMaxY = -Infinity;
+    for (const p of tp) {
+      if (p.x < tMinX) tMinX = p.x;
+      if (p.y < tMinY) tMinY = p.y;
+      if (p.x > tMaxX) tMaxX = p.x;
+      if (p.y > tMaxY) tMaxY = p.y;
+    }
+    if (tMaxX < sMinX || tMinX > sMaxX || tMaxY < sMinY || tMinY > sMaxY) {
+      continue;
+    }
+
+    const threshold = Math.max(12, ((target.size || 3) + (scribble.size || 3)) * 1.4);
+    const thresholdSq = threshold * threshold;
+    let intersected = false;
+
+    for (let i = 0; i < tp.length && !intersected; i++) {
+      const p = tp[i];
+      if (p.x < sMinX || p.x > sMaxX || p.y < sMinY || p.y > sMaxY) continue;
+      for (let j = 0; j < sp.length; j += 2) {
+        const a = sp[j];
+        const b = sp[Math.min(j + 1, sp.length - 1)];
+        if (distToSegmentSq(p, a, b) <= thresholdSq) {
+          intersected = true;
+          break;
+        }
+      }
+    }
+
+    // Fallback: check scribble vertices against target segments (handles long straight lines)
+    if (!intersected) {
+      for (let j = 0; j < sp.length && !intersected; j += 2) {
+        const p = sp[j];
+        if (p.x < tMinX - threshold || p.x > tMaxX + threshold || p.y < tMinY - threshold || p.y > tMaxY + threshold) {
+          continue;
+        }
+        for (let i = 0; i < tp.length; i++) {
+          const a = tp[i];
+          const b = tp[Math.min(i + 1, tp.length - 1)];
+          if (distToSegmentSq(p, a, b) <= thresholdSq) {
+            intersected = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (intersected) {
+      hitIds.push(target.id);
+    }
+  }
+
+  return hitIds;
+}

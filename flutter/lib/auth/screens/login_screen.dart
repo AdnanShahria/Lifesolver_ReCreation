@@ -8,6 +8,7 @@ import '../../_core/debug_server_banner.dart';
 import '../../_core/theme.dart';
 import '../providers/auth_provider.dart';
 import 'auth_widgets.dart';
+import 'widgets/passkey_unlock_card.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -24,7 +25,56 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscurePassword = true;
   bool _isSubmitting = false;
   bool _isGoogleLoading = false;
+  bool _isPasskeyLoading = false;
+  bool _passkeySupported = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkPasskeyCapability();
+  }
+
+  Future<void> _checkPasskeyCapability() async {
+    final supported =
+        await ref.read(passkeyServiceProvider).isDeviceLockSupported();
+    if (mounted) {
+      setState(() => _passkeySupported = supported);
+    }
+  }
+
+  Future<void> _unlockWithPasskey() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isPasskeyLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final ok =
+          await ref.read(authProvider.notifier).unlockWithDevicePasskey();
+      if (!ok && mounted) {
+        setState(
+          () => _errorMessage =
+              'Device passkey unlock was cancelled or unavailable.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Unable to unlock with device passkey.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isPasskeyLoading = false);
+      }
+    }
+  }
+
+  Future<void> _continueOffline() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _errorMessage = null);
+    await ref.read(authProvider.notifier).enterOfflineMode();
+  }
 
   @override
   void dispose() {
@@ -96,7 +146,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _isSubmitting || _isGoogleLoading;
+    final busy = _isSubmitting || _isGoogleLoading || _isPasskeyLoading;
 
     return AuthBackdropScaffold(
       topBar: kReleaseMode ? null : const DebugServerBanner(),
@@ -215,6 +265,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               GoogleAuthButton(
                 isLoading: _isGoogleLoading,
                 onPressed: busy ? null : _signInWithGoogle,
+              ),
+              const SizedBox(height: 12),
+              PasskeyUnlockCard(
+                showPasskeyButton: _passkeySupported,
+                isPasskeyLoading: _isPasskeyLoading,
+                disabled: busy,
+                onPasskeyPressed: _unlockWithPasskey,
+                onOfflinePressed: _continueOffline,
               ),
             ],
           ),

@@ -14,6 +14,44 @@ export type CanvasInputMode = 'stylus' | 'universal' | 'touch';
 
 export const INPUT_MODE_STORAGE_KEY = 'lifesolver_mind_input_mode';
 
+export type StylusShortcutAction =
+  | 'none'
+  | 'eraser'
+  | 'highlighter'
+  | 'pen'
+  | 'lasso'
+  | 'pan'
+  | 'undo'
+  | 'redo'
+  | 'toggle_toolbar';
+
+export interface StylusShortcutConfig {
+  doubleClick: StylusShortcutAction;
+  tripleClick: StylusShortcutAction;
+}
+
+export const STYLUS_SHORTCUTS_STORAGE_KEY = 'lifesolver_mind_stylus_shortcuts_v1';
+
+export const DEFAULT_STYLUS_SHORTCUTS: StylusShortcutConfig = {
+  doubleClick: 'eraser',
+  tripleClick: 'highlighter',
+};
+
+export const STYLUS_SHORTCUT_OPTIONS: ReadonlyArray<{
+  value: StylusShortcutAction;
+  label: string;
+}> = [
+  { value: 'eraser', label: 'Eraser' },
+  { value: 'highlighter', label: 'Highlighter' },
+  { value: 'pen', label: 'Pen' },
+  { value: 'lasso', label: 'Lasso Select' },
+  { value: 'pan', label: 'Scroll / Pan' },
+  { value: 'undo', label: 'Undo' },
+  { value: 'redo', label: 'Redo' },
+  { value: 'toggle_toolbar', label: 'Toggle Toolbar' },
+  { value: 'none', label: 'Disabled' },
+];
+
 export function getTouchPointerMetrics(e: React.PointerEvent<HTMLCanvasElement>) {
   const w = e.width || 0;
   const h = e.height || 0;

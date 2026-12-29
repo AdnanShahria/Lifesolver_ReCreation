@@ -6,3 +6,5 @@ export * from './RegisterPage';
 export * from './VerifyOtpPage';
 export * from './ForgotPasswordPage';
 export * from './ResetPasswordPage';
+export * from './PasskeyCard';
+export * from './passkeyClient';

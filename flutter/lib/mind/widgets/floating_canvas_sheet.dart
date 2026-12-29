@@ -115,9 +115,17 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
     (label: 'Cream', color: 0xFFFFF9EC),
   ];
 
-  Offset _winPos = const Offset(20, 96);
-  Size? _winSize;
-  Offset _toolbarPos = const Offset(12, 12);
+  static Offset? _lastWinPos;
+  static Size? _lastWinSize;
+  static Offset? _lastToolbarPos;
+  static bool _layoutLoadedFromDisk = false;
+
+  Offset _winPos = _lastWinPos ?? const Offset(20, 96);
+  Size? _winSize = _lastWinSize;
+  Offset _toolbarPos = _lastToolbarPos ?? const Offset(12, 12);
+  bool _userMovedWin = false;
+  bool _userResizedWin = false;
+  bool _userMovedToolbar = false;
   Offset _panOffset = Offset.zero;
   bool _limitX = false;
   bool _limitY = false;
@@ -139,6 +147,12 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
   @override
   void initState() {
     super.initState();
+    if (_lastWinPos != null) _winPos = _lastWinPos!;
+    if (_lastWinSize != null) _winSize = _lastWinSize;
+    if (_lastToolbarPos != null) _toolbarPos = _lastToolbarPos!;
+    if (!_layoutLoadedFromDisk) {
+      _loadLayout();
+    }
     _load();
   }
 
@@ -148,6 +162,86 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
     if (oldWidget.storageKey != widget.storageKey) {
       _load();
     }
+  }
+
+  Future<File> _layoutFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/ls_float_canvas_layout.json');
+  }
+
+  Future<void> _loadLayout() async {
+    _layoutLoadedFromDisk = true;
+    try {
+      final f = await _layoutFile();
+      if (!await f.exists()) return;
+      final raw = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final wx = (raw['winX'] as num?)?.toDouble();
+      final wy = (raw['winY'] as num?)?.toDouble();
+      final ww = (raw['winW'] as num?)?.toDouble();
+      final wh = (raw['winH'] as num?)?.toDouble();
+      final tx = (raw['tbX'] as num?)?.toDouble();
+      final ty = (raw['tbY'] as num?)?.toDouble();
+      if (!mounted) return;
+      setState(() {
+        if (!_userMovedWin && wx != null && wy != null && wx.isFinite && wy.isFinite) {
+          final loadedPos = Offset(wx, wy);
+          _winPos = loadedPos;
+          _lastWinPos = loadedPos;
+        }
+        if (!_userResizedWin &&
+            ww != null &&
+            wh != null &&
+            ww.isFinite &&
+            wh.isFinite &&
+            ww >= 220 &&
+            wh >= 200) {
+          final loadedSize = Size(ww, wh);
+          _winSize = loadedSize;
+          _lastWinSize = loadedSize;
+        }
+        if (!_userMovedToolbar && tx != null && ty != null && tx.isFinite && ty.isFinite) {
+          final loadedTb = Offset(tx, ty);
+          _toolbarPos = loadedTb;
+          _lastToolbarPos = loadedTb;
+        }
+      });
+    } catch (_) {
+      // ignore corrupt layout cache
+    }
+  }
+
+  Future<void> _saveLayout() async {
+    try {
+      final f = await _layoutFile();
+      await f.writeAsString(jsonEncode({
+        'winX': _winPos.dx,
+        'winY': _winPos.dy,
+        if (_winSize != null) 'winW': _winSize!.width,
+        if (_winSize != null) 'winH': _winSize!.height,
+        'tbX': _toolbarPos.dx,
+        'tbY': _toolbarPos.dy,
+      }));
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  Offset _clampWinPos(Offset pos, double parentW, double parentH, double w, double h) {
+    final maxX = (parentW - w - 8).clamp(8.0, double.infinity);
+    final maxY = (parentH - h - 8).clamp(8.0, double.infinity);
+    return Offset(
+      pos.dx.clamp(8.0, maxX),
+      pos.dy.clamp(8.0, maxY),
+    );
+  }
+
+  Offset _clampToolbarPos(Offset pos, double viewW, double viewH) {
+    final maxX = (viewW - 120).clamp(4.0, double.infinity);
+    final maxY = (viewH - 44).clamp(4.0, double.infinity);
+    return Offset(
+      pos.dx.clamp(4.0, maxX),
+      pos.dy.clamp(4.0, maxY),
+    );
   }
 
   Future<File> _file() async {
@@ -289,10 +383,7 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
           final maxH = (parentH - 24).clamp(220.0, double.infinity);
           final width = (_winSize?.width ?? defaultW).clamp(220.0, maxW);
           final height = (_winSize?.height ?? defaultH).clamp(200.0, maxH);
-          final clampedWin = Offset(
-            _winPos.dx.clamp(8.0, (parentW - width - 8).clamp(8.0, double.infinity)),
-            _winPos.dy.clamp(8.0, (parentH - height - 8).clamp(8.0, double.infinity)),
-          );
+          final clampedWin = _clampWinPos(_winPos, parentW, parentH, width, height);
           final isDarkCanvas = _isDarkBg;
           final bgColor = Color(_bgColorValue);
 
@@ -323,7 +414,21 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
                     children: [
                       // Draggable Glassmorphic Header
                       GestureDetector(
-                        onPanUpdate: (d) => setState(() => _winPos += d.delta),
+                        behavior: HitTestBehavior.opaque,
+                        onPanUpdate: (d) => setState(() {
+                          _userMovedWin = true;
+                          final next = _clampWinPos(
+                            _winPos + d.delta,
+                            parentW,
+                            parentH,
+                            width,
+                            height,
+                          );
+                          _winPos = next;
+                          _lastWinPos = next;
+                        }),
+                        onPanEnd: (_) => _saveLayout(),
+                        onPanCancel: _saveLayout,
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           decoration: BoxDecoration(
@@ -528,37 +633,52 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
                                   ),
 
                                   // Independently Draggable Glassmorphic Toolbar
-                                  Positioned(
-                                    left: _toolbarPos.dx.clamp(4.0, (width - 260).clamp(4.0, double.infinity)),
-                                    top: _toolbarPos.dy.clamp(4.0, (height - 105).clamp(4.0, double.infinity)),
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(maxWidth: (width - 12).clamp(180.0, double.infinity)),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(18),
-                                        child: BackdropFilter(
-                                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(alpha: 0.88),
-                                              borderRadius: BorderRadius.circular(18),
-                                              border: Border.all(color: const Color(0x220F172A)),
-                                              boxShadow: const [
-                                                BoxShadow(color: Color(0x260F172A), blurRadius: 16, offset: Offset(0, 6)),
-                                              ],
-                                            ),
-                                            child: SingleChildScrollView(
-                                              scrollDirection: Axis.horizontal,
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  GestureDetector(
-                                                    onPanUpdate: (d) => setState(() => _toolbarPos += d.delta),
-                                                    child: const Padding(
-                                                      padding: EdgeInsets.only(right: 4),
-                                                      child: Icon(LucideIcons.gripVertical, size: 14, color: Color(0xFF64748B)),
-                                                    ),
-                                                  ),
+                                  Builder(
+                                    builder: (_) {
+                                      final clampedTb = _clampToolbarPos(_toolbarPos, viewW, viewH);
+                                      return Positioned(
+                                        left: clampedTb.dx,
+                                        top: clampedTb.dy,
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(maxWidth: (viewW - 12).clamp(180.0, double.infinity)),
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(18),
+                                            child: BackdropFilter(
+                                              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white.withValues(alpha: 0.88),
+                                                  borderRadius: BorderRadius.circular(18),
+                                                  border: Border.all(color: const Color(0x220F172A)),
+                                                  boxShadow: const [
+                                                    BoxShadow(color: Color(0x260F172A), blurRadius: 16, offset: Offset(0, 6)),
+                                                  ],
+                                                ),
+                                                child: SingleChildScrollView(
+                                                  scrollDirection: Axis.horizontal,
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      GestureDetector(
+                                                        behavior: HitTestBehavior.opaque,
+                                                        onPanUpdate: (d) => setState(() {
+                                                          _userMovedToolbar = true;
+                                                          final next = _clampToolbarPos(
+                                                            _toolbarPos + d.delta,
+                                                            viewW,
+                                                            viewH,
+                                                          );
+                                                          _toolbarPos = next;
+                                                          _lastToolbarPos = next;
+                                                        }),
+                                                        onPanEnd: (_) => _saveLayout(),
+                                                        onPanCancel: _saveLayout,
+                                                        child: const Padding(
+                                                          padding: EdgeInsets.only(right: 4),
+                                                          child: Icon(LucideIcons.gripVertical, size: 14, color: Color(0xFF64748B)),
+                                                        ),
+                                                      ),
                                                   _ToolBtn(
                                                     icon: LucideIcons.hand,
                                                     active: _tool == 'pan',
@@ -673,6 +793,8 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
                                         ),
                                       ),
                                     ),
+                                  );
+                                    },
                                   ),
                                 ],
                               );
@@ -692,15 +814,20 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
             right: 0,
             top: 48,
             bottom: 24,
-            width: 14,
+            width: 10,
             child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => setState(() {
-                _winSize = Size(
+                _userResizedWin = true;
+                final next = Size(
                   (width + d.delta.dx).clamp(220.0, maxW),
                   height,
                 );
+                _winSize = next;
+                _lastWinSize = next;
               }),
+              onPanEnd: (_) => _saveLayout(),
+              onPanCancel: _saveLayout,
             ),
           ),
           // Bottom-edge resize handle (Y axis)
@@ -708,15 +835,20 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
             left: 24,
             right: 24,
             bottom: 0,
-            height: 14,
+            height: 10,
             child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => setState(() {
-                _winSize = Size(
+                _userResizedWin = true;
+                final next = Size(
                   width,
                   (height + d.delta.dy).clamp(200.0, maxH),
                 );
+                _winSize = next;
+                _lastWinSize = next;
               }),
+              onPanEnd: (_) => _saveLayout(),
+              onPanCancel: _saveLayout,
             ),
           ),
           // Bottom-right corner resize grip (X & Y axes)
@@ -728,11 +860,16 @@ class _FloatingCanvasOverlayState extends State<FloatingCanvasOverlay> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => setState(() {
-                _winSize = Size(
+                _userResizedWin = true;
+                final next = Size(
                   (width + d.delta.dx).clamp(220.0, maxW),
                   (height + d.delta.dy).clamp(200.0, maxH),
                 );
+                _winSize = next;
+                _lastWinSize = next;
               }),
+              onPanEnd: (_) => _saveLayout(),
+              onPanCancel: _saveLayout,
               child: const Align(
                 alignment: Alignment.bottomRight,
                 child: Padding(

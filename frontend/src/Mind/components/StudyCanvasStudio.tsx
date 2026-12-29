@@ -24,6 +24,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Disc,
   Download,
   Eraser,
   ExternalLink,
@@ -45,6 +46,7 @@ import {
   Minimize2,
   Minus,
   Moon,
+  MoreHorizontal,
   Palette,
   Paperclip,
   Pen,
@@ -56,6 +58,7 @@ import {
   Share2,
   Shapes,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   StickyNote,
@@ -132,6 +135,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 import {
   BASE_DISPLAY_WIDTH,
   COMMENT_COLORS,
+  DEFAULT_STYLUS_SHORTCUTS,
   HIGHLIGHTER_PALETTE,
   INFINITE_CANVAS_KEY,
   INK_PALETTE,
@@ -139,12 +143,16 @@ import {
   PAGE_HEIGHT,
   PAGE_WIDTH,
   STUDY_BG_PRESETS,
+  STYLUS_SHORTCUTS_STORAGE_KEY,
+  STYLUS_SHORTCUT_OPTIONS,
   getTouchPointerMetrics,
   type CanvasInputMode,
   type LaserSegment,
   type MindFileAttachment,
   type StickyQuickNote,
   type StudioTool,
+  type StylusShortcutAction,
+  type StylusShortcutConfig,
 } from './studyCanvas/typesAndConstants';
 import {
   createBlankPage,
@@ -158,12 +166,15 @@ import {
 } from './studyCanvas/canvasDrawing';
 import {
   distToSegmentSq,
+  findScribbleIntersectedStrokeIds,
   getStrokesBounds,
+  isKatakatiScribble,
   pointInPolygon,
   snapLineAngle,
   trySnapShape,
 } from './studyCanvas/canvasGeometryAndShapes';
 import { SortableOutlinePageItem } from './studyCanvas/SortableOutlinePageItem';
+import { SamsungRadialWheel } from './studyCanvas/SamsungRadialWheel';
 import { StudyPageSheet } from './studyCanvas/StudyPageSheet';
 
 export { rasterizePdfToStudyPages };
@@ -254,6 +265,32 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     return 'touch';
   });
   const [isInputInfoOpen, setIsInputInfoOpen] = useState(false);
+  const [stylusShortcuts, setStylusShortcuts] = useState<StylusShortcutConfig>(() => {
+    try {
+      const raw = localStorage.getItem(STYLUS_SHORTCUTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StylusShortcutConfig>;
+        return {
+          doubleClick: parsed.doubleClick ?? DEFAULT_STYLUS_SHORTCUTS.doubleClick,
+          tripleClick: parsed.tripleClick ?? DEFAULT_STYLUS_SHORTCUTS.tripleClick,
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_STYLUS_SHORTCUTS;
+  });
+  const [isStylusSettingsOpen, setIsStylusSettingsOpen] = useState(false);
+  const [isRadialWheelOpen, setIsRadialWheelOpen] = useState(false);
+  const [isMoreToolsOpen, setIsMoreToolsOpen] = useState(false);
+  const [isThicknessOpen, setIsThicknessOpen] = useState(false);
+  const [isDockCompact, setIsDockCompact] = useState(false);
+  const lastDrawToolRef = useRef<StudioTool>('pen');
+  const stylusClickTimerRef = useRef<number | null>(null);
+  const stylusClickCountRef = useRef<number>(0);
+  const stylusTipTapTimerRef = useRef<number | null>(null);
+  const stylusTipTapCountRef = useRef<number>(0);
+  const stylusStrokeStartPtRef = useRef<{ x: number; y: number; ts: number; pointerType: string } | null>(null);
   const [shapeSnap, setShapeSnap] = useState(false);
   const [autoBeautify, setAutoBeautify] = useState(true);
   const [inkColor, setInkColor] = useState('#0f172a');
@@ -1273,6 +1310,65 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     });
   }, [currentPage, redoMap, activePageIndex]);
 
+  const updateStylusShortcut = useCallback(
+    (kind: 'doubleClick' | 'tripleClick', action: StylusShortcutAction) => {
+      setStylusShortcuts((prev) => {
+        const next: StylusShortcutConfig = { ...prev, [kind]: action };
+        try {
+          localStorage.setItem(STYLUS_SHORTCUTS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const executeStylusShortcut = useCallback(
+    (action: StylusShortcutAction, sourceLabel: string) => {
+      if (action === 'none') return;
+      if (action === 'undo') {
+        handleUndo();
+        toast.success(`${sourceLabel}: Undo`);
+        return;
+      }
+      if (action === 'redo') {
+        handleRedo();
+        toast.success(`${sourceLabel}: Redo`);
+        return;
+      }
+      if (action === 'toggle_toolbar') {
+        setIsDockCompact((c) => !c);
+        toast.success(`${sourceLabel}: Toggled toolbar`);
+        return;
+      }
+      setTool((current) => {
+        if (current !== 'pan' && current !== action) {
+          lastDrawToolRef.current = current;
+        }
+        const nextTool = current === action && action !== 'pen' ? lastDrawToolRef.current : action;
+        const opt = STYLUS_SHORTCUT_OPTIONS.find((o) => o.value === nextTool);
+        toast.success(`${sourceLabel}: ${opt?.label ?? nextTool}`);
+        if (nextTool !== 'lasso') {
+          setSelectedStrokeIds([]);
+          setSelectedTextBoxIds([]);
+          setSelectedPageIndex(null);
+          setIsLassoRecolorOpen(false);
+        }
+        return nextTool as StudioTool;
+      });
+    },
+    [handleUndo, handleRedo],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (stylusClickTimerRef.current !== null) window.clearTimeout(stylusClickTimerRef.current);
+      if (stylusTipTapTimerRef.current !== null) window.clearTimeout(stylusTipTapTimerRef.current);
+    };
+  }, []);
+
   const handleDeleteSelectedStrokes = useCallback(() => {
     if (
       selectedPageIndex === null ||
@@ -1603,6 +1699,30 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
       toast.success('Native stylus detected — Stylus mode & 1-finger scroll enabled');
     }
 
+    // Active stylus barrel/side button double-click & triple-click detection
+    const isStylusBarrelButton =
+      e.pointerType === 'pen' &&
+      (e.button === 5 || e.button === 2 || (e.buttons & 32) !== 0 || (e.buttons & 2) !== 0);
+    if (isStylusBarrelButton) {
+      e.preventDefault();
+      stylusClickCountRef.current += 1;
+      if (stylusClickTimerRef.current !== null) {
+        window.clearTimeout(stylusClickTimerRef.current);
+      }
+      const count = stylusClickCountRef.current;
+      stylusClickTimerRef.current = window.setTimeout(() => {
+        const finalCount = stylusClickCountRef.current;
+        stylusClickCountRef.current = 0;
+        stylusClickTimerRef.current = null;
+        if (finalCount === 2) {
+          executeStylusShortcut(stylusShortcuts.doubleClick, 'Double-click');
+        } else if (finalCount >= 3) {
+          executeStylusShortcut(stylusShortcuts.tripleClick, 'Triple-click');
+        }
+      }, count >= 3 ? 40 : 340);
+      return;
+    }
+
     if (pinchStateRef.current?.active) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
@@ -1744,6 +1864,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     drawingPageIndexRef.current = pageIndex;
     activeDrawingPointerIdRef.current = e.pointerId;
     activeStrokeStartRef.current = { ts: performance.now(), maxDim };
+    stylusStrokeStartPtRef.current = { x: pt.x, y: pt.y, ts: performance.now(), pointerType: e.pointerType };
 
     if (tool === 'lasso') {
       // Check if starting inside existing selection bounding box to drag-move
@@ -1997,6 +2118,70 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
     if (activeStrokeRef.current?.pageIndex === pageIndex) {
       const raw = activeStrokeRef.current.stroke;
       activeStrokeRef.current = null;
+
+      // Track rapid stationary stylus tip double/triple-taps (doesn't interfere with writing)
+      const tapMeta = stylusStrokeStartPtRef.current;
+      stylusStrokeStartPtRef.current = null;
+      if (
+        tapMeta &&
+        tapMeta.pointerType === 'pen' &&
+        raw.points.length <= 4 &&
+        performance.now() - tapMeta.ts <= 180
+      ) {
+        const moved = raw.points.reduce(
+          (m, p) => Math.max(m, Math.hypot(p.x - tapMeta.x, p.y - tapMeta.y)),
+          0,
+        );
+        if (moved < 10) {
+          stylusTipTapCountRef.current += 1;
+          if (stylusTipTapTimerRef.current !== null) {
+            window.clearTimeout(stylusTipTapTimerRef.current);
+          }
+          const c = stylusTipTapCountRef.current;
+          if (c >= 2) {
+            stylusTipTapTimerRef.current = window.setTimeout(() => {
+              const finalCount = stylusTipTapCountRef.current;
+              stylusTipTapCountRef.current = 0;
+              stylusTipTapTimerRef.current = null;
+              if (finalCount === 2) {
+                executeStylusShortcut(stylusShortcuts.doubleClick, 'Stylus double-tap');
+              } else if (finalCount >= 3) {
+                executeStylusShortcut(stylusShortcuts.tripleClick, 'Stylus triple-tap');
+              }
+            }, c >= 3 ? 40 : 320);
+            setRenderTick((t) => t + 1);
+            return;
+          } else {
+            stylusTipTapTimerRef.current = window.setTimeout(() => {
+              stylusTipTapCountRef.current = 0;
+              stylusTipTapTimerRef.current = null;
+            }, 340);
+          }
+        } else {
+          stylusTipTapCountRef.current = 0;
+        }
+      }
+
+      // Katakati / GoodNotes-style scribble-to-erase (single undoable step, excludes scribble itself)
+      if (raw.tool === 'pen' && isKatakatiScribble(raw)) {
+        const targetPage = pages[pageIndex];
+        if (targetPage && targetPage.strokes.length > 0) {
+          const hitIds = findScribbleIntersectedStrokeIds(raw, targetPage.strokes);
+          if (hitIds.length > 0) {
+            const hitSet = new Set(hitIds);
+            pushHistoryAndMutatePage(pageIndex, (page) => ({
+              ...page,
+              strokes: page.strokes.filter((s) => !hitSet.has(s.id)),
+            }));
+            setRenderTick((t) => t + 1);
+            toast.success(
+              `Erased ${hitIds.length} stroke${hitIds.length === 1 ? '' : 's'} (Ctrl+Z to undo)`,
+            );
+            return;
+          }
+        }
+      }
+
       const baseStroke =
         raw.tool === 'highlighter'
           ? straightenHighlighterStroke(raw)
@@ -2016,7 +2201,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
         strokes: [...page.strokes, finished],
       }));
 
-      // Auto-expand vertical Y-axis when drawing near the bottom edge in Infinite Canvas mode
+      // Auto-expand vertical page space when drawing near the bottom edge in Infinite Canvas mode
       if (isInfiniteCanvas) {
         const curPage = pages[pageIndex];
         const curH = curPage?.height || PAGE_HEIGHT;
@@ -2993,7 +3178,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                 return next;
               });
             }}
-            title="Toggle Expandable Infinite Canvas (Full-width X & auto-growing Y axis)"
+            title="Toggle between Infinite Scroll Canvas and Standard Pages"
             className={cx(
               'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors',
               isInfiniteCanvas
@@ -3475,31 +3660,31 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           </aside>
         )}
 
-        {/* Edge Floating Stylus Dock (Left on md+, Bottom on mobile) — Always Visible */}
+        {/* Single-Row Samsung Notes Floating Toolbar */}
         <aside
+          aria-label="Canvas drawing tools"
           className={cx(
-            'fixed bottom-3 left-1/2 z-30 -translate-x-1/2 max-w-[calc(100vw-20px)] md:max-w-none md:absolute md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:flex md:flex-col md:justify-center pointer-events-none transition-all duration-300 ease-out',
-            showOutlineDrawer ? 'md:left-75' : 'md:left-3',
+            'fixed bottom-3 left-1/2 z-30 -translate-x-1/2 max-w-[calc(100vw-16px)] md:bottom-auto md:top-[4.25rem] pointer-events-none transition-all duration-200 ease-out motion-reduce:transition-none',
+            showChrome || isFullscreen
+              ? 'opacity-100 translate-y-0'
+              : 'md:opacity-95',
           )}
         >
           <div
             className={cx(
-              'pointer-events-auto flex md:flex-col items-center gap-1 overflow-x-auto max-w-[calc(100vw-20px)] no-scrollbar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:overflow-visible md:max-w-none rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl',
+              'pointer-events-auto relative flex items-center gap-0.5 rounded-full border px-2 py-1 backdrop-blur-2xl',
               darkBackdrop
-                ? 'border-white/14 bg-[#111522]/92 text-slate-200'
-                : 'border-slate-300 bg-white/92 text-slate-700',
+                ? 'border-white/12 bg-[#161922]/86 text-slate-200 shadow-[0_10px_28px_rgba(0,0,0,0.42)]'
+                : 'border-slate-900/8 bg-white/88 text-slate-700 shadow-[0_8px_24px_rgba(15,23,42,0.12)]',
             )}
           >
+            {/* Primary Tools: Pen, Highlighter, Eraser, Lasso */}
             {(
               [
-                { id: 'pen', label: 'Fountain / Pen', icon: 'fountain' },
-                { id: 'highlighter', label: 'Ruler Highlighter', icon: 'highlighter' },
+                { id: 'pen', label: 'Pen', icon: 'fountain' },
+                { id: 'highlighter', label: 'Highlighter', icon: 'highlighter' },
                 { id: 'eraser', label: 'Eraser', icon: 'eraser' },
-                { id: 'text', label: 'Text Box (X/Y Ratio)', icon: Type },
-                { id: 'lasso', label: 'Lasso Select (Circle to Move/Edit)', icon: Lasso },
-                { id: 'pan', label: 'Pan / Hand', icon: Hand },
-                { id: 'comment', label: 'Rounded Note Marker', icon: MessageSquarePlus },
-                { id: 'laser', label: 'Laser Pointer', icon: Zap },
+                { id: 'lasso', label: 'Lasso Select', icon: Lasso },
               ] as const
             ).map((item) => {
               const active = tool === item.id;
@@ -3507,8 +3692,13 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  aria-label={item.label}
+                  aria-pressed={active}
                   title={item.label}
                   onClick={() => {
+                    if (tool !== 'pan' && item.id !== tool) {
+                      lastDrawToolRef.current = tool;
+                    }
                     setTool(item.id);
                     if (item.id !== 'lasso') {
                       setSelectedStrokeIds([]);
@@ -3518,69 +3708,187 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
                     }
                   }}
                   className={cx(
-                    'flex size-9 shrink-0 items-center justify-center rounded-xl transition-all',
+                    'flex size-10 md:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70',
                     active
-                      ? 'bg-[#1d63ff] text-white shadow-md shadow-blue-600/25'
+                      ? darkBackdrop
+                        ? 'bg-white/12 text-blue-400'
+                        : 'bg-blue-600/10 text-blue-600'
                       : darkBackdrop
-                        ? 'text-slate-300 hover:bg-white/10 hover:text-white'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+                        ? 'text-slate-300 hover:bg-white/8 hover:text-white'
+                        : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-950',
                   )}
                 >
                   {item.icon === 'fountain' ? (
-                    <FountainPenIcon className="size-4.5" active={active} />
+                    <FountainPenIcon className="size-[18px]" active={active} />
                   ) : item.icon === 'highlighter' ? (
-                    <PremiumHighlighterIcon className="size-4.5" active={active} />
+                    <PremiumHighlighterIcon className="size-[18px]" active={active} />
                   ) : item.icon === 'eraser' ? (
-                    <PremiumEraserIcon className="size-4.5" active={active} />
+                    <PremiumEraserIcon className="size-[18px]" active={active} />
                   ) : (
-                    <item.icon className="size-4" />
+                    <item.icon className="size-[17px] stroke-[1.75]" />
                   )}
                 </button>
               );
             })}
 
-            {/* Handwriting Auto-Refine / Beautify Toggle */}
-            <button
-              type="button"
-              title="Auto-Refine Handwriting (smooths jitter & balances letter loops like B, 8, A)"
-              onClick={() => setAutoBeautify((v) => !v)}
-              className={cx(
-                'flex size-9 shrink-0 items-center justify-center rounded-xl transition-all',
-                autoBeautify
-                  ? 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-400/50'
-                  : darkBackdrop
-                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
-              )}
-            >
-              <Sparkles className="size-4" />
-            </button>
-
-            {/* Shape Snap Toggle */}
-            <button
-              type="button"
-              title="Shape Snap (Auto-snap lines, circles & rectangles)"
-              onClick={() => setShapeSnap((s) => !s)}
-              className={cx(
-                'flex size-9 items-center justify-center rounded-xl transition-all',
-                shapeSnap
-                  ? 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-400/50'
-                  : darkBackdrop
-                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
-              )}
-            >
-              <Shapes className="size-4" />
-            </button>
-
+            {/* Hairline Divider */}
             <div
+              aria-hidden="true"
               className={cx(
-                'h-6 w-px md:h-px md:w-6 mx-0.5 md:my-0.5',
-                darkBackdrop ? 'bg-white/12' : 'bg-slate-300',
+                'mx-1.5 h-5 w-px shrink-0',
+                darkBackdrop ? 'bg-white/12' : 'bg-slate-900/10',
               )}
             />
 
-            {/* Image / Slide Upload */}
+            {/* 3 Quick Color Swatch Dots (Active dot enlarged with ring) */}
+            {(tool === 'highlighter'
+              ? HIGHLIGHTER_PALETTE.slice(0, 3)
+              : [INK_PALETTE[0], INK_PALETTE[1], INK_PALETTE[4]]
+            ).map((c) => {
+              const selected =
+                (tool === 'highlighter' ? highlightColor : inkColor).toLowerCase() ===
+                c.toLowerCase();
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`Set color ${c}`}
+                  aria-pressed={selected}
+                  title={`Ink ${c}`}
+                  onClick={() => {
+                    if (tool === 'highlighter') setHighlightColor(c);
+                    else {
+                      setInkColor(c);
+                      if (tool === 'eraser') setTool('pen');
+                    }
+                  }}
+                  className="flex size-9 md:size-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70"
+                >
+                  <span
+                    className={cx(
+                      'rounded-full transition-transform duration-150 motion-reduce:transition-none',
+                      selected
+                        ? darkBackdrop
+                          ? 'size-5 ring-2 ring-white/85 ring-offset-2 ring-offset-[#161922]'
+                          : 'size-5 ring-2 ring-slate-900/80 ring-offset-2 ring-offset-white'
+                        : 'size-3.5 border border-black/15 dark:border-white/25 hover:scale-110',
+                    )}
+                    style={{ backgroundColor: c }}
+                  />
+                </button>
+              );
+            })}
+
+            {/* Thickness Dash Toggle */}
+            <button
+              type="button"
+              aria-label="Adjust stroke thickness"
+              aria-expanded={isThicknessOpen}
+              title="Stroke Thickness & More Colors"
+              onClick={() => {
+                setIsThicknessOpen((v) => !v);
+                setIsMoreToolsOpen(false);
+                setIsStylusSettingsOpen(false);
+              }}
+              className={cx(
+                'flex h-10 w-9 md:h-9 md:w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70',
+                isThicknessOpen
+                  ? darkBackdrop
+                    ? 'bg-white/12'
+                    : 'bg-slate-900/8'
+                  : darkBackdrop
+                    ? 'hover:bg-white/8'
+                    : 'hover:bg-slate-900/5',
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="block w-4 rounded-full transition-all motion-reduce:transition-none"
+                style={{
+                  height: Math.max(
+                    2,
+                    Math.min(
+                      6,
+                      Math.round(
+                        (tool === 'eraser'
+                          ? eraserSize
+                          : tool === 'highlighter'
+                            ? highlighterSize
+                            : penSize) / 6,
+                      ) + 2,
+                    ),
+                  ),
+                  backgroundColor:
+                    tool === 'eraser'
+                      ? '#f43f5e'
+                      : tool === 'highlighter'
+                        ? highlightColor
+                        : darkBackdrop && inkColor.toLowerCase() === '#0f172a'
+                          ? '#f1f5f9'
+                          : inkColor,
+                }}
+              />
+            </button>
+
+            {/* Undo / Redo */}
+            <button
+              type="button"
+              aria-label="Undo"
+              disabled={!canUndo}
+              onClick={handleUndo}
+              title="Undo (Ctrl+Z)"
+              className={cx(
+                'flex size-10 md:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70',
+                darkBackdrop ? 'hover:bg-white/8' : 'hover:bg-slate-900/5',
+              )}
+            >
+              <Undo2 className="size-[17px] stroke-[1.75]" />
+            </button>
+            <button
+              type="button"
+              aria-label="Redo"
+              disabled={!canRedo}
+              onClick={handleRedo}
+              title="Redo (Ctrl+Shift+Z)"
+              className={cx(
+                'flex size-10 md:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70',
+                darkBackdrop ? 'hover:bg-white/8' : 'hover:bg-slate-900/5',
+              )}
+            >
+              <Redo2 className="size-[17px] stroke-[1.75]" />
+            </button>
+
+            {/* Hairline Divider */}
+            <div
+              aria-hidden="true"
+              className={cx(
+                'mx-1.5 h-5 w-px shrink-0',
+                darkBackdrop ? 'bg-white/12' : 'bg-slate-900/10',
+              )}
+            />
+
+            {/* Toggle Samsung Notes Radial Color & Tool Wheel */}
+            <button
+              type="button"
+              aria-label="Toggle radial color and tool wheel"
+              aria-pressed={isRadialWheelOpen}
+              title="Radial Color & Tool Wheel"
+              onClick={() => setIsRadialWheelOpen((v) => !v)}
+              className={cx(
+                'flex size-10 md:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70',
+                isRadialWheelOpen
+                  ? darkBackdrop
+                    ? 'bg-white/14 text-cyan-300'
+                    : 'bg-blue-600/12 text-blue-600'
+                  : darkBackdrop
+                    ? 'text-slate-300 hover:bg-white/8 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-950',
+              )}
+            >
+              <Disc className="size-[18px] stroke-[1.75]" />
+            </button>
+
+            {/* More / Secondary Tools + Stylus Shortcuts */}
             <input
               ref={fileInputRef}
               type="file"
@@ -3590,57 +3898,92 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             />
             <button
               type="button"
-              title="Upload Image / Slide"
-              onClick={() => fileInputRef.current?.click()}
+              aria-label="More canvas tools and stylus settings"
+              aria-expanded={isMoreToolsOpen}
+              title="More Tools & Stylus Shortcuts"
+              onClick={() => {
+                setIsMoreToolsOpen((v) => !v);
+                setIsThicknessOpen(false);
+                setIsStylusSettingsOpen(false);
+              }}
               className={cx(
-                'flex size-9 items-center justify-center rounded-xl transition-colors',
-                darkBackdrop
-                  ? 'text-slate-300 hover:bg-white/10 hover:text-white'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+                'flex size-10 md:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70',
+                isMoreToolsOpen
+                  ? darkBackdrop
+                    ? 'bg-white/14 text-white'
+                    : 'bg-slate-900/8 text-slate-950'
+                  : darkBackdrop
+                    ? 'text-slate-300 hover:bg-white/8 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-950',
               )}
             >
-              <ImagePlus className="size-4" />
-            </button>
-
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={handleUndo}
-              title="Undo (Ctrl+Z)"
-              className="flex size-9 items-center justify-center rounded-xl transition-colors disabled:opacity-35 hover:bg-white/10"
-            >
-              <Undo2 className="size-4" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={handleRedo}
-              title="Redo (Ctrl+Shift+Z)"
-              className="flex size-9 items-center justify-center rounded-xl transition-colors disabled:opacity-35 hover:bg-white/10"
-            >
-              <Redo2 className="size-4" />
+              <MoreHorizontal className="size-[18px] stroke-[1.75]" />
             </button>
           </div>
 
-          {/* Mobile Visual Thickness-Scaled Size Slider (Pen, Highlighter, Eraser 1..100) */}
-          {(tool === 'eraser' || tool === 'pen' || tool === 'highlighter') && (
+          {/* Thickness & Full Color Palette Popover */}
+          {isThicknessOpen && (
             <div
+              role="dialog"
+              aria-label="Stroke thickness and colors"
               className={cx(
-                'pointer-events-auto mb-2 flex md:hidden items-center justify-center rounded-2xl border px-3 py-2 shadow-2xl backdrop-blur-xl mx-auto w-[min(92vw,310px)]',
+                'pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-full mb-2 md:bottom-auto md:top-full md:mt-2 md:mb-0 z-50 w-64 rounded-2xl border p-3.5 backdrop-blur-2xl shadow-2xl space-y-3',
                 darkBackdrop
-                  ? 'border-white/14 bg-[#111522]/94 text-slate-200'
-                  : 'border-slate-300 bg-white/94 text-slate-800',
+                  ? 'border-white/12 bg-[#161922]/94 text-slate-100'
+                  : 'border-slate-900/10 bg-white/95 text-slate-900',
               )}
             >
+              {tool !== 'eraser' && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
+                    const selected =
+                      (tool === 'highlighter' ? highlightColor : inkColor).toLowerCase() ===
+                      c.toLowerCase();
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-label={`Color ${c}`}
+                        onClick={() =>
+                          tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
+                        }
+                        className={cx(
+                          'size-5 rounded-full border border-white/25 transition-transform motion-reduce:transition-none',
+                          selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#161922]',
+                        )}
+                        style={{ backgroundColor: c }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
               <ThicknessProgressSlider
-                label={tool === 'eraser' ? 'Eraser Size' : tool === 'highlighter' ? 'Highlighter Size' : 'Pen Size'}
-                value={tool === 'eraser' ? eraserSize : tool === 'highlighter' ? highlighterSize : penSize}
+                label={
+                  tool === 'eraser'
+                    ? 'Eraser Size'
+                    : tool === 'highlighter'
+                      ? 'Highlight Thickness'
+                      : 'Pen Thickness'
+                }
+                value={
+                  tool === 'eraser'
+                    ? eraserSize
+                    : tool === 'highlighter'
+                      ? highlighterSize
+                      : penSize
+                }
                 min={1}
                 max={100}
-                step={1}
+                step={tool === 'pen' ? 0.5 : 1}
                 unit="px"
                 isEraser={tool === 'eraser'}
-                color={tool === 'highlighter' ? highlightColor : inkColor}
+                color={
+                  tool === 'eraser'
+                    ? '#f43f5e'
+                    : tool === 'highlighter'
+                      ? highlightColor
+                      : inkColor
+                }
                 dark={darkBackdrop}
                 onChange={(val) => {
                   if (tool === 'eraser') setEraserSize(val);
@@ -3651,72 +3994,216 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             </div>
           )}
 
-          {/* Desktop Color & Visual Thickness-Scaled Progress Slider */}
-          {(tool === 'pen' || tool === 'highlighter' || tool === 'text' || tool === 'eraser') && (
+          {/* Secondary Tools Popover */}
+          {isMoreToolsOpen && (
             <div
+              role="dialog"
+              aria-label="Secondary canvas tools"
               className={cx(
-                'pointer-events-auto mt-2 hidden md:flex flex-col items-center gap-2 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl',
+                'pointer-events-auto absolute right-0 bottom-full mb-2 md:bottom-auto md:top-full md:mt-2 md:mb-0 z-50 w-60 rounded-2xl border p-2 backdrop-blur-2xl shadow-2xl space-y-1',
                 darkBackdrop
-                  ? 'border-white/14 bg-[#111522]/94 text-slate-100'
-                  : 'border-slate-300 bg-white/94 text-slate-900',
-                tool !== 'text' && 'w-52',
+                  ? 'border-white/12 bg-[#161922]/94 text-slate-100'
+                  : 'border-slate-900/10 bg-white/95 text-slate-900',
               )}
             >
-              {tool === 'eraser' ? (
-                <ThicknessProgressSlider
-                  label="Eraser Size"
-                  value={eraserSize}
-                  min={1}
-                  max={100}
-                  step={1}
-                  unit="px"
-                  isEraser={true}
-                  color="#f43f5e"
-                  dark={darkBackdrop}
-                  onChange={setEraserSize}
-                />
-              ) : (
-                <>
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {(tool === 'highlighter' ? HIGHLIGHTER_PALETTE : INK_PALETTE).map((c) => {
-                      const selected =
-                        tool === 'highlighter' ? highlightColor === c : inkColor === c;
-                      return (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() =>
-                            tool === 'highlighter' ? setHighlightColor(c) : setInkColor(c)
-                          }
-                          className={cx(
-                            'size-5 rounded-full border border-white/25 transition-transform',
-                            selected && 'scale-115 ring-2 ring-blue-500 ring-offset-2 ring-offset-[#111522]',
-                          )}
-                          style={{ backgroundColor: c }}
-                        />
-                      );
-                    })}
-                  </div>
+              {(
+                [
+                  { id: 'text', label: 'Text Note', icon: Type },
+                  { id: 'pan', label: 'Scroll & Pan', icon: Hand },
+                  { id: 'comment', label: 'Comment Pin', icon: MessageSquarePlus },
+                  { id: 'laser', label: 'Laser Pointer', icon: Zap },
+                ] as const
+              ).map((item) => {
+                const active = tool === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (tool !== 'pan' && item.id !== tool && item.id !== 'pan') {
+                        lastDrawToolRef.current = tool;
+                      }
+                      setTool(item.id);
+                      setIsMoreToolsOpen(false);
+                    }}
+                    className={cx(
+                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors motion-reduce:transition-none',
+                      active
+                        ? 'bg-blue-600/18 text-blue-400'
+                        : darkBackdrop
+                          ? 'hover:bg-white/8'
+                          : 'hover:bg-slate-900/5',
+                    )}
+                  >
+                    <item.icon className="size-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
 
-                  {tool !== 'text' && (
-                    <div className="w-full border-t border-current/12 pt-2">
-                      <ThicknessProgressSlider
-                        label={tool === 'highlighter' ? 'Highlight Thickness' : 'Pen Thickness'}
-                        value={tool === 'highlighter' ? highlighterSize : penSize}
-                        min={1}
-                        max={100}
-                        step={tool === 'highlighter' ? 1 : 0.5}
-                        unit="px"
-                        color={tool === 'highlighter' ? highlightColor : inkColor}
-                        dark={darkBackdrop}
-                        onChange={(val) =>
-                          tool === 'highlighter' ? setHighlighterSize(val) : setPenSize(val)
-                        }
-                      />
-                    </div>
-                  )}
-                </>
+              <div className={cx('my-1 h-px', darkBackdrop ? 'bg-white/10' : 'bg-slate-900/8')} />
+
+              <button
+                type="button"
+                aria-pressed={autoBeautify}
+                onClick={() => setAutoBeautify((v) => !v)}
+                className={cx(
+                  'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-colors motion-reduce:transition-none',
+                  autoBeautify
+                    ? 'bg-violet-500/15 text-violet-400'
+                    : darkBackdrop
+                      ? 'hover:bg-white/8'
+                      : 'hover:bg-slate-900/5',
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Sparkles className="size-4" />
+                  Auto-Refine Ink
+                </span>
+                <span className="text-[10px] opacity-75">{autoBeautify ? 'On' : 'Off'}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={shapeSnap}
+                onClick={() => setShapeSnap((v) => !v)}
+                className={cx(
+                  'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-colors motion-reduce:transition-none',
+                  shapeSnap
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : darkBackdrop
+                      ? 'hover:bg-white/8'
+                      : 'hover:bg-slate-900/5',
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Shapes className="size-4" />
+                  Shape Snap
+                </span>
+                <span className="text-[10px] opacity-75">{shapeSnap ? 'On' : 'Off'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  fileInputRef.current?.click();
+                  setIsMoreToolsOpen(false);
+                }}
+                className={cx(
+                  'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors motion-reduce:transition-none',
+                  darkBackdrop ? 'hover:bg-white/8' : 'hover:bg-slate-900/5',
+                )}
+              >
+                <ImagePlus className="size-4" />
+                <span>Upload Image / Slide</span>
+              </button>
+
+              <div className={cx('my-1 h-px', darkBackdrop ? 'bg-white/10' : 'bg-slate-900/8')} />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoreToolsOpen(false);
+                  setIsStylusSettingsOpen(true);
+                }}
+                className={cx(
+                  'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-blue-500 transition-colors motion-reduce:transition-none',
+                  darkBackdrop ? 'hover:bg-white/8' : 'hover:bg-slate-900/5',
+                )}
+              >
+                <SlidersHorizontal className="size-4" />
+                <span>Stylus Shortcuts…</span>
+              </button>
+            </div>
+          )}
+
+          {/* Configurable Stylus Double-Click / Triple-Click Mapping Popover */}
+          {isStylusSettingsOpen && (
+            <div
+              role="dialog"
+              aria-label="Stylus shortcut settings"
+              className={cx(
+                'pointer-events-auto absolute right-0 bottom-full mb-2 md:bottom-auto md:top-full md:mt-2 md:mb-0 z-50 w-72 rounded-2xl border p-3.5 backdrop-blur-2xl shadow-2xl space-y-3',
+                darkBackdrop
+                  ? 'border-white/14 bg-[#161922]/95 text-slate-100'
+                  : 'border-slate-900/12 bg-white/95 text-slate-900',
               )}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-bold">
+                  <PenTool className="size-3.5 text-blue-500" />
+                  <span>Stylus Shortcuts</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close stylus shortcut settings"
+                  onClick={() => setIsStylusSettingsOpen(false)}
+                  className="rounded-lg p-1 opacity-70 hover:opacity-100"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+
+              <label className="block space-y-1 text-[11px]">
+                <span className="font-medium opacity-80">Double-click / Double-tap</span>
+                <select
+                  aria-label="Stylus double-click action"
+                  value={stylusShortcuts.doubleClick}
+                  onChange={(e) =>
+                    updateStylusShortcut('doubleClick', e.target.value as StylusShortcutAction)
+                  }
+                  className={cx(
+                    'h-9 w-full rounded-xl border px-2.5 text-xs font-medium outline-none focus:border-blue-500',
+                    darkBackdrop
+                      ? 'border-white/15 bg-[#1e2330] text-white'
+                      : 'border-slate-300 bg-white text-slate-900',
+                  )}
+                >
+                  {STYLUS_SHORTCUT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1 text-[11px]">
+                <span className="font-medium opacity-80">Triple-click / Triple-tap</span>
+                <select
+                  aria-label="Stylus triple-click action"
+                  value={stylusShortcuts.tripleClick}
+                  onChange={(e) =>
+                    updateStylusShortcut('tripleClick', e.target.value as StylusShortcutAction)
+                  }
+                  className={cx(
+                    'h-9 w-full rounded-xl border px-2.5 text-xs font-medium outline-none focus:border-blue-500',
+                    darkBackdrop
+                      ? 'border-white/15 bg-[#1e2330] text-white'
+                      : 'border-slate-300 bg-white text-slate-900',
+                  )}
+                >
+                  {STYLUS_SHORTCUT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex items-center justify-between pt-1 border-t border-current/10 text-[10px] opacity-75">
+                <span>Saved automatically</span>
+                <button
+                  type="button"
+                  onClick={() => setIsDockCompact((c) => !c)}
+                  className="font-semibold text-blue-500 hover:underline"
+                >
+                  {isDockCompact ? 'Show all tools' : 'Compact mode'}
+                </button>
+              </div>
+              <p className="text-[10px] leading-relaxed opacity-65">
+                Works with active stylus barrel/side button and rapid tip taps. Scribble back &amp; forth over strokes to erase (Katakati).
+              </p>
             </div>
           )}
         </aside>
@@ -3731,12 +4218,12 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
           )}
         >
           <div className="w-max min-w-full mx-auto flex flex-col items-center gap-6">
-            {/* Compact Top Page Indicator Pill */}
+            {/* Compact Top Page Indicator & Friendly Navigation Pill */}
             <div
               onMouseEnter={handleChromeEnter}
               onMouseLeave={handleChromeLeave}
               className={cx(
-                'sticky top-0 z-20 flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-3 py-1.5 shadow-lg backdrop-blur-xl transition-all duration-300 ease-out',
+                'sticky top-0 z-20 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 rounded-2xl border px-2.5 sm:px-3 py-1.5 shadow-lg backdrop-blur-2xl transition-all duration-200 ease-out motion-reduce:transition-none',
                 showChrome
                   ? 'translate-y-0 opacity-100'
                   : '-translate-y-4 opacity-0 pointer-events-none',
@@ -3745,6 +4232,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             >
               <button
                 type="button"
+                aria-label="Previous page"
                 disabled={activePageIndex === 0}
                 onClick={() => scrollToPage(Math.max(0, activePageIndex - 1))}
                 className="flex size-7 items-center justify-center rounded-lg opacity-80 hover:opacity-100 disabled:opacity-30"
@@ -3757,6 +4245,7 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
               </span>
               <button
                 type="button"
+                aria-label="Next page"
                 disabled={activePageIndex >= pages.length - 1}
                 onClick={() =>
                   scrollToPage(Math.min(pages.length - 1, activePageIndex + 1))
@@ -3768,10 +4257,58 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
 
               <div className="h-4 w-px bg-current opacity-15" />
 
+              {/* Friendly Scroll / Pan vs Draw Mode Toggle */}
               <button
                 type="button"
+                aria-label={tool === 'pan' ? 'Switch to draw mode' : 'Switch to scroll and pan mode'}
+                aria-pressed={tool === 'pan'}
+                onClick={() => {
+                  if (tool === 'pan') {
+                    setTool(lastDrawToolRef.current || 'pen');
+                  } else {
+                    lastDrawToolRef.current = tool;
+                    setTool('pan');
+                  }
+                }}
+                className={cx(
+                  'inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors',
+                  tool === 'pan'
+                    ? 'bg-amber-500/20 text-amber-500 ring-1 ring-amber-400/45'
+                    : 'hover:bg-current/10 opacity-85 hover:opacity-100',
+                )}
+              >
+                {tool === 'pan' ? (
+                  <>
+                    <Hand className="size-3.5" />
+                    <span>Scroll / Pan</span>
+                  </>
+                ) : (
+                  <>
+                    <Pen className="size-3" />
+                    <span>Draw</span>
+                  </>
+                )}
+              </button>
+
+              {/* Inline Zoom % & Fit Width */}
+              <button
+                type="button"
+                aria-label="Fit page width"
+                onClick={handleFitZoom}
+                title="Fit page width"
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold tabular-nums text-blue-500 hover:bg-blue-500/12"
+              >
+                <span>{Math.round(zoomScale * 100)}%</span>
+                <span className="hidden sm:inline opacity-80">· Fit</span>
+              </button>
+
+              <div className="h-4 w-px bg-current opacity-15" />
+
+              <button
+                type="button"
+                aria-label="Add new page"
                 onClick={handleAddPage}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-500 hover:bg-blue-500/12"
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-blue-500 hover:bg-blue-500/12"
               >
                 <FilePlus2 className="size-3.5" />
                 <span>Add Page</span>
@@ -3780,11 +4317,12 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
               {pages.length > 1 && (
                 <button
                   type="button"
+                  aria-label="Delete current page"
                   onClick={() => handleDeletePage(activePageIndex)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rose-500 hover:bg-rose-500/12"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-rose-500 hover:bg-rose-500/12"
                 >
                   <Trash2 className="size-3" />
-                  <span>Delete Page</span>
+                  <span className="hidden sm:inline">Delete Page</span>
                 </button>
               )}
 
@@ -4314,6 +4852,35 @@ export const StudyCanvasStudio: React.FC<StudyCanvasStudioProps> = ({
             </div>
           </aside>
         )}
+
+        {/* Samsung Notes Toggleable Radial Color & Tool Wheel */}
+        <SamsungRadialWheel
+          open={isRadialWheelOpen}
+          onClose={() => setIsRadialWheelOpen(false)}
+          tool={tool}
+          activeColor={tool === 'highlighter' ? highlightColor : inkColor}
+          darkBackdrop={darkBackdrop}
+          onSelectTool={(nextTool) => {
+            if (tool !== 'pan' && nextTool !== tool) {
+              lastDrawToolRef.current = tool;
+            }
+            setTool(nextTool);
+            if (nextTool !== 'lasso') {
+              setSelectedStrokeIds([]);
+              setSelectedTextBoxIds([]);
+              setSelectedPageIndex(null);
+              setIsLassoRecolorOpen(false);
+            }
+          }}
+          onSelectColor={(c) => {
+            if (tool === 'highlighter') {
+              setHighlightColor(c);
+            } else {
+              setInkColor(c);
+              if (tool === 'eraser') setTool('pen');
+            }
+          }}
+        />
 
         {/* Floating White Canvas (Math / Rough Work Scratchpad with Draggable Glassmorphic Toolbar) */}
         <FloatingCanvasWidget

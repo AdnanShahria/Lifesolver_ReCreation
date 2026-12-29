@@ -84,6 +84,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
+  Future<void> _continueOffline() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    try {
+      await ref.read(authProvider.notifier).enterOfflineMode();
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -234,6 +246,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                         ),
                                       ],
                                     ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextButton.icon(
+                            onPressed: _isSubmitting ? null : _continueOffline,
+                            icon: const Icon(
+                              LucideIcons.hardDrive,
+                              size: 15,
+                              color: CyberNoirTheme.emeraldGreen,
+                            ),
+                            label: const Text(
+                              'Continue Offline · Local Mode',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: CyberNoirTheme.textSecondary,
+                              ),
                             ),
                           ),
                         ],

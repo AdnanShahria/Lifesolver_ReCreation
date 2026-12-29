@@ -27,10 +27,12 @@ import '../../focus/widgets/study_focus_corner_prompt.dart';
 import '../canvas/handwriting_beautify.dart';
 import '../canvas/paper_pattern_painter.dart';
 import '../canvas/saber_color_utils.dart';
+import '../canvas/scribble_erase_detector.dart';
 import '../canvas/shape_detector.dart';
 import '../canvas/study_canvas_history.dart';
 import '../canvas/study_canvas_painter.dart';
 import '../canvas/study_canvas_thumbnail.dart';
+import '../canvas/stylus_shortcuts.dart';
 import '../models/mind_enums.dart';
 import '../models/note_item.dart';
 import '../models/study_canvas_models.dart';
@@ -90,6 +92,15 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   final ImagePicker _imagePicker = ImagePicker();
 
   StudyToolType _tool = StudyToolType.ballpointPen;
+  StudyToolType _previousTool = StudyToolType.ballpointPen;
+  bool _toolbarsHidden = false;
+  bool _showRadialWheel = false;
+  StylusShortcutPrefs _stylusPrefs = const StylusShortcutPrefs();
+  late final StylusClickDetector _stylusClickDetector;
+  int _lastStylusButtons = 0;
+  Offset? _lastStylusDownPos;
+  int _lastStylusDownMs = 0;
+
   Color _inkColor = kStudyInkColors[0];
   Color _highlighterColor = kStudyHighlighterColors[0];
   double _penSize = 4.5;
@@ -195,6 +206,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     _titleController = TextEditingController(text: _note.title);
     _transformCtrl.addListener(_onTransformChanged);
     _scrollCtrl.addListener(_onCanvasScrolled);
+    _stylusClickDetector = StylusClickDetector(onTrigger: _handleStylusClick);
+    unawaited(_loadStylusShortcuts());
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -347,6 +360,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       unawaited(_saveLocalNow(pendingCloudSync: true));
     }
     _shapePreviewTimer?.cancel();
+    _stylusClickDetector.dispose();
     _focusPromptTrigger.dispose();
     _transformCtrl.removeListener(_onTransformChanged);
     _transformCtrl.dispose();
@@ -473,6 +487,82 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   void _resetZoom() {
     HapticFeedback.selectionClick();
     _transformCtrl.value = Matrix4.identity();
+  }
+
+  void _fitToWidth() {
+    HapticFeedback.selectionClick();
+    _transformCtrl.value = Matrix4.identity();
+  }
+
+  Future<void> _loadStylusShortcuts() async {
+    final prefs = await StylusShortcutPrefs.load();
+    if (mounted) {
+      setState(() => _stylusPrefs = prefs);
+    }
+  }
+
+  void _selectTool(StudyToolType next) {
+    if (_tool != next) {
+      _previousTool = _tool;
+      _tool = next;
+    }
+  }
+
+  void _handleStylusClick(StylusClickKind kind) {
+    if (!mounted || !_stylusPrefs.enabled) return;
+    final action = kind == StylusClickKind.tripleClick
+        ? _stylusPrefs.tripleClickAction
+        : _stylusPrefs.doubleClickAction;
+    if (action == StylusShortcutAction.none) return;
+
+    HapticFeedback.mediumImpact();
+    String? feedback;
+    switch (action) {
+      case StylusShortcutAction.eraser:
+        setState(() {
+          _selectTool(StudyToolType.eraser);
+          _showToolOptions = false;
+        });
+        feedback = 'Stylus: Eraser';
+      case StylusShortcutAction.highlighter:
+        setState(() {
+          _selectTool(StudyToolType.highlighter);
+          _showToolOptions = false;
+        });
+        feedback = 'Stylus: Highlighter';
+      case StylusShortcutAction.lasso:
+        setState(() {
+          _selectTool(StudyToolType.lasso);
+          _showToolOptions = false;
+        });
+        feedback = 'Stylus: Lasso Select';
+      case StylusShortcutAction.undo:
+        _undo();
+        feedback = 'Stylus: Undo';
+      case StylusShortcutAction.toggleToolbar:
+        setState(() => _toolbarsHidden = !_toolbarsHidden);
+        feedback = _toolbarsHidden ? 'Toolbar hidden' : 'Toolbar shown';
+      case StylusShortcutAction.lastTool:
+        setState(() {
+          final target = _previousTool;
+          _previousTool = _tool;
+          _tool = target;
+          _showToolOptions = false;
+        });
+        feedback = 'Stylus: ${_tool.label}';
+      case StylusShortcutAction.none:
+        return;
+    }
+
+    final prefix = kind == StylusClickKind.tripleClick ? '3×' : '2×';
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        duration: const Duration(milliseconds: 1100),
+        behavior: SnackBarBehavior.floating,
+        content: Text('$prefix $feedback'),
+      ),
+    );
   }
 
   void _resetRightToolsCollapseTimer() {
@@ -750,20 +840,32 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   }
 
   void _onGlobalPointerDown(PointerDownEvent event) {
-    if (_isStylusKind(event.kind) &&
-        !ref.read(mindActiveStylusDetectedProvider)) {
-      ref.read(mindActiveStylusDetectedProvider.notifier).state = true;
-      final rawMode = ref.read(mindInputModeProvider);
-      if (rawMode == StudyInputMode.smartAuto && mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            duration: Duration(milliseconds: 1800),
-            content: Text(
-              'Active stylus detected — Smart Auto: Pen draws/edits · Finger scrolls',
+    if (_isStylusKind(event.kind)) {
+      if (!ref.read(mindActiveStylusDetectedProvider)) {
+        ref.read(mindActiveStylusDetectedProvider.notifier).state = true;
+        final rawMode = ref.read(mindInputModeProvider);
+        if (rawMode == StudyInputMode.smartAuto && mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              duration: Duration(milliseconds: 1800),
+              content: Text(
+                'Active stylus detected — Smart Auto: Pen draws/edits · Finger scrolls',
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
+      // Active stylus barrel / side-button double- or triple-press detection.
+      final pressedButtons = event.buttons &
+          (kPrimaryStylusButton | kSecondaryStylusButton | kSecondaryMouseButton);
+      if (_stylusPrefs.enabled &&
+          pressedButtons != 0 &&
+          pressedButtons != _lastStylusButtons) {
+        _stylusClickDetector.registerPress();
+      }
+      _lastStylusButtons = pressedButtons;
+      _lastStylusDownPos = event.position;
+      _lastStylusDownMs = DateTime.now().millisecondsSinceEpoch;
     }
     if (_activePointers[event.pointer] == event.kind &&
         _activePointers.containsKey(event.pointer)) {
@@ -788,6 +890,21 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
   }
 
   void _onGlobalPointerUpOrCancel(PointerEvent event) {
+    if (_isStylusKind(event.kind)) {
+      _lastStylusButtons = event.buttons &
+          (kPrimaryStylusButton | kSecondaryStylusButton | kSecondaryMouseButton);
+      // Quick, stationary active-stylus tip tap detection for double/triple tap.
+      if (_stylusPrefs.enabled &&
+          event is PointerUpEvent &&
+          _lastStylusDownPos != null) {
+        final elapsed = DateTime.now().millisecondsSinceEpoch - _lastStylusDownMs;
+        final dist = (event.position - _lastStylusDownPos!).distance;
+        if (elapsed <= 170 && dist <= 12.0) {
+          _stylusClickDetector.registerPress();
+        }
+      }
+      _lastStylusDownPos = null;
+    }
     _palmRejectedPointers.remove(event.pointer);
     _pointerStartRadius.remove(event.pointer);
     if (_activePointers.containsKey(event.pointer)) {
@@ -1133,6 +1250,29 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       setState(() => _laserStrokes.add(finished));
       _scheduleLaserFade(finished);
       return;
+    }
+
+    // Katakati / GoodNotes scribble-to-erase: rapid back-and-forth or looping
+    // pen stroke over existing ink removes the intersected strokes + scribble
+    // itself as a single undoable history step.
+    if (_tool == StudyToolType.ballpointPen || _tool == StudyToolType.pencil) {
+      final scribbleResult = ScribbleEraseDetector.detect(
+        finished,
+        _doc.pages[pageIndex].strokes,
+      );
+      if (scribbleResult.isScribble && scribbleResult.erasedStrokes.isNotEmpty) {
+        final eraseIds = scribbleResult.erasedStrokes.map((s) => s.id).toSet();
+        HapticFeedback.lightImpact();
+        setState(() {
+          _doc.pages[pageIndex].strokes
+              .removeWhere((s) => eraseIds.contains(s.id));
+        });
+        _history.record(
+          EraseStrokesHistory(pageIndex, scribbleResult.erasedStrokes),
+        );
+        _scheduleAutoSave();
+        return;
+      }
     }
 
     StudyStroke finalStroke = finished;
@@ -2230,7 +2370,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Expandable Canvas (Full X / Infinite Y)',
+                            'Continuous Vertical Page',
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -2238,7 +2378,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                             ),
                           ),
                           Text(
-                            'Fill screen width & auto-expand page height as you scroll or write',
+                            'Auto-extend page length as you scroll or write',
                             style: TextStyle(fontSize: 11, color: c.textSecondary),
                           ),
                         ],
@@ -2738,24 +2878,104 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                 ),
                               ],
                               const SizedBox(width: 6),
-                              // Page indicator chip
-                              TdPressable(
-                                onTap: () => _showPaperAndPageSheet(themedCtx),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: c.accentSoft,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '${_activePageIndex + 1}/${_doc.pages.length}',
-                                    style: FinanceTypography.mono(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: c.accent,
+                              // Page navigation chip (< Page X / Y >)
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: c.accentSoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_doc.pages.length > 1)
+                                      TdPressable(
+                                        onTap: _activePageIndex > 0
+                                            ? () => _jumpToPage(_activePageIndex - 1)
+                                            : null,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 5,
+                                          ),
+                                          child: Icon(
+                                            LucideIcons.chevronLeft,
+                                            size: 13,
+                                            color: _activePageIndex > 0
+                                                ? c.accent
+                                                : c.textTertiary.withValues(alpha: 0.4),
+                                          ),
+                                        ),
+                                      ),
+                                    TdPressable(
+                                      onTap: () => _showPaperAndPageSheet(themedCtx),
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: _doc.pages.length > 1 ? 4 : 9,
+                                          vertical: 5,
+                                        ),
+                                        child: Text(
+                                          'Page ${_activePageIndex + 1} / ${_doc.pages.length}',
+                                          style: FinanceTypography.mono(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: c.accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (_doc.pages.length > 1)
+                                      TdPressable(
+                                        onTap: _activePageIndex < _doc.pages.length - 1
+                                            ? () => _jumpToPage(_activePageIndex + 1)
+                                            : null,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 5,
+                                          ),
+                                          child: Icon(
+                                            LucideIcons.chevronRight,
+                                            size: 13,
+                                            color: _activePageIndex < _doc.pages.length - 1
+                                                ? c.accent
+                                                : c.textTertiary.withValues(alpha: 0.4),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              // Quick Scroll / Draw toggle
+                              Tooltip(
+                                message: _tool == StudyToolType.pan
+                                    ? 'Scroll Mode active — tap to draw'
+                                    : 'Draw Mode active — tap to scroll',
+                                child: TdPressable(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      if (_tool == StudyToolType.pan) {
+                                        final restore = _previousTool == StudyToolType.pan
+                                            ? StudyToolType.ballpointPen
+                                            : _previousTool;
+                                        _selectTool(restore);
+                                      } else {
+                                        _selectTool(StudyToolType.pan);
+                                      }
+                                      _showToolOptions = false;
+                                    });
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Icon(
+                                      _tool == StudyToolType.pan
+                                          ? LucideIcons.hand
+                                          : LucideIcons.penTool,
+                                      size: 16,
+                                      color: _tool == StudyToolType.pan
+                                          ? c.emerald
+                                          : c.textSecondary,
                                     ),
                                   ),
                                 ),
@@ -2874,16 +3094,24 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   onPointerCancel: _onGlobalPointerUpOrCancel,
                                   child: InteractiveViewer(
                                     transformationController: _transformCtrl,
-                                    minScale: 0.25,
-                                    maxScale: 8.0,
-                                    boundaryMargin: const EdgeInsets.all(double.infinity),
+                                    minScale: 0.5,
+                                    maxScale: 6.0,
+                                    boundaryMargin: const EdgeInsets.symmetric(
+                                      horizontal: 260,
+                                      vertical: 160,
+                                    ),
                                     clipBehavior: Clip.hardEdge,
-                                    panEnabled: allowPanOrScroll,
+                                    // When at default fit-width zoom, let SingleChildScrollView
+                                    // own vertical paging smoothly; when zoomed in, enable
+                                    // free horizontal + vertical panning.
+                                    panEnabled: allowPanOrScroll && _currentScale > 1.02,
                                     scaleEnabled: true,
                                     child: SingleChildScrollView(
                                       controller: _scrollCtrl,
                                       physics: allowPanOrScroll
-                                          ? const ClampingScrollPhysics()
+                                          ? const BouncingScrollPhysics(
+                                              parent: AlwaysScrollableScrollPhysics(),
+                                            )
                                           : const NeverScrollableScrollPhysics(),
                                       padding: EdgeInsets.fromLTRB(
                                         _focusMode ? 6 : (isWide ? 68 : 10),
@@ -3179,11 +3407,11 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                     ),
 
                   // ── TOOLBAR 1: Quick Controls (Fountain/Palm Guard, Theme, Focus) ──
-                  // Glassmorphic, draggable to any edge, auto-axis (X on top/bottom,
-                  // Y on left/right), auto-collapses into a glowing dot after 10s idle!
+                  // Glassmorphic, draggable to any edge, auto-collapses into a glowing dot.
                   Positioned.fill(
                     child: SmartDraggableToolbarHost(
                       key: ValueKey('primary_toolbar_$_focusMode'),
+                      hidden: _toolbarsHidden,
                       initialEdge: ToolbarDockEdge.top,
                       initialOffsetRatio: 0.5,
                       topSafePadding: _focusMode ? 12 : (isWide ? 60 : 54),
@@ -3244,18 +3472,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                     ),
                   ),
 
-                  // ── TOOLBAR 2: Main Drawing Tools (Compact, expands on touch) ──
-                  // Glassmorphic, draggable to any edge: defaults to Y-axis vertical
-                  // rail on the left; automatically flips to X-axis horizontal when
-                  // dragged to the top or bottom edges!
+                  // ── TOOLBAR 2: Single-Row Samsung Notes Floating Toolbar ──
                   Positioned.fill(
                     child: SmartDraggableToolbarHost(
                       key: ValueKey('secondary_toolbar_$_focusMode'),
+                      hidden: _toolbarsHidden,
                       initialEdge: _focusMode
                           ? ToolbarDockEdge.bottom
-                          : ToolbarDockEdge.left,
-                      initialOffsetRatio: _focusMode ? 0.5 : 0.45,
-                      topSafePadding: _focusMode ? 58 : (isWide ? 60 : 54),
+                          : ToolbarDockEdge.top,
+                      initialOffsetRatio: 0.5,
+                      topSafePadding: _focusMode ? 12 : (isWide ? 60 : 54),
                       bottomSafePadding: _focusMode ? 16 : 14,
                       sideSafePadding: 10,
                       isDark: studioSurroundDark,
@@ -3263,9 +3489,9 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                       dotTooltip: 'Show Drawing Tools',
                       accentColor: c.accent,
                       autoCollapseAfter: _focusMode ? const Duration(seconds: 8) : null,
-                      expandOnTouch: true,
-                      idleScale: 0.88,
-                      activeScale: 1.04,
+                      expandOnTouch: false,
+                      idleScale: 1.0,
+                      activeScale: 1.0,
                       builder: (ctx, axis, isExpanded, onInteract) {
                         final isVertical = axis == Axis.vertical;
                         final items = _buildDockItems(
@@ -3280,10 +3506,10 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         );
                         return GlassmorphicToolbarSurface(
                           isDark: studioSurroundDark,
-                          borderRadius: 24,
+                          borderRadius: 999,
                           padding: EdgeInsets.symmetric(
-                            horizontal: isVertical ? (isExpanded ? 6 : 4) : (isExpanded ? 9 : 6),
-                            vertical: isVertical ? (isExpanded ? 8 : 6) : (isExpanded ? 6 : 4),
+                            horizontal: isVertical ? 4 : 10,
+                            vertical: isVertical ? 8 : 2,
                           ),
                           child: isVertical
                               ? SingleChildScrollView(
@@ -3372,6 +3598,116 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                                   LucideIcons.x,
                                   size: 16,
                                   color: c.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // ── Floating Samsung Notes Radial Color & Tool Wheel ──
+                  if (_showRadialWheel)
+                    Positioned.fill(
+                      child: SamsungRadialToolWheel(
+                        isDark: studioSurroundDark,
+                        colors: (_tool == StudyToolType.highlighter
+                                ? kStudyHighlighterColors
+                                : kStudyInkColors)
+                            .take(10)
+                            .map((clr) => clr.withSaberInversion(smartInvert))
+                            .toList(),
+                        activeColor: _activeToolColor.withSaberInversion(smartInvert),
+                        accentColor: c.accent,
+                        activeToolId: _tool.id,
+                        tools: [
+                          SamsungWheelToolItem(
+                            id: StudyToolType.ballpointPen.id,
+                            label: 'Pen',
+                            icon: StudyToolType.ballpointPen.icon,
+                          ),
+                          SamsungWheelToolItem(
+                            id: StudyToolType.highlighter.id,
+                            label: 'Highlighter',
+                            icon: StudyToolType.highlighter.icon,
+                          ),
+                          SamsungWheelToolItem(
+                            id: StudyToolType.eraser.id,
+                            label: 'Eraser',
+                            icon: StudyToolType.eraser.icon,
+                          ),
+                          SamsungWheelToolItem(
+                            id: StudyToolType.lasso.id,
+                            label: 'Lasso',
+                            icon: StudyToolType.lasso.icon,
+                          ),
+                        ],
+                        onSelectColor: (displayColor) {
+                          final palette = _tool == StudyToolType.highlighter
+                              ? kStudyHighlighterColors
+                              : kStudyInkColors;
+                          final matched = palette.firstWhere(
+                            (p) =>
+                                p.withSaberInversion(smartInvert).toARGB32() ==
+                                displayColor.toARGB32(),
+                            orElse: () => displayColor,
+                          );
+                          setState(() {
+                            if (_tool == StudyToolType.highlighter) {
+                              _highlighterColor = matched;
+                            } else {
+                              _inkColor = matched;
+                              if (_tool == StudyToolType.eraser ||
+                                  _tool == StudyToolType.lasso ||
+                                  _tool == StudyToolType.pan) {
+                                _selectTool(StudyToolType.ballpointPen);
+                              }
+                            }
+                          });
+                        },
+                        onSelectTool: (toolId) {
+                          final next = StudyToolType.fromId(toolId);
+                          setState(() {
+                            _selectTool(next);
+                            _showToolOptions = false;
+                            if (next != StudyToolType.lasso) {
+                              _selectedStrokeIds.clear();
+                              _lassoPath = null;
+                            }
+                          });
+                        },
+                        onCustomColorTap: () {
+                          setState(() => _showToolOptions = !_showToolOptions);
+                        },
+                        onClose: () => setState(() => _showRadialWheel = false),
+                      ),
+                    ),
+
+                  // ── Restore Floating Toolbars Pill when hidden via Stylus shortcut ──
+                  if (_toolbarsHidden)
+                    Positioned(
+                      bottom: 18,
+                      left: 14,
+                      child: TdPressable(
+                        onTap: () => setState(() => _toolbarsHidden = false),
+                        child: GlassmorphicToolbarSurface(
+                          isDark: studioSurroundDark,
+                          borderRadius: 999,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(LucideIcons.penTool, size: 14, color: c.accent),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Show Tools',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.textPrimary,
                                 ),
                               ),
                             ],
@@ -4212,8 +4548,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         quickBtn(
           icon: LucideIcons.expand,
           tooltip: _fullWidthInfiniteY
-              ? 'Expandable Canvas (Full X / Y:∞): ON'
-              : 'Expandable Canvas (Full X / Y:∞): OFF',
+              ? 'Continuous Page: ON'
+              : 'Continuous Page: OFF',
           active: _fullWidthInfiniteY,
           activeColor: c.cyan,
           onTap: () {
@@ -4221,6 +4557,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             setState(() => _fullWidthInfiniteY = !_fullWidthInfiniteY);
           },
         ),
+      quickBtn(
+        icon: LucideIcons.pointer,
+        tooltip: 'Stylus Shortcuts (2× ${_stylusPrefs.doubleClickAction.label} · 3× ${_stylusPrefs.tripleClickAction.label})',
+        active: _stylusPrefs.enabled,
+        activeColor: c.sky,
+        onTap: () => _showStylusShortcutsSheet(themedCtx, c: c),
+      ),
       quickBtn(
         icon: _focusMode ? LucideIcons.minimize2 : LucideIcons.maximize2,
         tooltip: _focusMode ? 'Exit Focus Mode' : 'Focus Mode',
@@ -4267,6 +4610,8 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     ];
   }
 
+  /// Single-row Samsung Notes toolbar strip with quiet hairline dividers:
+  /// `[Pen] [Highlighter] [Eraser] [Lasso] | [3 Color Dots] [Thickness] [Undo] [Redo] | [Radial Wheel] [Stylus] [More]`
   List<Widget> _buildDockItems({
     required BuildContext themedCtx,
     required FinanceColors c,
@@ -4277,66 +4622,27 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     bool isDarkSurface = true,
     VoidCallback? onInteract,
   }) {
-    final divider = isVertical
-        ? Container(
-            width: isExpanded ? 24 : 18,
-            height: 1,
-            decoration: BoxDecoration(
-              color: isDarkSurface
-                  ? Colors.white.withValues(alpha: 0.22)
-                  : Colors.black.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(1),
-            ),
-            margin: const EdgeInsets.symmetric(vertical: 5),
-          )
-        : Container(
-            width: 1,
-            height: isExpanded ? 22 : 16,
-            decoration: BoxDecoration(
-              color: isDarkSurface
-                  ? Colors.white.withValues(alpha: 0.22)
-                  : Colors.black.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(1),
-            ),
-            margin: const EdgeInsets.symmetric(horizontal: 5),
-          );
+    final divider = SamsungToolbarHairlineDivider(
+      isDark: isDarkSurface,
+      vertical: !isVertical,
+      length: isVertical ? 20 : 22,
+      margin: isVertical
+          ? const EdgeInsets.symmetric(vertical: 5)
+          : const EdgeInsets.symmetric(horizontal: 5),
+    );
 
-    const inkTools = <StudyToolType>[
+    const primaryTools = <StudyToolType>[
       StudyToolType.ballpointPen,
       StudyToolType.highlighter,
       StudyToolType.eraser,
-    ];
-    const canvasTools = <StudyToolType>[
-      StudyToolType.textBox,
       StudyToolType.lasso,
-      StudyToolType.pan,
     ];
-    final activeIsSecondary =
-        !inkTools.contains(_tool) && !canvasTools.contains(_tool);
-
-    Widget groupShell(List<Widget> groupChildren) {
-      return Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: isVertical ? 1.5 : 2.5,
-          vertical: isVertical ? 2.5 : 1.5,
-        ),
-        decoration: BoxDecoration(
-          color: isDarkSurface
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.045),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isDarkSurface
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 0.6,
-          ),
-        ),
-        child: isVertical
-            ? Column(mainAxisSize: MainAxisSize.min, children: groupChildren)
-            : Row(mainAxisSize: MainAxisSize.min, children: groupChildren),
-      );
-    }
+    final activeIsSecondary = !primaryTools.contains(_tool);
+    final palette = _tool == StudyToolType.highlighter
+        ? kStudyHighlighterColors
+        : kStudyInkColors;
+    final quickColors = palette.take(3).toList();
+    final activeColor = _activeToolColor;
 
     final secondaryGuideItems = <_ToolbarFeatureInfo>[
       _ToolbarFeatureInfo(
@@ -4370,33 +4676,27 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         accent: c.rose,
       ),
       _ToolbarFeatureInfo(
-        icon: StudyToolType.textBox.icon,
-        title: 'Text Box',
-        description: 'Tap anywhere on the page to insert or edit typed study text boxes.',
-        accent: c.sky,
-      ),
-      _ToolbarFeatureInfo(
         icon: StudyToolType.lasso.icon,
         title: 'Lasso Select',
         description: 'Circle strokes or drag images to select, move, or re-arrange them on the page.',
         accent: c.indigo,
       ),
       _ToolbarFeatureInfo(
-        icon: StudyToolType.pan.icon,
-        title: 'Hand / Scroll',
-        description: 'Scrolls and pans pages freely. In Smart Auto mode with an active stylus, your finger scrolls automatically without switching to this tool.',
-        accent: c.emerald,
-      ),
-      _ToolbarFeatureInfo(
-        icon: LucideIcons.plus,
-        title: 'More Tools & Insert',
-        description: 'Access extra tools like Fountain Pen, Pencil, Laser Pointer, Shapes, Comment Pins, Images, and PDFs.',
+        icon: LucideIcons.palette,
+        title: 'Radial Color & Tool Wheel',
+        description: 'Toggles the floating Samsung Notes-style radial color & tool wheel for quick one-handed switching.',
         accent: c.cyan,
       ),
       _ToolbarFeatureInfo(
-        icon: LucideIcons.sparkles,
-        title: 'Smart Auto Mode',
-        description: 'Automatically detects an active stylus. When connected, stylus writes/highlights/edits while fingers scroll and pan automatically without toggling tools.',
+        icon: LucideIcons.pointer,
+        title: 'Active Stylus Shortcuts',
+        description: 'Configure double-click and triple-click actions for your active stylus side button or quick tip taps.',
+        accent: c.sky,
+      ),
+      _ToolbarFeatureInfo(
+        icon: LucideIcons.moreHorizontal,
+        title: 'More Tools & Insert',
+        description: 'Access Pencil, Shapes, Laser Pointer, Text Box, Comment Pins, Images, and PDFs.',
         accent: c.cyan,
       ),
     ];
@@ -4409,7 +4709,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
             themedCtx,
             c: c,
             item: info,
-            toolbarTitle: 'Secondary Toolbar Guide',
+            toolbarTitle: 'Drawing Toolbar Guide',
             allItems: secondaryGuideItems,
           );
         },
@@ -4429,220 +4729,223 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
       );
     }
 
+    final thicknessRatio =
+        ((_activeToolSize - 1.0) / 40.0).clamp(0.0, 1.0);
+    final dashHeight = (2.0 + thicknessRatio * 4.5).clamp(2.0, 6.5);
+
     return [
-      // Group 1: History
-      groupShell([
+      // Primary tools: [Pen] [Highlighter] [Eraser] [Lasso]
+      for (final t in primaryTools)
         wrapHold(
-          secondaryGuideItems[0],
-          _toolIconBtn(
-            c: c,
-            icon: LucideIcons.undo2,
-            label: 'Undo',
-            enabled: _history.canUndo,
-            onTap: () {
-              onInteract?.call();
-              _undo();
-            },
+          infoForTool(t),
+          _buildToolChip(
+            t,
+            c,
+            smartInvert,
+            isVertical: isVertical,
+            compact: true,
+            onInteract: onInteract,
           ),
         ),
-        wrapHold(
-          secondaryGuideItems[1],
-          _toolIconBtn(
-            c: c,
-            icon: LucideIcons.redo2,
-            label: 'Redo',
-            enabled: _history.canRedo,
-            onTap: () {
-              onInteract?.call();
-              _redo();
-            },
-          ),
-        ),
-      ]),
       divider,
-      // Group 2: Ink tools (Pen, Highlighter, Eraser)
-      groupShell([
-        for (final t in inkTools)
-          wrapHold(
-            infoForTool(t),
-            _buildToolChip(
-              t,
-              c,
-              smartInvert,
-              isVertical: isVertical,
-              compact: !isExpanded,
-              onInteract: onInteract,
-            ),
-          ),
-      ]),
-      divider,
-      // Group 3: Canvas / Selection tools (Text, Lasso, Pan) + Smart Auto
-      groupShell([
-        for (final t in canvasTools)
-          wrapHold(
-            infoForTool(t),
-            _buildToolChip(
-              t,
-              c,
-              smartInvert,
-              isVertical: isVertical,
-              compact: !isExpanded,
-              onInteract: onInteract,
-            ),
-          ),
+      // 3 Quick color swatch dots (active dot enlarged with subtle ring)
+      for (final clr in quickColors)
         Builder(
           builder: (_) {
-            final curMode = ref.watch(mindInputModeProvider);
-            final stylusLinked = ref.watch(mindActiveStylusDetectedProvider);
-            final isSmart = curMode == StudyInputMode.smartAuto;
-            final color = isSmart
-                ? (stylusLinked ? c.emerald : c.cyan)
-                : c.textSecondary;
-            return wrapHold(
-              secondaryGuideItems[9],
-              Tooltip(
-                message: isSmart
-                    ? 'Smart Auto ON (${stylusLinked ? "Stylus Linked" : "Auto Ready"}) · hold 3s for info'
-                    : 'Enable Smart Auto (Pen draws · Finger scrolls)',
-                child: TdPressable(
-                  onTap: () {
-                    onInteract?.call();
-                    final next = isSmart
-                        ? StudyInputMode.universal
-                        : StudyInputMode.smartAuto;
-                    ref.read(mindInputModeProvider.notifier).state = next;
-                    ref.read(mindStylusOnlyProvider.notifier).state = false;
-                    ScaffoldMessenger.maybeOf(themedCtx)?.showSnackBar(
-                      SnackBar(
-                        duration: const Duration(milliseconds: 1500),
-                        content: Text(
-                          next == StudyInputMode.smartAuto
-                              ? 'Smart Auto ON: ${stylusLinked ? "Stylus draws/edits · Finger scrolls" : "Auto-ready (palm guard active)"}'
-                              : 'Smart Auto OFF · Universal Guard active',
+            final isSelected = activeColor.toARGB32() == clr.toARGB32();
+            final shown = clr.withSaberInversion(smartInvert);
+            final dotDim = isSelected ? 20.0 : 15.0;
+            return Tooltip(
+              message: isSelected ? 'Active color' : 'Switch color',
+              child: TdPressable(
+                onTap: () {
+                  onInteract?.call();
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    if (_tool == StudyToolType.highlighter) {
+                      _highlighterColor = clr;
+                    } else {
+                      _inkColor = clr;
+                    }
+                  });
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 44),
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: dotDim,
+                      height: dotDim,
+                      decoration: BoxDecoration(
+                        color: shown,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected
+                              ? (isDarkSurface ? Colors.white : c.accent)
+                              : (isDarkSurface
+                                  ? Colors.white.withValues(alpha: 0.24)
+                                  : Colors.black.withValues(alpha: 0.16)),
+                          width: isSelected ? 2.2 : 1.0,
                         ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: shown.withValues(alpha: 0.45),
+                                  blurRadius: 6,
+                                ),
+                              ]
+                            : null,
                       ),
-                    );
-                  },
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: isExpanded ? 30 : 28,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        margin: isVertical
-                            ? const EdgeInsets.symmetric(vertical: 1.5)
-                            : const EdgeInsets.symmetric(horizontal: 1.5),
-                        decoration: BoxDecoration(
-                          color: isSmart
-                              ? color.withValues(alpha: 0.22)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: isSmart
-                              ? Border.all(
-                                  color: color.withValues(alpha: 0.60),
-                                )
-                              : null,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              LucideIcons.sparkles,
-                              size: 13.5,
-                              color: color,
-                            ),
-                            Text(
-                              'AUTO',
-                              style: TextStyle(
-                                fontSize: 6.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.2,
-                                color: color,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (isSmart && stylusLinked)
-                        Positioned(
-                          right: 1,
-                          top: 1,
-                          child: Container(
-                            width: 6.5,
-                            height: 6.5,
-                            decoration: BoxDecoration(
-                              color: c.emerald,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.black, width: 1),
-                            ),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             );
           },
         ),
-      ]),
-      divider,
-      // Group 4: More Tools & Insert + Info Guide
-      wrapHold(
-        secondaryGuideItems[8],
-        Tooltip(
-          message: 'More Tools & Insert (hold 3s for info)',
-          child: TdPressable(
-            onTap: () {
-              onInteract?.call();
-              _showMoreToolsSheet(themedCtx, c: c, smartInvert: smartInvert);
-            },
-            child: Container(
-              width: isExpanded ? 30 : 26,
-              height: isExpanded ? 30 : 26,
-              decoration: BoxDecoration(
-                color: activeIsSecondary ? c.accentSoft : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                border: activeIsSecondary
-                    ? Border.all(color: c.accent.withValues(alpha: 0.45))
-                    : null,
-              ),
-              child: Icon(
-                activeIsSecondary ? _tool.icon : LucideIcons.plus,
-                size: isExpanded ? 15.5 : 14,
-                color: activeIsSecondary ? c.accent : c.textPrimary,
+      // Thickness dash toggle
+      Tooltip(
+        message: 'Stroke size & full palette',
+        child: TdPressable(
+          onTap: () {
+            onInteract?.call();
+            HapticFeedback.selectionClick();
+            setState(() => _showToolOptions = !_showToolOptions);
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 44),
+            child: Center(
+              child: Container(
+                width: 20,
+                height: dashHeight,
+                decoration: BoxDecoration(
+                  color: _showToolOptions
+                      ? c.accent
+                      : activeColor.withSaberInversion(smartInvert),
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
             ),
           ),
         ),
       ),
-      Tooltip(
-        message: 'Secondary Toolbar Info Guide',
-        child: TdPressable(
+      // Undo / Redo
+      wrapHold(
+        secondaryGuideItems[0],
+        _toolIconBtn(
+          c: c,
+          icon: LucideIcons.undo2,
+          label: 'Undo',
+          enabled: _history.canUndo,
           onTap: () {
             onInteract?.call();
-            _showToolbarGuideSheet(
-              themedCtx,
-              c: c,
-              title: 'Secondary Toolbar Features',
-              subtitle: 'Tip: Hold any tool for 3 seconds to see its info.',
-              items: secondaryGuideItems,
-            );
+            _undo();
           },
-          child: Container(
-            width: isExpanded ? 26 : 24,
-            height: isExpanded ? 26 : 24,
-            margin: isVertical
-                ? const EdgeInsets.only(top: 3)
-                : const EdgeInsets.only(left: 3),
-            decoration: BoxDecoration(
-              color: c.cyan.withValues(alpha: 0.14),
-              shape: BoxShape.circle,
-              border: Border.all(color: c.cyan.withValues(alpha: 0.42)),
+        ),
+      ),
+      wrapHold(
+        secondaryGuideItems[1],
+        _toolIconBtn(
+          c: c,
+          icon: LucideIcons.redo2,
+          label: 'Redo',
+          enabled: _history.canRedo,
+          onTap: () {
+            onInteract?.call();
+            _redo();
+          },
+        ),
+      ),
+      divider,
+      // Radial Wheel toggle
+      wrapHold(
+        secondaryGuideItems[6],
+        Tooltip(
+          message: _showRadialWheel
+              ? 'Hide Radial Color & Tool Wheel'
+              : 'Show Radial Color & Tool Wheel',
+          child: TdPressable(
+            onTap: () {
+              onInteract?.call();
+              HapticFeedback.selectionClick();
+              setState(() => _showRadialWheel = !_showRadialWheel);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _showRadialWheel
+                        ? c.accent.withValues(alpha: 0.22)
+                        : Colors.transparent,
+                  ),
+                  child: Icon(
+                    LucideIcons.palette,
+                    size: 16.5,
+                    color: _showRadialWheel ? c.accent : c.textSecondary,
+                  ),
+                ),
+              ),
             ),
-            child: Icon(
-              LucideIcons.info,
-              size: 13,
-              color: c.cyan,
+          ),
+        ),
+      ),
+      // Stylus Shortcuts
+      wrapHold(
+        secondaryGuideItems[7],
+        Tooltip(
+          message:
+              'Stylus Shortcuts (2× ${_stylusPrefs.doubleClickAction.label} · 3× ${_stylusPrefs.tripleClickAction.label})',
+          child: TdPressable(
+            onTap: () {
+              onInteract?.call();
+              _showStylusShortcutsSheet(themedCtx, c: c);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                child: Icon(
+                  LucideIcons.pointer,
+                  size: 16.5,
+                  color: _stylusPrefs.enabled ? c.sky : c.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      // More / Shapes / Insert
+      wrapHold(
+        secondaryGuideItems[8],
+        Tooltip(
+          message: 'More Tools, Shapes & Insert',
+          child: TdPressable(
+            onTap: () {
+              onInteract?.call();
+              _showMoreToolsSheet(themedCtx, c: c, smartInvert: smartInvert);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: activeIsSecondary
+                        ? c.accent.withValues(alpha: 0.22)
+                        : Colors.transparent,
+                  ),
+                  child: Icon(
+                    activeIsSecondary ? _tool.icon : LucideIcons.moreHorizontal,
+                    size: 17,
+                    color: activeIsSecondary ? c.accent : c.textPrimary,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -4745,13 +5048,13 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                               },
                               icon: const Icon(LucideIcons.plus, size: 16),
                             ),
-                            TextButton(
-                              onPressed: () {
-                                _resetZoom();
-                                setSheetState(() {});
-                              },
-                              child: const Text('Fit'),
-                            ),
+                              TextButton(
+                                onPressed: () {
+                                  _fitToWidth();
+                                  setSheetState(() {});
+                                },
+                                child: const Text('Fit Width'),
+                              ),
                           ],
                         ),
                       ),
@@ -4876,6 +5179,14 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                             },
                           ),
                           ActionChip(
+                            avatar: Icon(LucideIcons.pointer, size: 15, color: c.sky),
+                            label: const Text('Stylus Shortcuts'),
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              _showStylusShortcutsSheet(themedCtx, c: c);
+                            },
+                          ),
+                          ActionChip(
                             avatar: Icon(LucideIcons.layoutGrid, size: 15, color: c.cyan),
                             label: const Text('Paper & Pages'),
                             onPressed: () {
@@ -4960,7 +5271,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                         selected: _tool == t,
                         onSelected: (_) {
                           setState(() {
-                            _tool = t;
+                            _selectTool(t);
                             _showToolOptions = false;
                           });
                           Navigator.of(sheetCtx).pop();
@@ -5564,7 +5875,7 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                     t != StudyToolType.comment) {
                   _showToolOptions = !_showToolOptions;
                 } else {
-                  _tool = t;
+                  _selectTool(t);
                   _showToolOptions = false;
                   if (t != StudyToolType.lasso) {
                     _selectedStrokeIds.clear();
@@ -5573,73 +5884,80 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
                 }
               });
             },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: EdgeInsets.symmetric(
-                horizontal: isVertical ? (compact ? 6 : 8) : (compact ? 7 : 9),
-                vertical: isVertical ? (compact ? 5.5 : 7) : (compact ? 5 : 6.5),
-              ),
-              decoration: BoxDecoration(
-                color: isSelected ? c.accentSoft : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: isSelected
-                      ? c.accent.withValues(alpha: 0.45)
-                      : Colors.transparent,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (t == StudyToolType.ballpointPen)
-                    MindToolIcon(
-                      kind: 'fountain',
-                      size: 17,
-                      color: isSelected ? c.accent : c.textSecondary,
-                      active: isSelected,
-                    )
-                  else if (t == StudyToolType.pencil)
-                    MindToolIcon(
-                      kind: 'pencil',
-                      size: 17,
-                      color: isSelected ? c.accent : c.textSecondary,
-                      active: isSelected,
-                    )
-                  else if (t == StudyToolType.highlighter)
-                    MindToolIcon(
-                      kind: 'highlighter',
-                      size: 17,
-                      color: isSelected ? c.accent : c.textSecondary,
-                      active: isSelected,
-                    )
-                  else if (t == StudyToolType.eraser)
-                    MindToolIcon(
-                      kind: 'eraser',
-                      size: 17,
-                      color: isSelected ? c.accent : c.textSecondary,
-                      active: isSelected,
-                    )
-                  else
-                    Icon(
-                      t.icon,
-                      size: 16,
-                      color: isSelected ? c.accent : c.textSecondary,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isVertical ? (compact ? 7 : 9) : (compact ? 8 : 10),
+                    vertical: isVertical ? (compact ? 6.5 : 8) : (compact ? 6 : 7.5),
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? c.accent.withValues(alpha: 0.22)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: isSelected
+                          ? c.accent.withValues(alpha: 0.65)
+                          : Colors.transparent,
                     ),
-                  if (dotColor != null) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.35),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (t == StudyToolType.ballpointPen)
+                        MindToolIcon(
+                          kind: 'fountain',
+                          size: 17,
+                          color: isSelected ? c.accent : c.textSecondary,
+                          active: isSelected,
+                        )
+                      else if (t == StudyToolType.pencil)
+                        MindToolIcon(
+                          kind: 'pencil',
+                          size: 17,
+                          color: isSelected ? c.accent : c.textSecondary,
+                          active: isSelected,
+                        )
+                      else if (t == StudyToolType.highlighter)
+                        MindToolIcon(
+                          kind: 'highlighter',
+                          size: 17,
+                          color: isSelected ? c.accent : c.textSecondary,
+                          active: isSelected,
+                        )
+                      else if (t == StudyToolType.eraser)
+                        MindToolIcon(
+                          kind: 'eraser',
+                          size: 17,
+                          color: isSelected ? c.accent : c.textSecondary,
+                          active: isSelected,
+                        )
+                      else
+                        Icon(
+                          t.icon,
+                          size: 16,
+                          color: isSelected ? c.accent : c.textSecondary,
                         ),
-                      ),
-                    ),
-                  ],
-                ],
+                      if (dotColor != null) ...[
+                        const SizedBox(width: 4),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: dotColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -5941,6 +6259,100 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
     );
   }
 
+  void _showStylusShortcutsSheet(
+    BuildContext themedCtx, {
+    required FinanceColors c,
+  }) {
+    showMindModalSheet<void>(
+      themedCtx,
+      builder: (_) => StatefulBuilder(
+        builder: (_, setSheet) => FinanceModalSheet(
+          title: 'Active Stylus Shortcuts',
+          titleLeading: Icon(LucideIcons.pointer, size: 18, color: c.sky),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Enable Stylus Shortcuts'),
+                subtitle: const Text(
+                  'Works with side/barrel button presses and quick double/triple taps',
+                ),
+                value: _stylusPrefs.enabled,
+                onChanged: (v) {
+                  final next = _stylusPrefs.copyWith(enabled: v);
+                  setState(() => _stylusPrefs = next);
+                  setSheet(() {});
+                  unawaited(StylusShortcutPrefs.save(next));
+                },
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'DOUBLE-CLICK / DOUBLE-TAP',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: c.textTertiary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: StylusShortcutAction.values.map((action) {
+                  final selected = _stylusPrefs.doubleClickAction == action;
+                  return ChoiceChip(
+                    avatar: Icon(action.icon, size: 14),
+                    label: Text(action.label),
+                    selected: selected,
+                    onSelected: (_) {
+                      final next =
+                          _stylusPrefs.copyWith(doubleClickAction: action);
+                      setState(() => _stylusPrefs = next);
+                      setSheet(() {});
+                      unawaited(StylusShortcutPrefs.save(next));
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'TRIPLE-CLICK / TRIPLE-TAP',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: c.textTertiary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: StylusShortcutAction.values.map((action) {
+                  final selected = _stylusPrefs.tripleClickAction == action;
+                  return ChoiceChip(
+                    avatar: Icon(action.icon, size: 14),
+                    label: Text(action.label),
+                    selected: selected,
+                    onSelected: (_) {
+                      final next =
+                          _stylusPrefs.copyWith(tripleClickAction: action);
+                      setState(() => _stylusPrefs = next);
+                      setSheet(() {});
+                      unawaited(StylusShortcutPrefs.save(next));
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _toolIconBtn({
     required FinanceColors c,
     required IconData icon,
@@ -5956,12 +6368,16 @@ class _StudyCanvasScreenState extends ConsumerState<StudyCanvasScreen>
         message: label,
         child: TdPressable(
           onTap: enabled ? onTap : null,
-          child: Padding(
-            padding: const EdgeInsets.all(7),
-            child: Icon(
-              icon,
-              size: 17,
-              color: enabled ? c.textPrimary : c.textTertiary.withValues(alpha: 0.4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Center(
+              child: Icon(
+                icon,
+                size: 17,
+                color: enabled
+                    ? c.textPrimary
+                    : c.textTertiary.withValues(alpha: 0.4),
+              ),
             ),
           ),
         ),

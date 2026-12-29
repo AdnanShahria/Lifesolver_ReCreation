@@ -8,6 +8,7 @@ import { VerifyOtpPage } from './VerifyOtpPage';
 import { ForgotPasswordPage } from './ForgotPasswordPage';
 import { ResetPasswordPage } from './ResetPasswordPage';
 import { GoogleAuthButton } from './GoogleAuthButton';
+import { PasskeyManagerCard, PasskeyUnlockRow } from './PasskeyCard';
 import { AuthField, AuthStatusAlert } from './AuthShell';
 import { AuthCardHeader } from './AuthCardHeader';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
@@ -392,6 +393,10 @@ export const AuthPage: React.FC = () => {
               </button>
             </div>
 
+            <div className="mt-5">
+              <PasskeyManagerCard />
+            </div>
+
             <div className="mt-5 pt-4 border-t border-separator-border flex items-center justify-between text-caption-1-semibold">
               <LinkButton
                 type="button"
@@ -563,6 +568,14 @@ export const AuthPage: React.FC = () => {
                         disabled={loginLoading}
                         loading={googleLoading}
                         label="Continue with Google"
+                      />
+
+                      <PasskeyUnlockRow
+                        email={loginEmail}
+                        disabled={loginLoading || googleLoading}
+                        onSuccess={handleAuthSuccess}
+                        onOfflineContinue={() => navigate('/mind')}
+                        onError={(msg) => setLoginError(msg)}
                       />
 
                       <div className="text-center text-body-2-regular text-text-secondary pt-1">

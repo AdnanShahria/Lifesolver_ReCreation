@@ -1,19 +1,21 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// True frosted glassmorphic surface tuned to look crisp & translucent even
-/// over bright white PDF pages as well as dark Cyber-Noir studio surrounds.
+/// True frosted glassmorphic surface tuned to feel like a flagship Samsung
+/// Notes / DeX floating toolbar: crisp translucent glass over bright PDF
+/// pages and dark studio surrounds alike, keeping canvas chrome quiet.
 class GlassmorphicToolbarSurface extends StatelessWidget {
   const GlassmorphicToolbarSurface({
     super.key,
     required this.child,
     required this.isDark,
-    this.borderRadius = 24,
-    this.padding = const EdgeInsets.all(6),
-    this.blurSigma = 24,
+    this.borderRadius = 22,
+    this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+    this.blurSigma = 20,
     this.accentBorderColor,
   });
 
@@ -38,42 +40,44 @@ class GlassmorphicToolbarSurface extends StatelessWidget {
             borderRadius: radius,
             gradient: isDark
                 ? LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
                     colors: [
-                      const Color(0xFF1E2230).withValues(alpha: 0.50),
-                      const Color(0xFF0E1018).withValues(alpha: 0.36),
+                      const Color(0xFF232736).withValues(alpha: 0.72),
+                      const Color(0xFF141722).withValues(alpha: 0.64),
                     ],
                   )
                 : LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
                     colors: [
-                      Colors.white.withValues(alpha: 0.58),
-                      const Color(0xFFE2E8F0).withValues(alpha: 0.34),
+                      Colors.white.withValues(alpha: 0.84),
+                      const Color(0xFFF1F5F9).withValues(alpha: 0.72),
                     ],
                   ),
             border: Border.all(
               color: accentBorderColor ??
                   (isDark
-                      ? Colors.white.withValues(alpha: 0.24)
-                      : Colors.white.withValues(alpha: 0.78)),
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : const Color(0xFF0F172A).withValues(alpha: 0.10)),
               width: 1.0,
             ),
             boxShadow: [
               BoxShadow(
                 color: isDark
-                    ? Colors.black.withValues(alpha: 0.36)
-                    : const Color(0x1F0F172A),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
+                    ? Colors.black.withValues(alpha: 0.42)
+                    : const Color(0x1A0F172A),
+                blurRadius: 22,
+                spreadRadius: -2,
+                offset: const Offset(0, 8),
               ),
-              if (!isDark)
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 6,
-                  offset: const Offset(0, 1),
-                ),
+              BoxShadow(
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.20)
+                    : Colors.black.withValues(alpha: 0.05),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
             ],
           ),
           child: child,
@@ -553,5 +557,410 @@ class _MeasuredSizeBoxState extends State<_MeasuredSizeBox> {
   @override
   Widget build(BuildContext context) {
     return KeyedSubtree(key: _key, child: widget.child);
+  }
+}
+
+/// Quiet hairline divider matching Samsung Notes single-row toolbar strips.
+class SamsungToolbarHairlineDivider extends StatelessWidget {
+  const SamsungToolbarHairlineDivider({
+    super.key,
+    required this.isDark,
+    this.vertical = true,
+    this.length = 22.0,
+    this.margin = const EdgeInsets.symmetric(horizontal: 6),
+  });
+
+  final bool isDark;
+  final bool vertical;
+  final double length;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : const Color(0xFF0F172A).withValues(alpha: 0.12);
+    return Container(
+      width: vertical ? 1.0 : length,
+      height: vertical ? length : 1.0,
+      margin: margin,
+      color: color,
+    );
+  }
+}
+
+/// Descriptor for a quick tool slot in [SamsungRadialToolWheel].
+class SamsungWheelToolItem {
+  const SamsungWheelToolItem({
+    required this.id,
+    required this.label,
+    required this.icon,
+    this.color,
+  });
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final Color? color;
+}
+
+/// Floating Samsung Notes-style translucent Radial Color & Tool Wheel.
+///
+/// - Draggable anywhere over the canvas (clamped to viewport).
+/// - Outer ring: curated circular color swatches + custom picker dot.
+/// - Inner ring: quick tool buttons (Pen, Highlighter, Eraser, Lasso).
+/// - Center hub: active nib color preview (tap to close wheel).
+class SamsungRadialToolWheel extends StatefulWidget {
+  const SamsungRadialToolWheel({
+    super.key,
+    required this.isDark,
+    required this.colors,
+    required this.activeColor,
+    required this.tools,
+    required this.activeToolId,
+    required this.accentColor,
+    required this.onSelectColor,
+    required this.onSelectTool,
+    required this.onCustomColorTap,
+    required this.onClose,
+    this.diameter = 216.0,
+  });
+
+  final bool isDark;
+  final List<Color> colors;
+  final Color activeColor;
+  final List<SamsungWheelToolItem> tools;
+  final String activeToolId;
+  final Color accentColor;
+  final ValueChanged<Color> onSelectColor;
+  final ValueChanged<String> onSelectTool;
+  final VoidCallback onCustomColorTap;
+  final VoidCallback onClose;
+  final double diameter;
+
+  @override
+  State<SamsungRadialToolWheel> createState() => _SamsungRadialToolWheelState();
+}
+
+class _SamsungRadialToolWheelState extends State<SamsungRadialToolWheel> {
+  Offset? _position;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = widget.diameter;
+    final half = size / 2;
+    final outerRadius = size * 0.37;
+    final innerRadius = size * 0.195;
+    final swatchSize = 24.0;
+    final toolSlotCount = widget.tools.length;
+
+    // Outer ring slots: curated colors + 1 rainbow custom color dot.
+    final totalOuterSlots = widget.colors.length + 1;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final vw = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final vh = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+
+        final defaultPos = Offset(
+          (vw - size - 18).clamp(8.0, math.max(8.0, vw - size - 8.0)),
+          (vh * 0.5 - half).clamp(56.0, math.max(56.0, vh - size - 16.0)),
+        );
+        final rawPos = _position ?? defaultPos;
+        final clamped = Offset(
+          rawPos.dx.clamp(8.0, math.max(8.0, vw - size - 8.0)),
+          rawPos.dy.clamp(48.0, math.max(48.0, vh - size - 12.0)),
+        );
+
+        final activeTool = widget.tools.firstWhere(
+          (t) => t.id == widget.activeToolId,
+          orElse: () => widget.tools.first,
+        );
+
+        return Stack(
+          children: [
+            Positioned(
+              left: clamped.dx,
+              top: clamped.dy,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: (details) {
+                  final next = clamped + details.delta;
+                  setState(() {
+                    _position = Offset(
+                      next.dx.clamp(8.0, math.max(8.0, vw - size - 8.0)),
+                      next.dy.clamp(48.0, math.max(48.0, vh - size - 12.0)),
+                    );
+                  });
+                },
+                child: ClipOval(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Container(
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: widget.isDark
+                            ? RadialGradient(
+                                colors: [
+                                  const Color(0xFF1E2232).withValues(alpha: 0.84),
+                                  const Color(0xFF0E1019).withValues(alpha: 0.78),
+                                ],
+                              )
+                            : RadialGradient(
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.90),
+                                  const Color(0xFFE9EFF6).withValues(alpha: 0.82),
+                                ],
+                              ),
+                        border: Border.all(
+                          color: widget.isDark
+                              ? Colors.white.withValues(alpha: 0.16)
+                              : const Color(0xFF0F172A).withValues(alpha: 0.10),
+                          width: 1.0,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black
+                                .withValues(alpha: widget.isDark ? 0.45 : 0.16),
+                            blurRadius: 24,
+                            spreadRadius: -2,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Subtle concentric separator ring between color & tool rings
+                          Container(
+                            width: size * 0.56,
+                            height: size * 0.56,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: widget.isDark
+                                    ? Colors.white.withValues(alpha: 0.09)
+                                    : const Color(0xFF0F172A)
+                                        .withValues(alpha: 0.08),
+                                width: 1.0,
+                              ),
+                            ),
+                          ),
+
+                          // Outer ring: circular color swatches
+                          for (int i = 0; i < totalOuterSlots; i++)
+                            Builder(
+                              builder: (_) {
+                                final angle = -math.pi / 2 +
+                                    (2 * math.pi * i) / totalOuterSlots;
+                                final cx =
+                                    half + outerRadius * math.cos(angle);
+                                final cy =
+                                    half + outerRadius * math.sin(angle);
+                                final isCustom = i == widget.colors.length;
+                                if (isCustom) {
+                                  return Positioned(
+                                    left: cx - swatchSize / 2,
+                                    top: cy - swatchSize / 2,
+                                    child: Tooltip(
+                                      message: 'More Colors & Size',
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          widget.onCustomColorTap();
+                                        },
+                                        child: Container(
+                                          width: swatchSize,
+                                          height: swatchSize,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            gradient: const SweepGradient(
+                                              colors: [
+                                                Color(0xFFEF4444),
+                                                Color(0xFFF59E0B),
+                                                Color(0xFF10B981),
+                                                Color(0xFF06B6D4),
+                                                Color(0xFF6366F1),
+                                                Color(0xFFEC4899),
+                                                Color(0xFFEF4444),
+                                              ],
+                                            ),
+                                            border: Border.all(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.7),
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.add,
+                                            size: 13,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+
+                                final color = widget.colors[i];
+                                final isActive = widget.activeColor.toARGB32() ==
+                                    color.toARGB32();
+                                final dim = isActive ? swatchSize + 5 : swatchSize;
+                                return Positioned(
+                                  left: cx - dim / 2,
+                                  top: cy - dim / 2,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      widget.onSelectColor(color);
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 140),
+                                      width: dim,
+                                      height: dim,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: color,
+                                        border: Border.all(
+                                          color: isActive
+                                              ? (widget.isDark
+                                                  ? Colors.white
+                                                  : widget.accentColor)
+                                              : Colors.white
+                                                  .withValues(alpha: 0.25),
+                                          width: isActive ? 2.4 : 1.0,
+                                        ),
+                                        boxShadow: isActive
+                                            ? [
+                                                BoxShadow(
+                                                  color: color.withValues(
+                                                    alpha: 0.55,
+                                                  ),
+                                                  blurRadius: 8,
+                                                ),
+                                              ]
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+
+                          // Inner ring: quick tool buttons
+                          for (int i = 0; i < toolSlotCount; i++)
+                            Builder(
+                              builder: (_) {
+                                final tool = widget.tools[i];
+                                final isActive = tool.id == widget.activeToolId;
+                                final angle = -math.pi / 2 +
+                                    (2 * math.pi * i) / toolSlotCount;
+                                final cx =
+                                    half + innerRadius * math.cos(angle);
+                                final cy =
+                                    half + innerRadius * math.sin(angle);
+                                return Positioned(
+                                  left: cx - 18,
+                                  top: cy - 18,
+                                  child: Tooltip(
+                                    message: tool.label,
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        widget.onSelectTool(tool.id);
+                                      },
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 140),
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: isActive
+                                              ? widget.accentColor
+                                                  .withValues(alpha: 0.24)
+                                              : Colors.transparent,
+                                          border: isActive
+                                              ? Border.all(
+                                                  color: widget.accentColor
+                                                      .withValues(alpha: 0.65),
+                                                  width: 1.2,
+                                                )
+                                              : null,
+                                        ),
+                                        child: Icon(
+                                          tool.icon,
+                                          size: 16,
+                                          color: isActive
+                                              ? widget.accentColor
+                                              : (widget.isDark
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.80)
+                                                  : const Color(0xFF334155)),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+
+                          // Center hub: active nib preview (tap to close)
+                          Tooltip(
+                            message: 'Close Radial Wheel',
+                            child: GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                widget.onClose();
+                              },
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: widget.isDark
+                                      ? const Color(0xFF0F121D)
+                                      : Colors.white,
+                                  border: Border.all(
+                                    color: widget.activeColor
+                                        .withValues(alpha: 0.85),
+                                    width: 2.2,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: widget.activeColor
+                                          .withValues(alpha: 0.35),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: Icon(
+                                    activeTool.icon,
+                                    size: 15,
+                                    color: widget.activeColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 }

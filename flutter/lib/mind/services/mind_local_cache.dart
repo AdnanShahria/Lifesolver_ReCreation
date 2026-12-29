@@ -5,6 +5,72 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models/flashcard.dart';
+import '../models/mcq_item.dart';
+import '../models/note_folder.dart';
+import '../models/note_item.dart';
+
+/// Honest local-first sync state surfaced to UI without blocking the user.
+enum MindSyncStatus {
+  synced,
+  pendingSync,
+  offline,
+  localOnly,
+}
+
+/// Durable pending mutation entry queued when the remote backend is unreachable,
+/// offline, or returns an error.
+class PendingSyncOp {
+  PendingSyncOp({
+    required this.id,
+    required this.entity,
+    required this.action,
+    this.targetId,
+    this.payload,
+    required this.createdAtMs,
+    this.retries = 0,
+    this.lastError,
+  });
+
+  final String id;
+  /// 'note' | 'folder' | 'flashcard' | 'mcq'
+  final String entity;
+  /// 'create' | 'update' | 'delete' | 'batch' | 'emptyTrash' | 'review' | 'attempt'
+  final String action;
+  String? targetId;
+  final Map<String, dynamic>? payload;
+  final int createdAtMs;
+  int retries;
+  String? lastError;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'entity': entity,
+        'action': action,
+        if (targetId != null) 'targetId': targetId,
+        if (payload != null) 'payload': payload,
+        'createdAtMs': createdAtMs,
+        'retries': retries,
+        if (lastError != null) 'lastError': lastError,
+      };
+
+  factory PendingSyncOp.fromJson(Map<String, dynamic> json) {
+    return PendingSyncOp(
+      id: json['id']?.toString() ?? '',
+      entity: json['entity']?.toString() ?? 'note',
+      action: json['action']?.toString() ?? 'update',
+      targetId: json['targetId']?.toString(),
+      payload: json['payload'] is Map
+          ? Map<String, dynamic>.from(json['payload'] as Map)
+          : null,
+      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch,
+      retries: (json['retries'] as num?)?.toInt() ?? 0,
+      lastError: json['lastError']?.toString(),
+    );
+  }
+}
+
 /// Persistent background upload entry for PDFs, rasterized pages, and thumbnails.
 class PendingMediaUpload {
   PendingMediaUpload({
@@ -71,8 +137,398 @@ class MindLocalCache {
   MindLocalCache._();
 
   static const String localMediaPrefix = 'local://';
+  static const String localIdPrefix = 'local_';
   static const int cloudCanvasMaxBytes = 900000;
   static const int maxPdfUploadBytes = 20 * 1024 * 1024;
+
+  static bool isLocalOnlyId(String? id) =>
+      id != null && id.startsWith(localIdPrefix);
+
+  static String generateLocalId([String prefix = 'item']) {
+    final ts = DateTime.now().microsecondsSinceEpoch;
+    return '$localIdPrefix${prefix}_$ts';
+  }
+
+  /// Atomic durable write: writes to a temporary sibling file with `flush: true`
+  /// then renames into place so crashes/kills never corrupt JSON vault files.
+  static Future<void> _writeStringAtomic(File target, String content) async {
+    final tmp = File('${target.path}.tmp');
+    await tmp.writeAsString(content, flush: true);
+    try {
+      await tmp.rename(target.path);
+    } catch (_) {
+      // Fallback on platforms where rename over existing fails
+      await target.writeAsString(content, flush: true);
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+    }
+  }
+
+  static Future<Directory?> _vaultDir(String? ownerId) async {
+    if (kIsWeb) return null;
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final safeOwner =
+          _sanitizeKey(ownerId?.isNotEmpty == true ? ownerId! : 'local');
+      final dir = Directory('${docs.path}/study_vault/vault/$safeOwner');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return dir;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<File?> _vaultFile(String? ownerId, String name) async {
+    final dir = await _vaultDir(ownerId);
+    if (dir == null) return null;
+    return File('${dir.path}/$name');
+  }
+
+  // ── Model Serializers (avoids editing immutable model files) ─────
+
+  static Map<String, dynamic> noteToJson(NoteItem n) => {
+        'id': n.id,
+        'folderId': n.folderId,
+        'title': n.title,
+        'content': n.content,
+        'noteType': n.noteType.apiValue,
+        'checklist': n.checklist.map((e) => e.toJson()).toList(),
+        if (n.canvasData != null) 'canvasData': n.canvasData,
+        'paperPattern': n.paperPattern.apiValue,
+        'paperColor': n.paperColor,
+        'studySubject': n.studySubject,
+        'aiSummary': n.aiSummary,
+        'markedSnippet': n.markedSnippet,
+        'tags': n.tags,
+        'isPinned': n.isPinned,
+        'isFavorite': n.isFavorite,
+        'isImportant': n.isImportant,
+        'color': n.color.key,
+        'isArchived': n.isArchived,
+        'isTrashed': n.isTrashed,
+        'openCount': n.openCount,
+        'lastOpenedAt': n.lastOpenedAt,
+        'updatedAt': n.updatedAt,
+        'createdAt': n.createdAt,
+      };
+
+  static Map<String, dynamic> folderToJson(NoteFolder f) => {
+        'id': f.id,
+        'name': f.name,
+        'parentFolderId': f.parentFolderId,
+        'color': f.color,
+        'icon': f.icon,
+        'orderIndex': f.orderIndex,
+        'isCollapsed': f.isCollapsed,
+        'noteCount': f.noteCount,
+        'mcqCount': f.mcqCount,
+        'createdAt': f.createdAt,
+      };
+
+  static Map<String, dynamic> flashcardToJson(FlashcardItem c) => {
+        'id': c.id,
+        'front': c.front,
+        'back': c.back,
+        'deckName': c.deckName,
+        'repetitions': c.repetitions,
+        'interval': c.interval,
+        'easeFactor': c.easeFactor,
+        'nextReviewDate': c.nextReviewDate,
+        'noteId': c.noteId,
+        'isDue': c.isDue,
+        'createdAt': c.createdAt,
+      };
+
+  // ── Durable Local Vault CRUD ─────────────────────────────────────
+
+  static Future<List<NoteItem>> loadVaultNotes(String? ownerId) async {
+    try {
+      final file = await _vaultFile(ownerId, 'notes.json');
+      if (file == null || !await file.exists()) return [];
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => NoteItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> saveVaultNotes(
+    String? ownerId,
+    List<NoteItem> notes,
+  ) async {
+    try {
+      final file = await _vaultFile(ownerId, 'notes.json');
+      if (file == null) return;
+      await _writeStringAtomic(
+        file,
+        jsonEncode(notes.map(noteToJson).toList()),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> upsertVaultNote(String? ownerId, NoteItem note) async {
+    final current = await loadVaultNotes(ownerId);
+    final idx = current.indexWhere((n) => n.id == note.id);
+    if (idx >= 0) {
+      current[idx] = note;
+    } else {
+      current.insert(0, note);
+    }
+    await saveVaultNotes(ownerId, current);
+  }
+
+  static Future<void> deleteVaultNote(String? ownerId, String id) async {
+    final current = await loadVaultNotes(ownerId);
+    current.removeWhere((n) => n.id == id);
+    await saveVaultNotes(ownerId, current);
+  }
+
+  static Future<List<NoteFolder>> loadVaultFolders(String? ownerId) async {
+    try {
+      final file = await _vaultFile(ownerId, 'folders.json');
+      if (file == null || !await file.exists()) return [];
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => NoteFolder.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> saveVaultFolders(
+    String? ownerId,
+    List<NoteFolder> folders,
+  ) async {
+    try {
+      final file = await _vaultFile(ownerId, 'folders.json');
+      if (file == null) return;
+      await _writeStringAtomic(
+        file,
+        jsonEncode(folders.map(folderToJson).toList()),
+      );
+    } catch (_) {}
+  }
+
+  static Future<List<FlashcardItem>> loadVaultFlashcards(
+    String? ownerId,
+  ) async {
+    try {
+      final file = await _vaultFile(ownerId, 'flashcards.json');
+      if (file == null || !await file.exists()) return [];
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => FlashcardItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> saveVaultFlashcards(
+    String? ownerId,
+    List<FlashcardItem> cards,
+  ) async {
+    try {
+      final file = await _vaultFile(ownerId, 'flashcards.json');
+      if (file == null) return;
+      await _writeStringAtomic(
+        file,
+        jsonEncode(cards.map(flashcardToJson).toList()),
+      );
+    } catch (_) {}
+  }
+
+  static Future<List<McqItem>> loadVaultMcqs(String? ownerId) async {
+    try {
+      final file = await _vaultFile(ownerId, 'mcqs.json');
+      if (file == null || !await file.exists()) return [];
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => McqItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> saveVaultMcqs(
+    String? ownerId,
+    List<McqItem> mcqs,
+  ) async {
+    try {
+      final file = await _vaultFile(ownerId, 'mcqs.json');
+      if (file == null) return;
+      await _writeStringAtomic(
+        file,
+        jsonEncode(mcqs.map((m) => m.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  static Future<List<PendingSyncOp>> loadPendingSyncOps(String? ownerId) async {
+    try {
+      final file = await _vaultFile(ownerId, 'sync_queue.json');
+      if (file == null || !await file.exists()) return [];
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => PendingSyncOp.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> savePendingSyncOps(
+    String? ownerId,
+    List<PendingSyncOp> ops,
+  ) async {
+    try {
+      final file = await _vaultFile(ownerId, 'sync_queue.json');
+      if (file == null) return;
+      await _writeStringAtomic(
+        file,
+        jsonEncode(ops.map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> enqueueSyncOp(
+    String? ownerId, {
+    required String entity,
+    required String action,
+    String? targetId,
+    Map<String, dynamic>? payload,
+  }) async {
+    final ops = await loadPendingSyncOps(ownerId);
+    // Coalesce consecutive updates to the same entity/id
+    if (action == 'update' && targetId != null && payload != null) {
+      final idx = ops.indexWhere(
+        (e) =>
+            e.entity == entity &&
+            e.action == 'update' &&
+            e.targetId == targetId,
+      );
+      if (idx >= 0) {
+        final merged = <String, dynamic>{
+          ...?ops[idx].payload,
+          ...payload,
+        };
+        ops[idx] = PendingSyncOp(
+          id: ops[idx].id,
+          entity: entity,
+          action: action,
+          targetId: targetId,
+          payload: merged,
+          createdAtMs: DateTime.now().millisecondsSinceEpoch,
+          retries: ops[idx].retries,
+        );
+        await savePendingSyncOps(ownerId, ops);
+        return;
+      }
+    }
+    ops.add(
+      PendingSyncOp(
+        id: generateLocalId('op'),
+        entity: entity,
+        action: action,
+        targetId: targetId,
+        payload: payload,
+        createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await savePendingSyncOps(ownerId, ops);
+  }
+
+  /// Export the complete local vault as a portable JSON backup string.
+  static Future<String> exportVaultBackupJson(String? ownerId) async {
+    final notes = await loadVaultNotes(ownerId);
+    final folders = await loadVaultFolders(ownerId);
+    final flashcards = await loadVaultFlashcards(ownerId);
+    final mcqs = await loadVaultMcqs(ownerId);
+    final pendingOps = await loadPendingSyncOps(ownerId);
+    return jsonEncode({
+      'schemaVersion': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'ownerId': ownerId?.isNotEmpty == true ? ownerId : 'local',
+      'notes': notes.map(noteToJson).toList(),
+      'folders': folders.map(folderToJson).toList(),
+      'flashcards': flashcards.map(flashcardToJson).toList(),
+      'mcqs': mcqs.map((m) => m.toJson()).toList(),
+      'pendingSyncOps': pendingOps.map((e) => e.toJson()).toList(),
+    });
+  }
+
+  /// Import/merge a portable JSON backup into the durable local vault.
+  static Future<({int notes, int folders, int flashcards, int mcqs})>
+      importVaultBackupJson(String? ownerId, String jsonString) async {
+    final decoded = jsonDecode(jsonString);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid backup JSON');
+    }
+    final rawNotes = decoded['notes'] as List? ?? const [];
+    final rawFolders = decoded['folders'] as List? ?? const [];
+    final rawCards = decoded['flashcards'] as List? ?? const [];
+    final rawMcqs = decoded['mcqs'] as List? ?? const [];
+
+    final curNotes = {
+      for (final n in await loadVaultNotes(ownerId)) n.id: n,
+    };
+    for (final m in rawNotes.whereType<Map>()) {
+      final item = NoteItem.fromJson(Map<String, dynamic>.from(m));
+      if (item.id.isNotEmpty) curNotes[item.id] = item;
+    }
+    await saveVaultNotes(ownerId, curNotes.values.toList());
+
+    final curFolders = {
+      for (final f in await loadVaultFolders(ownerId)) f.id: f,
+    };
+    for (final m in rawFolders.whereType<Map>()) {
+      final item = NoteFolder.fromJson(Map<String, dynamic>.from(m));
+      if (item.id.isNotEmpty) curFolders[item.id] = item;
+    }
+    await saveVaultFolders(ownerId, curFolders.values.toList());
+
+    final curCards = {
+      for (final c in await loadVaultFlashcards(ownerId)) c.id: c,
+    };
+    for (final m in rawCards.whereType<Map>()) {
+      final item = FlashcardItem.fromJson(Map<String, dynamic>.from(m));
+      if (item.id.isNotEmpty) curCards[item.id] = item;
+    }
+    await saveVaultFlashcards(ownerId, curCards.values.toList());
+
+    final curMcqs = {
+      for (final q in await loadVaultMcqs(ownerId)) q.id: q,
+    };
+    for (final m in rawMcqs.whereType<Map>()) {
+      final item = McqItem.fromJson(Map<String, dynamic>.from(m));
+      if (item.id.isNotEmpty) curMcqs[item.id] = item;
+    }
+    await saveVaultMcqs(ownerId, curMcqs.values.toList());
+
+    return (
+      notes: rawNotes.length,
+      folders: rawFolders.length,
+      flashcards: rawCards.length,
+      mcqs: rawMcqs.length,
+    );
+  }
 
   static String _sanitizeKey(String raw) =>
       raw.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
@@ -201,9 +657,9 @@ class MindLocalCache {
     try {
       final file = await _pendingMediaFile();
       if (file == null) return;
-      await file.writeAsString(
+      await _writeStringAtomic(
+        file,
         jsonEncode(items.map((e) => e.toJson()).toList()),
-        flush: true,
       );
     } catch (_) {}
   }
@@ -284,7 +740,7 @@ class MindLocalCache {
         'savedAtMs': DateTime.now().millisecondsSinceEpoch,
         'pendingCloudSync': pendingCloudSync,
       });
-      await file.writeAsString(payload, flush: true);
+      await _writeStringAtomic(file, payload);
     } catch (_) {
       // Never crash the study canvas on disk error
     }
@@ -317,7 +773,7 @@ class MindLocalCache {
       final dir = await _mediaDir();
       if (dir == null) return;
       final file = File('${dir.path}/${_sanitizeKey(mediaId)}.dat');
-      await file.writeAsString(dataUri, flush: true);
+      await _writeStringAtomic(file, dataUri);
     } catch (_) {}
   }
 

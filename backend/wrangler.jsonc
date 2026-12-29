@@ -43,9 +43,10 @@
     "EMAIL_PROVIDER": "orbitmail",
     "ORBITMAIL_URL": "https://mail.orbitsaas.cloud/api/v1/send",
     "ORBITMAIL_API_URL": "https://mail.orbitsaas.cloud/api",
-    "ORBITMAIL_FROM": "contact@orbitsaas.cloud",
-    "ORBITMAIL_FROM_EMAIL": "contact@orbitsaas.cloud",
+    "ORBITMAIL_FROM": "noreply@orbitsaas.cloud",
+    "ORBITMAIL_FROM_EMAIL": "noreply@orbitsaas.cloud",
     "ORBITMAIL_FROM_NAME": "LifeSolver",
+    "ORBITMAIL_DEFAULT_SENDER_NAME": "lifesolver-r2-2",
     "GMAIL_USER": "adnanshahria2019@gmail.com",
     "GMAIL_FROM_NAME": "LifeSolver",
     "VECTOR_PROVIDER": "vectorize",
@@ -58,7 +59,7 @@
     {
       "binding": "DB",
       "database_name": "lifesolver-d1",
-      "database_id": "e8e10bd0-7d62-4f4d-a775-5d488b21a0b8",
+      "database_id": "3a6e2f54-9655-4e0f-aa31-756707dfbd34",
       "migrations_dir": "../database/migrations"
     }
   ],
@@ -67,7 +68,7 @@
   "kv_namespaces": [
     {
       "binding": "KV",
-      "id": "57275317c39940e3b23366f6d090d47b"
+      "id": "1430b37caa0047229b3f481c88f7acd2"
     }
   ],
 
@@ -97,7 +98,7 @@
     "producers": [
       {
         "binding": "NOTIFICATION_QUEUE",
-        "queue": "lifesolver-notifications"
+        "queue": "lifesolver-notification-que"
       }
     ]
   },

@@ -1,5 +1,6 @@
 // Core / Auth
 export * from './_core/users';
+export * from './_core/passkeys';
 export * from './_core/settings';
 export * from './_core/otps';
 export * from './_core/subscriptions';

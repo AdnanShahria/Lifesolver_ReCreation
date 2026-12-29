@@ -1,6 +1,6 @@
 {
   "name": "@lifesolver/database",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "private": true,
   "type": "module",
   "main": "./schema/index.ts",
