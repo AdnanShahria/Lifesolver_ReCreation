@@ -18,6 +18,7 @@ import { plannerRouter } from './Planner';
 import { financeRouter } from './Finance';
 import { mindRouter } from './Mind';
 import { focusRouter } from './Focus';
+import { assetsRouter, evaluateAllAssetsNotifications, getPublicAssetShare } from './Assets';
 import { copilotRouter } from './Copilot';
 import { adminRouter } from './Admin/AdminRouter';
 import { settingsRouter } from './Settings/SettingsRouter';
@@ -136,6 +137,7 @@ app.get('/api/system/client-config', (c) => {
       planner: true,
       finance: true,
       mind: true,
+      assets: true,
       orbitmail: Boolean(
         c.env.ORBITMAIL_API_URL || c.env.GMAIL_APP_PASSWORD || c.env.RESEND_API_KEY
       )
@@ -397,6 +399,30 @@ app.get('/api/mind/shared/:token', async (c) => {
   }
 });
 
+// ── Public Expiring Asset Share View (Before authMiddleware) ──
+app.get('/api/assets/shared/:token', async (c) => {
+  try {
+    const token = c.req.param('token')?.trim();
+    if (!token) {
+      return jsonError(c, 'Invalid share token', 'INVALID_TOKEN', 400);
+    }
+
+    const result = await getPublicAssetShare(c.env, token);
+    if (!result.ok) {
+      if (result.reason === 'expired') {
+        return jsonError(c, 'This share link has expired', 'LINK_EXPIRED', 404);
+      }
+      return jsonError(c, 'Shared asset list not found', 'NOT_FOUND', 404);
+    }
+
+    c.header('Cache-Control', 'no-store');
+    return jsonOk(c, result.data);
+  } catch (err) {
+    console.error('GET /api/assets/shared/:token error:', err);
+    return jsonError(c, 'Failed to load shared asset list', 'SHARED_ASSETS_ERROR', 500);
+  }
+});
+
 // ── 8 Core Verticals (Protected) ─────────────────
 
 // 1. Planner (Tasks, Lists, Subtasks, Columns, Folders)
@@ -416,10 +442,8 @@ app.get('/api/health/habits', authMiddleware, subscriptionMiddleware, async (c) 
 // 5. Focus (Pomodoro, Stopwatch, Flowtime, Timers, Stats, Shield & Telemetry)
 app.route('/api/focus', focusRouter);
 
-// 6. Assets (Inventory, Warranties, Vault)
-app.get('/api/assets/inventory', authMiddleware, subscriptionMiddleware, async (c) => {
-  return jsonOk(c, { items: [] });
-});
+// 6. Assets (Inventory, Warranties, Encrypted Vault, Maintenance, Insurance, Claims & Alerts)
+app.route('/api/assets', assetsRouter);
 
 // 7. Network (Contacts, Commitments)
 app.get('/api/network/contacts', authMiddleware, subscriptionMiddleware, async (c) => {
@@ -510,6 +534,7 @@ export default {
     ctx.waitUntil(
       (async () => {
         let overdueActiveTasks: number | null = null;
+        let assetAlertsEval: { usersProcessed: number; alertsCreated: number } | null = null;
         if (env.DB) {
           try {
             const db = getDb(env);
@@ -530,6 +555,18 @@ export default {
               })
             );
           }
+
+          try {
+            assetAlertsEval = await evaluateAllAssetsNotifications(env);
+          } catch (err) {
+            console.warn(
+              JSON.stringify({
+                level: 'warn',
+                event: 'cron_assets_eval_failed',
+                error: err instanceof Error ? err.message : String(err)
+              })
+            );
+          }
         }
 
         console.log(
@@ -539,7 +576,8 @@ export default {
             cron: controller.cron,
             scheduledTime: new Date(controller.scheduledTime).toISOString(),
             environment: env.ENVIRONMENT || 'production',
-            overdueActiveTasks
+            overdueActiveTasks,
+            assetAlertsEval
           })
         );
       })()

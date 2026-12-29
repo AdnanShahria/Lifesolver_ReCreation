@@ -24,6 +24,15 @@ function isElementVisible(el: Element | null): el is HTMLElement {
   return rect.width > 4 && rect.height > 4;
 }
 
+function isRectInViewport(rect: DOMRect, margin = 72): boolean {
+  return (
+    rect.top >= margin &&
+    rect.bottom <= window.innerHeight - margin &&
+    rect.left >= 0 &&
+    rect.right <= window.innerWidth
+  );
+}
+
 export const TourOverlay: React.FC = () => {
   const { language } = useLanguage();
   const {
@@ -43,7 +52,7 @@ export const TourOverlay: React.FC = () => {
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
   });
 
-  // Measure target element & keep it scrolled nicely into view
+  // Measure target element immediately & scroll only when actually out of view
   useLayoutEffect(() => {
     if (!isTourOpen || !currentStep) {
       setTargetRect(null);
@@ -51,7 +60,10 @@ export const TourOverlay: React.FC = () => {
     }
 
     const measure = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setViewport({ w: vw, h: vh });
+
       if (!currentStep.target || currentStep.placement === 'center') {
         setTargetRect(null);
         return;
@@ -62,35 +74,38 @@ export const TourOverlay: React.FC = () => {
         return;
       }
       const r = el.getBoundingClientRect();
-      const pad = 6;
+      const pad = 8;
       setTargetRect({
         top: Math.max(4, r.top - pad),
         left: Math.max(4, r.left - pad),
-        width: Math.min(window.innerWidth - 8, r.width + pad * 2),
-        height: Math.min(window.innerHeight - 8, r.height + pad * 2),
+        width: Math.min(vw - 8, r.width + pad * 2),
+        height: Math.min(vh - 8, r.height + pad * 2),
       });
     };
 
     if (currentStep.target && currentStep.placement !== 'center') {
       const el = document.querySelector(currentStep.target);
       if (isElementVisible(el)) {
-        try {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-        } catch {
-          // ignore
+        const r = el.getBoundingClientRect();
+        if (!isRectInViewport(r)) {
+          try {
+            el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+          } catch {
+            // ignore
+          }
         }
       }
     }
 
     measure();
-    const t1 = window.setTimeout(measure, 180);
-    const t2 = window.setTimeout(measure, 420);
+    const raf = window.requestAnimationFrame(measure);
+    const t1 = window.setTimeout(measure, 120);
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
 
     return () => {
+      window.cancelAnimationFrame(raf);
       window.clearTimeout(t1);
-      window.clearTimeout(t2);
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
@@ -131,7 +146,7 @@ export const TourOverlay: React.FC = () => {
         ? 'পরবর্তী'
         : 'Next';
 
-  // Compute smart clamped tooltip position
+  // Compute smart clamped tooltip position so it never obscures the spotlight target
   const cardW = Math.min(CARD_WIDTH, viewport.w - CARD_PADDING * 2);
   const estCardH = 215;
 
@@ -147,29 +162,30 @@ export const TourOverlay: React.FC = () => {
     };
   } else {
     const pref = currentStep.placement ?? 'bottom';
-    let top = targetRect.top + targetRect.height + 14;
+    const gap = 16;
+    let top = targetRect.top + targetRect.height + gap;
     let left = targetRect.left + targetRect.width / 2 - cardW / 2;
 
     if (pref === 'right') {
-      left = targetRect.left + targetRect.width + 14;
+      left = targetRect.left + targetRect.width + gap;
       top = targetRect.top + targetRect.height / 2 - estCardH / 2;
       if (left + cardW > viewport.w - CARD_PADDING) {
-        left = Math.max(CARD_PADDING, targetRect.left - cardW - 14);
+        left = Math.max(CARD_PADDING, targetRect.left - cardW - gap);
       }
     } else if (pref === 'left') {
-      left = targetRect.left - cardW - 14;
+      left = targetRect.left - cardW - gap;
       top = targetRect.top + targetRect.height / 2 - estCardH / 2;
       if (left < CARD_PADDING) {
-        left = Math.min(viewport.w - cardW - CARD_PADDING, targetRect.left + targetRect.width + 14);
+        left = Math.min(viewport.w - cardW - CARD_PADDING, targetRect.left + targetRect.width + gap);
       }
     } else if (pref === 'top') {
-      top = targetRect.top - estCardH - 14;
+      top = targetRect.top - estCardH - gap;
       if (top < CARD_PADDING) {
-        top = targetRect.top + targetRect.height + 14;
+        top = targetRect.top + targetRect.height + gap;
       }
     } else {
       if (top + estCardH > viewport.h - CARD_PADDING) {
-        top = Math.max(CARD_PADDING, targetRect.top - estCardH - 14);
+        top = Math.max(CARD_PADDING, targetRect.top - estCardH - gap);
       }
     }
 
@@ -185,46 +201,75 @@ export const TourOverlay: React.FC = () => {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="fixed inset-0 z-[120] pointer-events-none"
+        className="fixed inset-0 z-120 pointer-events-none"
       >
-        {/* Subtle dim backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          onClick={skipTour}
-          className="fixed inset-0 bg-black/45 backdrop-blur-[1px] pointer-events-auto"
-        />
+        {/*
+          TRUE SVG SPOTLIGHT MASK:
+          Dims EVERYTHING around the target with a crisp dark veil while cutting out
+          an unobstructed 100%-bright hole straight over the focused element!
+        */}
+        <svg
+          aria-hidden="true"
+          className="fixed inset-0 w-full h-full pointer-events-none"
+          width={viewport.w}
+          height={viewport.h}
+        >
+          <defs>
+            <mask id="ls-tour-spotlight-mask">
+              <rect x={0} y={0} width="100%" height="100%" fill="white" />
+              {targetRect && (
+                <rect
+                  x={targetRect.left}
+                  y={targetRect.top}
+                  width={targetRect.width}
+                  height={targetRect.height}
+                  rx={16}
+                  ry={16}
+                  fill="black"
+                  style={{ transition: 'all 220ms cubic-bezier(0.16, 1, 0.3, 1)' }}
+                />
+              )}
+            </mask>
+          </defs>
+          <rect
+            x={0}
+            y={0}
+            width="100%"
+            height="100%"
+            fill="rgba(5, 7, 15, 0.72)"
+            mask="url(#ls-tour-spotlight-mask)"
+            style={{ pointerEvents: 'auto' }}
+            onClick={skipTour}
+          />
+        </svg>
 
-        {/* Animated highlight cutout ring */}
+        {/* Crisp elevated focus ring strictly around the bright cutout */}
         {targetRect && (
           <motion.div
-            key={currentStep.id}
-            initial={{ opacity: 0, scale: 0.96 }}
+            key={`ring-${currentStep.id}`}
+            initial={{ opacity: 0, scale: 0.97 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             style={{
               top: targetRect.top,
               left: targetRect.left,
               width: targetRect.width,
               height: targetRect.height,
-              boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.42), 0 0 0 2px rgba(99, 102, 241, 0.95)',
             }}
-            className="fixed rounded-2xl pointer-events-none transition-all duration-300"
+            className="fixed rounded-2xl pointer-events-none ring-2 ring-cyan-400 shadow-[0_0_0_4px_rgba(34,211,238,0.18),0_0_28px_rgba(99,102,241,0.45)] transition-all duration-200"
           />
         )}
 
         {/* Friendly Guided Card */}
         <motion.div
           key={`card-${currentStep.id}`}
-          initial={{ opacity: 0, y: 12, scale: 0.97 }}
+          initial={{ opacity: 0, y: 10, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 8, scale: 0.97 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          exit={{ opacity: 0, y: 6, scale: 0.97 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           style={cardStyle}
-          className="fixed pointer-events-auto rounded-3xl border border-border-button-default bg-background-primary-default/96 p-5 shadow-2xl backdrop-blur-xl text-text-primary space-y-3.5"
+          className="fixed pointer-events-auto rounded-3xl border border-border-button-default bg-background-primary-default/98 p-5 shadow-2xl text-text-primary space-y-3.5"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">

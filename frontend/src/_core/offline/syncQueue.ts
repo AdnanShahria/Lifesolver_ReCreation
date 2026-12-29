@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createStore, get, set } from 'idb-keyval';
 import { broadcastCrossTab, subscribeCrossTab } from './crossTabSync';
 
-export type SyncDomain = 'planner' | 'mind' | 'finance' | 'focus' | 'profile';
+export type SyncDomain = 'planner' | 'mind' | 'finance' | 'focus' | 'assets' | 'profile';
 
 export interface QueuedMutation {
   id: string;
@@ -79,6 +79,7 @@ export function resolveMutationDomain(endpoint: string): SyncDomain | null {
   if (endpoint.startsWith('/api/mind')) return 'mind';
   if (endpoint.startsWith('/api/finance')) return 'finance';
   if (endpoint.startsWith('/api/focus')) return 'focus';
+  if (endpoint.startsWith('/api/assets')) return 'assets';
   if (endpoint.startsWith('/api/auth/profile')) return 'profile';
   return null;
 }
@@ -96,7 +97,11 @@ export function isOfflineSyncableMutation(method: string, endpoint: string, body
     endpoint.includes('/ai-') ||
     endpoint.includes('/import') ||
     endpoint.includes('/seed') ||
-    endpoint.includes('/orbitmail')
+    endpoint.includes('/orbitmail') ||
+    endpoint.includes('/ocr') ||
+    endpoint.includes('/recalls/check') ||
+    endpoint.includes('/barcode/lookup') ||
+    endpoint.includes('/send-digest')
   ) {
     return false;
   }
@@ -183,6 +188,47 @@ export function buildOptimisticOfflineResponse(
         listId: (payload.listId as string | undefined) ?? undefined,
         tags: Array.isArray(payload.tags) ? payload.tags : [],
         subtasks: Array.isArray(payload.subtasks) ? payload.subtasks : [],
+        createdAt: now,
+        updatedAt: now
+      },
+      offlineQueued: true
+    };
+  }
+
+  if (endpoint.startsWith('/api/assets/inventory')) {
+    return {
+      item: {
+        id: tempId,
+        assetTag: (payload.assetTag as string | null) ?? 'OFFLINE',
+        locationId: (payload.locationId as string | null) ?? null,
+        parentItemId: (payload.parentItemId as string | null) ?? null,
+        isKit: Boolean(payload.isKit),
+        itemName: (payload.itemName as string | undefined) || 'Offline Asset',
+        brand: (payload.brand as string | null) ?? null,
+        modelNumber: (payload.modelNumber as string | null) ?? null,
+        serialNumber: (payload.serialNumber as string | null) ?? null,
+        barcode: (payload.barcode as string | null) ?? null,
+        category: (payload.category as string | undefined) || 'Other',
+        labels: Array.isArray(payload.labels) ? payload.labels : [],
+        customFields: Array.isArray(payload.customFields) ? payload.customFields : [],
+        quantity: Number(payload.quantity ?? 1),
+        minQuantity: Number(payload.minQuantity ?? 0),
+        isConsumable: Boolean(payload.isConsumable),
+        cost: payload.cost != null ? Number(payload.cost) : null,
+        currentValue: payload.currentValue != null ? Number(payload.currentValue) : null,
+        estimatedValue: Number(payload.currentValue ?? payload.cost ?? 0),
+        currency: (payload.currency as string | undefined) || 'BDT',
+        condition: (payload.condition as string | undefined) || 'good',
+        status: (payload.status as string | undefined) || 'active',
+        isInsured: Boolean(payload.isInsured),
+        isFavorite: Boolean(payload.isFavorite),
+        isLowStock: false,
+        recallStatus: (payload.recallStatus as string | undefined) || 'none',
+        purchaseDate: (payload.purchaseDate as string | null) ?? null,
+        warrantyExpiry: (payload.warrantyExpiry as string | null) ?? null,
+        warrantyDaysLeft: null,
+        returnDeadline: null,
+        returnDaysLeft: null,
         createdAt: now,
         updatedAt: now
       },

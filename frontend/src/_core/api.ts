@@ -37,7 +37,7 @@ export function clearApiEtagCache(): void {
   etagCache.clear();
 }
 
-export function clearApiEtagCacheForDomain(domain: 'planner' | 'mind' | 'finance' | 'focus' | 'profile'): void {
+export function clearApiEtagCacheForDomain(domain: 'planner' | 'mind' | 'finance' | 'focus' | 'assets' | 'profile'): void {
   const prefix = domain === 'profile' ? '/api/auth/' : `/api/${domain}`;
   for (const k of etagCache.keys()) {
     if (k.includes(prefix)) {
@@ -48,7 +48,7 @@ export function clearApiEtagCacheForDomain(domain: 'planner' | 'mind' | 'finance
 
 if (typeof window !== 'undefined') {
   window.addEventListener('lifesolver:sync_flushed', (event: Event) => {
-    const custom = event as CustomEvent<{ domains?: Array<'planner' | 'mind' | 'finance' | 'profile'> }>;
+    const custom = event as CustomEvent<{ domains?: Array<'planner' | 'mind' | 'finance' | 'focus' | 'assets' | 'profile'> }>;
     if (Array.isArray(custom.detail?.domains)) {
       for (const domain of custom.detail.domains) {
         clearApiEtagCacheForDomain(domain);

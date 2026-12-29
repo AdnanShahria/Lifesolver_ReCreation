@@ -31,9 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
-import { useTheme } from '../_core/ThemeContext';
 import { useAuth } from '../_core/AuthContext';
-import { PillTab, PillTabList } from '@/components/base/tabs/pill-tab';
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -216,7 +214,6 @@ function getWhiteboardPreviewStyle(
 }
 
 export const MindPage: React.FC = () => {
-  const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -387,9 +384,12 @@ export const MindPage: React.FC = () => {
     }
   };
 
+  const isDeferredCanvas = (note: NoteItem): boolean =>
+    Boolean(note.canvasData && typeof note.canvasData === 'object' && 'deferred' in note.canvasData && (note.canvasData as { deferred?: boolean }).deferred);
+
   const prefetchStudyNote = (note: NoteItem) => {
     if (note.noteType !== 'study_canvas') return;
-    if (!(note.canvasData as any)?.deferred) return;
+    if (!isDeferredCanvas(note)) return;
     void fetchMindNoteDetail(queryClient, note.id);
   };
 
@@ -400,9 +400,9 @@ export const MindPage: React.FC = () => {
     }
     if (note.noteType === 'study_canvas') {
       let resolvedNote = note;
-      if ((note.canvasData as any)?.deferred) {
+      if (isDeferredCanvas(note)) {
         const cached = queryClient.getQueryData<NoteItem>(MIND_KEYS.noteDetail(note.id));
-        if (cached && !(cached.canvasData as any)?.deferred) {
+        if (cached && !isDeferredCanvas(cached)) {
           resolvedNote = cached;
         } else {
           const full = await fetchMindNoteDetail(queryClient, note.id);
@@ -601,7 +601,7 @@ export const MindPage: React.FC = () => {
               !candidate.startsWith('local://');
             if (!usable) return null;
             return (
-              <div className="mb-2.5 overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900 aspect-[16/10] relative">
+              <div className="mb-2.5 overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900 aspect-16/10 relative">
                 <img
                   src={candidate}
                   alt={note.title || 'Study preview'}
@@ -919,29 +919,28 @@ export const MindPage: React.FC = () => {
 
       {/* Column 3: Main Mind Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Bar */}
-        <header className="shrink-0 border-b border-separator-border bg-background-primary-default/80 px-3 py-3 backdrop-blur-xl sm:px-6 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {/* Title + Mobile Sidebar Trigger */}
-            <div className="flex items-center gap-2.5 min-w-0">
+        {/* Clean Compact Top Bar (Finance / Assets HIG parity — no bulky title banner) */}
+        <header className="shrink-0 border-b border-separator-border bg-background-primary-default/85 px-3 py-2.5 backdrop-blur-xl sm:px-5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Mobile Sidebar Trigger + Context Chip + Search */}
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setIsMobileSidebarOpen(true)}
-                aria-label="Open study organizer"
-                className="flex md:hidden size-9 items-center justify-center rounded-xl border border-border-button-default bg-background-secondary-default text-text-primary"
+                aria-label="Open second mind explorer"
+                className="flex md:hidden size-8 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-background-secondary-default text-text-primary"
               >
                 <Menu className="size-4" />
               </button>
 
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500 border border-indigo-500/25">
-                <Brain className="size-5" />
-              </div>
-
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate text-title-3-bold text-text-primary">
-                    {activeFolder ? activeFolder.name : 'LifeSolver Mind'}
-                  </h1>
+              {(activeFolder || mind.activeSubject) && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {activeFolder && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                      <Brain className="size-3.5" />
+                      <span className="truncate max-w-35">{activeFolder.name}</span>
+                    </span>
+                  )}
                   {mind.activeSubject && (
                     <Chip variant="caption" color="blue" className="gap-1">
                       <GraduationCap className="size-3" />
@@ -956,33 +955,31 @@ export const MindPage: React.FC = () => {
                     </Chip>
                   )}
                 </div>
-                <p className="hidden sm:block text-caption-1-regular text-text-secondary">
-                  Keep Notes, Saber Study Canvas, SM-2 Flashcards &amp; MCQ Vault
-                </p>
-              </div>
-            </div>
+              )}
 
-            {/* Search + View Controls + Unified + Create */}
-            <div data-tour="mind-actions" className="flex flex-wrap items-center gap-2">
-              <div className="relative w-44 sm:w-60">
+              <div className="relative flex-1 max-w-sm">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-text-tertiary" />
                 <input
                   type="text"
                   value={mind.searchQuery}
                   onChange={(e) => mind.setSearchQuery(e.target.value)}
-                  placeholder="Search mind..."
-                  className="w-full rounded-xl border border-border-button-default bg-background-secondary-default py-1.5 ps-8 pe-7 text-xs text-text-primary outline-none focus:border-accent-500"
+                  placeholder="Search Second Mind..."
+                  className="w-full rounded-full border border-border-button-default bg-background-secondary-default/80 py-1.5 ps-8 pe-7 text-xs text-text-primary outline-none focus:border-accent-500"
                 />
                 {mind.searchQuery && (
                   <button
                     type="button"
                     onClick={() => mind.setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary"
                   >
                     <X className="size-3.5" />
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* Compact Right View Controls + Unified + Create */}
+            <div data-tour="mind-actions" className="flex items-center gap-1.5 shrink-0">
 
               <button
                 type="button"
@@ -1151,9 +1148,9 @@ export const MindPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Primary PillTabList Navigation */}
-          <div className="flex items-center justify-between gap-3 overflow-x-auto pb-0.5 custom-scrollbar">
-            <PillTabList className="flex-nowrap">
+          {/* Clean Rounded Pill Track Navigation */}
+          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+            <div className="inline-flex items-center gap-1 rounded-full border border-separator-border bg-background-secondary-default/70 p-1">
               {(
                 [
                   { id: 'all', label: 'All', count: mind.counts.all },
@@ -1166,27 +1163,35 @@ export const MindPage: React.FC = () => {
                   { id: 'archived', label: 'Archive', count: mind.counts.archived },
                   { id: 'trash', label: 'Trash', count: mind.counts.trash },
                 ] as const
-              ).map((tab) => (
-                <PillTab
-                  key={tab.id}
-                  variant="blue"
-                  isSelected={mind.activeView === tab.id}
-                  onSelect={() => {
-                    mind.setActiveView(tab.id as MindView);
-                    if (tab.id === 'cards' || tab.id === 'mcq') {
-                      mind.setActiveFolderId(null);
-                    }
-                  }}
-                >
-                  <span>{tab.label}</span>
-                  {tab.count > 0 && (
-                    <span className="ms-1 rounded-full bg-black/8 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums dark:bg-white/10">
-                      {tab.count}
-                    </span>
-                  )}
-                </PillTab>
-              ))}
-            </PillTabList>
+              ).map((tab) => {
+                const active = mind.activeView === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      mind.setActiveView(tab.id as MindView);
+                      if (tab.id === 'cards' || tab.id === 'mcq') {
+                        mind.setActiveFolderId(null);
+                      }
+                    }}
+                    className={cx(
+                      'shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-all cursor-pointer td-pressable',
+                      active
+                        ? 'bg-indigo-500/15 border border-indigo-500/30 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200 shadow-2xs'
+                        : 'border border-transparent text-text-secondary hover:text-text-primary hover:bg-background-primary-default/60'
+                    )}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && (
+                      <span className="rounded-full bg-black/8 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums dark:bg-white/10">
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
             {mind.activeView === 'trash' && mind.notes.length > 0 && (
               <button

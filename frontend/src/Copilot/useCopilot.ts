@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../_core/api';
+import { useAuth } from '../_core/AuthContext';
 import { toast } from '@/components/base/toast/toast';
 import { parseLocalCommand } from './localParser';
 import type {
@@ -61,6 +62,7 @@ function createEmptyThread(): CopilotThread {
 }
 
 export function useCopilot() {
+  const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -90,6 +92,7 @@ export function useCopilot() {
   const briefingQuery = useQuery<CopilotBriefing>({
     queryKey: ['copilot', 'briefing'],
     queryFn: () => api.get<CopilotBriefing>('/api/copilot/briefing'),
+    enabled: isAuthenticated,
     staleTime: 60_000,
     retry: 1,
   });

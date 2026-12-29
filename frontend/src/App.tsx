@@ -26,6 +26,10 @@ const loadMindPage = () =>
   import('./Mind/MindPage').then((m) => ({ default: m.MindPage }));
 const loadFocusPage = () =>
   import('./Focus/FocusPage').then((m) => ({ default: m.FocusPage }));
+const loadAssetsPage = () =>
+  import('./AssetsVault/AssetsPage').then((m) => ({ default: m.AssetsPage }));
+const loadSharedAssetsPage = () =>
+  import('./AssetsVault/SharedAssetsPage').then((m) => ({ default: m.SharedAssetsPage }));
 const loadCopilotPage = () =>
   import('./Copilot/CopilotPage').then((m) => ({ default: m.CopilotPage }));
 const loadSuperAdminPage = () =>
@@ -42,6 +46,8 @@ const FinancePage = lazy(loadFinancePage);
 const PlannerPage = lazy(loadPlannerPage);
 const MindPage = lazy(loadMindPage);
 const FocusPage = lazy(loadFocusPage);
+const AssetsPage = lazy(loadAssetsPage);
+const SharedAssetsPage = lazy(loadSharedAssetsPage);
 const CopilotPage = lazy(loadCopilotPage);
 const SuperAdminPage = lazy(loadSuperAdminPage);
 const SettingsPage = lazy(loadSettingsPage);
@@ -58,6 +64,7 @@ export function prefetchRoute(path: string): void {
   else if (clean.startsWith('/mind')) void loadMindPage();
   else if (clean.startsWith('/finance')) void loadFinancePage();
   else if (clean.startsWith('/focus')) void loadFocusPage();
+  else if (clean.startsWith('/assets')) void loadAssetsPage();
   else if (clean.startsWith('/copilot')) void loadCopilotPage();
   else if (clean.startsWith('/dashboard')) void loadQuickDashboardView();
   else if (clean.startsWith('/settings')) void loadSettingsPage();
@@ -79,9 +86,9 @@ const RouteChromeSync: React.FC = () => {
 };
 
 const RouteSkeleton: React.FC = () => (
-  <div className="fixed inset-x-0 top-0 z-[200] pointer-events-none">
+  <div className="fixed inset-x-0 top-0 z-200 pointer-events-none">
     <div className="h-0.5 w-full bg-cyan-500/15 overflow-hidden">
-      <div className="h-full w-1/3 bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-[ls-route-progress_900ms_ease-in-out_infinite]" />
+      <div className="h-full w-1/3 bg-linear-to-r from-transparent via-cyan-400 to-transparent animate-[ls-route-progress_900ms_ease-in-out_infinite]" />
     </div>
   </div>
 );
@@ -116,6 +123,9 @@ function AppRoutes() {
         <Route path="/verify-otp" element={<Navigate to="/auth?mode=verify-otp" replace />} />
         <Route path="/forgot-password" element={<Navigate to="/auth?mode=forgot-password" replace />} />
         <Route path="/reset-password" element={<Navigate to="/auth?mode=reset-password" replace />} />
+
+        {/* ── Public Read-Only Shared Assets Link (No Auth Required) ── */}
+        <Route path="/assets/shared/:token" element={<SharedAssetsPage />} />
 
         {/* ── Persistent Authenticated App Shell (Sidebar & Nav stay mounted!) ── */}
         <Route element={<AppLayout />}>
@@ -160,7 +170,12 @@ function AppRoutes() {
             }
           />
 
-          <Route path="/assets" element={<VerticalPlaceholderPage />} />
+          <Route
+            path="/assets"
+            element={
+              isAuthenticated ? <AssetsPage /> : <Navigate to="/auth?mode=login" replace />
+            }
+          />
 
           <Route path="/network" element={<VerticalPlaceholderPage />} />
 

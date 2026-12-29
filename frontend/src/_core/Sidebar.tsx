@@ -239,8 +239,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'mind',
-      label: 'Mind',
-      subtitle: 'Second Brain & SM-2',
+      label: 'Second Mind',
+      subtitle: 'Notes, Study & Asset Docs',
       icon: BrainCircuit,
       path: '/mind',
       badge: null,

@@ -570,7 +570,7 @@ export const FoldersSidebar: React.FC<FoldersSidebarProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <BookOpen className="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
           <span className="truncate text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-            Study Explorer
+            Second Mind Explorer
           </span>
           {isUploadingPdf && (
             <Loader2 className="size-3.5 animate-spin text-blue-500 shrink-0" />
@@ -580,7 +580,7 @@ export const FoldersSidebar: React.FC<FoldersSidebarProps> = ({
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Collapse Study Explorer"
+            title="Collapse Second Mind Explorer"
             className="hidden md:flex size-7 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <PanelLeftClose className="size-3.5" />
@@ -620,7 +620,7 @@ export const FoldersSidebar: React.FC<FoldersSidebarProps> = ({
           >
             <span className="flex items-center gap-2">
               <Layers className="size-3.5" />
-              <span>All Mind Items</span>
+              <span>Workspace</span>
             </span>
             <span
               className={cx(
@@ -832,7 +832,7 @@ export const FoldersSidebar: React.FC<FoldersSidebarProps> = ({
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Expand Study Explorer"
+            title="Expand Second Mind Explorer"
             className="flex size-8 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <PanelLeftOpen className="size-4" />
