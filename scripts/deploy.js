@@ -15,7 +15,7 @@ try {
   execSync('pnpm --filter @lifesolver/frontend build', { stdio: 'inherit' });
 
   console.log('⚡ 3/3 Deploying Single Cloudflare Worker (Backend API + Frontend Static Assets)...');
-  execSync('pnpm --filter @lifesolver/backend deploy', { stdio: 'inherit' });
+  execSync('pnpm --filter @lifesolver/backend run deploy', { stdio: 'inherit' });
 
   console.log('\n✨ LifeSolver successfully deployed as a single Cloudflare Worker project!');
 } catch (error) {
