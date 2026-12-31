@@ -243,7 +243,7 @@ npx wrangler secret list
    ```
 2. Deploy the Worker (Backend API + Frontend Static Assets together):
    ```bash
-   pnpm --filter @lifesolver/backend deploy
+   pnpm --filter @lifesolver/backend run deploy
    ```
    (Or run the monorepo script [`scripts/deploy.js`](../scripts/deploy.js) once `CLOUDFLARE_D1_API_TOKEN` is exported.)
 3. Attach your **Custom Domain** in Cloudflare Dashboard:
