@@ -93,6 +93,29 @@ const RouteSkeleton: React.FC = () => (
   </div>
 );
 
+const ApiPathRecovery: React.FC = () => {
+  useEffect(() => {
+    const key = `ls_sw_recovery:${window.location.pathname}${window.location.search}`;
+    if (sessionStorage.getItem(key)) {
+      sessionStorage.removeItem(key);
+      window.location.replace('/auth?mode=login&oauth_error=oauth_callback_failed');
+      return;
+    }
+    sessionStorage.setItem(key, '1');
+    const reload = () => window.location.reload();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {})
+        .finally(reload);
+    } else {
+      reload();
+    }
+  }, []);
+  return <RouteSkeleton />;
+};
+
 function AppRoutes() {
   const { isAuthenticated } = useAuth();
   const { isStandalone } = usePwa();
@@ -206,6 +229,10 @@ function AppRoutes() {
           />
           <Route path="/support" element={<VerticalPlaceholderPage />} />
         </Route>
+
+        {/* ── Stale Service Worker Recovery for Intercepted API/OAuth Navigations ── */}
+        <Route path="/api/*" element={<ApiPathRecovery />} />
+        <Route path="/adm/api/*" element={<ApiPathRecovery />} />
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />

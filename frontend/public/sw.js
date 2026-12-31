@@ -17,17 +17,20 @@ const PRECACHE_URLS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then(async (cache) => {
-      await Promise.allSettled(
-        PRECACHE_URLS.map((url) =>
-          fetch(url, { cache: 'reload' }).then((res) => {
-            if (res && res.ok) {
-              return cache.put(url, res);
-            }
-          })
-        )
-      );
-    })
+    caches
+      .open(SHELL_CACHE)
+      .then(async (cache) => {
+        await Promise.allSettled(
+          PRECACHE_URLS.map((url) =>
+            fetch(url, { cache: 'reload' }).then((res) => {
+              if (res && res.ok) {
+                return cache.put(url, res);
+              }
+            })
+          )
+        );
+      })
+      .then(() => self.skipWaiting())
   );
 });
 
