@@ -63,12 +63,14 @@
   },
 
   // Cloudflare Vectorize Semantic Search Index
-  "vectorize": [
-    {
-      "binding": "VECTORIZE_INDEX",
-      "index_name": "lifesolver-notes"
-    }
-  ],
+  // Vectorize is temporarily disabled: index 'lifesolver-notes' does not exist in account 359a1c29d36ca0ee0579793cfbacd3cb.
+  // To re-enable: run `wrangler vectorize create lifesolver-notes --dimensions=768 --metric=cosine` on that account, then uncomment below.
+  // "vectorize": [
+  //   {
+  //     "binding": "VECTORIZE_INDEX",
+  //     "index_name": "lifesolver-notes"
+  //   }
+  // ],
 
   // Cloudflare Queues for Async Tasks & Background Sync
   "queues": {
