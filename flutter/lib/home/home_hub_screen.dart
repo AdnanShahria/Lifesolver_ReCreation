@@ -366,99 +366,105 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                               ],
                             ),
                           ),
-                          // Interactive live sync status pill
-                          InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () => _triggerSync(context, lang),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF181C26)
-                                    : const Color(0xFFF1F5F9),
+                          // Interactive live sync status pill + theme + guide controls
+                          Row(
+                            key: TutorialTargets.overviewControls,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: c.borderButton),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: sync.isOffline
-                                          ? c.amber
-                                          : (sync.isSyncing ||
-                                                  sync.pendingCount > 0
-                                              ? c.sky
-                                              : c.emerald),
-                                      shape: BoxShape.circle,
-                                    ),
+                                onTap: () => _triggerSync(context, lang),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    sync.isOffline
-                                        ? trLang(lang, en: 'Offline', bn: 'অফলাইন')
-                                        : (sync.isSyncing
-                                            ? trLang(lang, en: 'Syncing', bn: 'সিঙ্ক হচ্ছে')
-                                            : (sync.pendingCount > 0
-                                                ? '${sync.pendingCount} pending'
-                                                : trLang(lang, en: 'Synced', bn: 'সিঙ্কড'))),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: c.textSecondary,
-                                    ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF181C26)
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: c.borderButton),
                                   ),
-                                ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: sync.isOffline
+                                              ? c.amber
+                                              : (sync.isSyncing ||
+                                                      sync.pendingCount > 0
+                                                  ? c.sky
+                                                  : c.emerald),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        sync.isOffline
+                                            ? trLang(lang, en: 'Offline', bn: 'অফলাইন')
+                                            : (sync.isSyncing
+                                                ? trLang(lang, en: 'Syncing', bn: 'সিঙ্ক হচ্ছে')
+                                                : (sync.pendingCount > 0
+                                                    ? '${sync.pendingCount} pending'
+                                                    : trLang(lang, en: 'Synced', bn: 'সিঙ্কড'))),
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            tooltip: trLang(lang, en: 'Guide & Tutorial', bn: 'গাইড'),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => showModuleTutorialSheet(
-                              context,
-                              ref,
-                              preferredModule: TutorialModule.overview,
-                            ),
-                            icon: Icon(
-                              LucideIcons.circleHelp,
-                              size: 18,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: isDark ? 'Light Mode' : 'Dark Mode',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () {
-                              ref
-                                  .read(financeThemeModeProvider.notifier)
-                                  .toggle();
-                            },
-                            icon: Icon(
-                              isDark ? LucideIcons.sun : LucideIcons.moon,
-                              size: 18,
-                              color: isDark ? c.amber : c.indigo,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: trLang(
-                              lang,
-                              en: 'Profile & Settings',
-                              bn: 'প্রোফাইল ও সেটিংস',
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => context.go('/me'),
-                            icon: Icon(
-                              LucideIcons.settings,
-                              size: 18,
-                              color: c.textSecondary,
-                            ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: trLang(lang, en: 'Guide & Tutorial', bn: 'গাইড'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => showModuleTutorialSheet(
+                                  context,
+                                  ref,
+                                  preferredModule: TutorialModule.overview,
+                                ),
+                                icon: Icon(
+                                  LucideIcons.circleHelp,
+                                  size: 18,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: isDark ? 'Light Mode' : 'Dark Mode',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  ref
+                                      .read(financeThemeModeProvider.notifier)
+                                      .toggle();
+                                },
+                                icon: Icon(
+                                  isDark ? LucideIcons.sun : LucideIcons.moon,
+                                  size: 18,
+                                  color: isDark ? c.amber : c.indigo,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: trLang(
+                                  lang,
+                                  en: 'Profile & Settings',
+                                  bn: 'প্রোফাইল ও সেটিংস',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => context.go('/me'),
+                                icon: Icon(
+                                  LucideIcons.settings,
+                                  size: 18,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -467,6 +473,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
 
                     // ── Welcome Banner ──────────────────────────────
                     Container(
+                      key: TutorialTargets.overviewWelcome,
                       padding: EdgeInsets.all(tablet ? 26 : 18),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(20),
@@ -526,6 +533,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
 
                     // ── Quick Actions Strip ─────────────────────────
                     SingleChildScrollView(
+                      key: TutorialTargets.overviewQuickActions,
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
                       child: Row(
@@ -667,6 +675,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                             .clamp(0.0, double.infinity);
                         final activeTiles = <Widget>[
                           _VerticalTile(
+                            key: TutorialTargets.overviewPlannerTile,
                             c: c,
                             icon: LucideIcons.calendarClock,
                             accent: c.accent,
@@ -750,6 +759,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Wrap(
+                              key: TutorialTargets.overviewModules,
                               spacing: spacing,
                               runSpacing: spacing,
                               children: [

@@ -90,7 +90,7 @@ export const EquilibriumSimulator: React.FC<SimulatorProps> = ({
   ];
 
   return (
-    <section id="simulator" className="py-12 sm:py-24 relative">
+    <section id="simulator" className="ls-section-rule py-12 sm:py-24 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <DirectionalReveal direction="auto" scrollDirection={scrollDirection} className="text-center max-w-3xl mx-auto mb-8 sm:mb-14 space-y-3 sm:space-y-4">

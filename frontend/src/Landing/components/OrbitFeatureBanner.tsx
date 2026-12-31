@@ -167,7 +167,7 @@ export const OrbitFeatureBanner: React.FC<{ scrollDirection?: ScrollDirection }>
   ];
 
   return (
-    <section id="orbit-ai" className="py-12 sm:py-24 relative">
+    <section id="orbit-ai" className="ls-section-rule py-12 sm:py-24 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
           {/* ── LEFT: INTERACTIVE ORBIT COPILOT WORKBENCH (FLAT 1-LAYER SURFACE) ── */}

@@ -258,6 +258,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   const SizedBox(height: 14),
                   Row(
+                    key: TutorialTargets.profileTheme,
                     children: [
                       Icon(
                         isDark ? LucideIcons.moon : LucideIcons.sun,
@@ -303,6 +304,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     child: Divider(),
                   ),
                   Row(
+                    key: TutorialTargets.profileLanguage,
                     children: [
                       Icon(
                         LucideIcons.languages,
@@ -339,6 +341,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
+                    key: TutorialTargets.profileUpdates,
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: () {

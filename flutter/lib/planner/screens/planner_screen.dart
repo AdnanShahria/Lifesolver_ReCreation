@@ -481,6 +481,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                     children: [
                       Expanded(
                         child: PlannerTopNav(
+                          key: TutorialTargets.plannerTopNav,
                           activeView: smartView,
                           selectedListId: selectedListId,
                           selectedListName: activeList?.name,
@@ -528,6 +529,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
                 ),
               Expanded(
                 child: Stack(
+                  key: TutorialTargets.plannerTaskArea,
                   children: [
                     // Subtle Finance ambient gradient glow
                     Positioned.fill(
@@ -746,6 +748,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen>
             right: 12,
             bottom: actionDockBottom,
             child: PlannerActionDock(
+              key: TutorialTargets.plannerActionDock,
               viewMode: viewMode,
               showMenuButton: !isFullDesktop,
               onChangeViewMode: (mode) {

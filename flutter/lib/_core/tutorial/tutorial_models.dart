@@ -1,6 +1,47 @@
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+/// Shared GlobalKey registry linking every interactive tutorial step to its
+/// real UI widget across LifeSolver mobile & tablet screens — mirroring the
+/// web app's `[data-tour="..."]` spotlight selectors.
+class TutorialTargets {
+  TutorialTargets._();
+
+  // Overview / Home Hub
+  static final GlobalKey overviewWelcome = GlobalKey(debugLabel: 'tour_overview_welcome');
+  static final GlobalKey overviewQuickActions = GlobalKey(debugLabel: 'tour_overview_quick_actions');
+  static final GlobalKey overviewControls = GlobalKey(debugLabel: 'tour_overview_controls');
+  static final GlobalKey overviewModules = GlobalKey(debugLabel: 'tour_overview_modules');
+  static final GlobalKey overviewPlannerTile = GlobalKey(debugLabel: 'tour_overview_planner_tile');
+
+  // Planner
+  static final GlobalKey plannerTopNav = GlobalKey(debugLabel: 'tour_planner_top_nav');
+  static final GlobalKey plannerTaskArea = GlobalKey(debugLabel: 'tour_planner_task_area');
+  static final GlobalKey plannerActionDock = GlobalKey(debugLabel: 'tour_planner_action_dock');
+
+  // Finance
+  static final GlobalKey financeTopNav = GlobalKey(debugLabel: 'tour_finance_top_nav');
+  static final GlobalKey financeContent = GlobalKey(debugLabel: 'tour_finance_content');
+  static final GlobalKey financeActionDock = GlobalKey(debugLabel: 'tour_finance_action_dock');
+
+  // Mind
+  static final GlobalKey mindTopNav = GlobalKey(debugLabel: 'tour_mind_top_nav');
+  static final GlobalKey mindActionDock = GlobalKey(debugLabel: 'tour_mind_action_dock');
+
+  // Focus
+  static final GlobalKey focusTopNav = GlobalKey(debugLabel: 'tour_focus_top_nav');
+  static final GlobalKey focusStage = GlobalKey(debugLabel: 'tour_focus_stage');
+
+  // Copilot (Orbit AI)
+  static final GlobalKey copilotHeader = GlobalKey(debugLabel: 'tour_copilot_header');
+  static final GlobalKey copilotComposer = GlobalKey(debugLabel: 'tour_copilot_composer');
+
+  // Profile / Settings
+  static final GlobalKey profileTheme = GlobalKey(debugLabel: 'tour_profile_theme');
+  static final GlobalKey profileLanguage = GlobalKey(debugLabel: 'tour_profile_language');
+  static final GlobalKey profileUpdates = GlobalKey(debugLabel: 'tour_profile_updates');
+}
+
 /// Modules that have interactive guided tutorials in LifeSolver.
 enum TutorialModule {
   overview,
@@ -84,6 +125,7 @@ class TutorialStep {
     required this.bodyBn,
     required this.icon,
     this.targetKey,
+    this.highlightPadding = 6,
     this.ctaLabelEn,
     this.ctaLabelBn,
     this.ctaRoute,
@@ -99,11 +141,14 @@ class TutorialStep {
   final String bodyBn;
   final IconData icon;
 
-  /// Optional GlobalKey to spotlight on screen. Falls back to a centered card
-  /// cleanly if null or not currently mounted.
+  /// Optional GlobalKey to spotlight on screen with a bright cutout and glowing
+  /// focus ring. Falls back cleanly to a centered card if null or unmounted.
   final GlobalKey? targetKey;
 
-  /// Optional button on the step card (e.g. "Go to Planner").
+  /// Padding around the target widget cutout.
+  final double highlightPadding;
+
+  /// Optional primary CTA button on the step card (e.g. "Open Planner").
   final String? ctaLabelEn;
   final String? ctaLabelBn;
   final String? ctaRoute;
@@ -118,7 +163,8 @@ class TutorialStep {
   String? tip(String lang) => lang == 'bn' ? tipBn : tipEn;
 }
 
-/// Bilingual step-by-step tutorial definitions for all LifeSolver modules.
+/// Bilingual step-by-step tutorial definitions synced with web `tourSteps.ts`
+/// and wired to real mobile/tablet GlobalKey targets.
 class TutorialCatalog {
   TutorialCatalog._();
 
@@ -142,266 +188,280 @@ class TutorialCatalog {
         TutorialModule.profile => _profileSteps,
       };
 
-  static const List<TutorialStep> _overviewSteps = [
+  static final List<TutorialStep> _overviewSteps = [
     TutorialStep(
       id: 'overview_welcome',
       module: TutorialModule.overview,
+      targetKey: TutorialTargets.overviewWelcome,
       icon: LucideIcons.sparkles,
       titleEn: 'Welcome to LifeSolver',
       titleBn: 'লাইফসলভারে স্বাগতম',
       bodyEn:
-          'Everything you need lives in one calm dashboard: Planner, Finance, Mind, Focus, and your AI Assistant.',
+          'This is your Overview — your calm daily hub connecting Planner, Finance, Mind, Focus, and Orbit AI with real live data.',
       bodyBn:
-          'আপনার দৈনন্দিন সব কিছু এখন এক জায়গায়: প্ল্যানার, ফাইন্যান্স, মাইন্ড, ফোকাস এবং আপনার এআই অ্যাসিস্ট্যান্ট।',
-      tipEn: 'Pull down anytime to refresh live numbers across every module.',
-      tipBn: 'যেকোনো সময় নিচে টেনে সব মডিউলের লাইভ তথ্য রিফ্রেশ করতে পারবেন।',
+          'এটি আপনার ওভারভিউ — এখান থেকে Planner, Finance, Mind, Focus এবং Orbit AI সবকিছুর লাইভ তথ্য এক নজরে দেখতে পারবেন।',
     ),
     TutorialStep(
       id: 'overview_quick_actions',
       module: TutorialModule.overview,
+      targetKey: TutorialTargets.overviewQuickActions,
       icon: LucideIcons.zap,
-      titleEn: 'Quick Actions & Live Cards',
-      titleBn: 'কুইক অ্যাকশন ও লাইভ কার্ড',
+      titleEn: 'One-Tap Quick Actions',
+      titleBn: 'এক ক্লিকে দ্রুত কাজ',
       bodyEn:
-          'Use the Quick Actions strip to add a task, log an expense, open notes, start a focus timer, or ask the AI assistant in one tap.',
+          'Add a task, log an expense, write a note, start a focus timer, or ask Orbit AI right from here anytime.',
       bodyBn:
-          'কুইক অ্যাকশন বার থেকে এক ট্যাপেই নতুন কাজ, খরচ, নোট, ফোকাস টাইমার বা এআই অ্যাসিস্ট্যান্ট চালু করুন।',
-      tipEn: 'Tap any task preview or stat card to jump straight there.',
-      tipBn: 'যেকোনো টাস্ক বা কার্ডে ট্যাপ করলেই সরাসরি সেই পাতায় চলে যাবেন।',
+          'এখান থেকেই দ্রুত নতুন টাস্ক, খরচ, নোট যোগ করুন, ফোকাস টাইমার শুরু করুন অথবা Orbit AI-কে কিছু জিজ্ঞাসা করুন।',
     ),
     TutorialStep(
-      id: 'overview_sync_theme',
+      id: 'overview_modules',
       module: TutorialModule.overview,
+      targetKey: TutorialTargets.overviewModules,
+      icon: LucideIcons.layoutGrid,
+      titleEn: 'All 5 Core Modules Together',
+      titleBn: 'একসাথে ৫টি মূল মডিউল',
+      bodyEn:
+          'Every card updates live from your real tasks, wallets, study notes, focus sessions, and AI assistant.',
+      bodyBn:
+          'প্রতিটি কার্ড আপনার আসল টাস্ক, ওয়ালেট, নোট, ফোকাস সেশন ও AI অ্যাসিস্ট্যান্ট থেকে স্বয়ংক্রিয়ভাবে আপডেট হয়।',
+    ),
+    TutorialStep(
+      id: 'overview_controls',
+      module: TutorialModule.overview,
+      targetKey: TutorialTargets.overviewControls,
       icon: LucideIcons.refreshCw,
-      titleEn: 'Auto-Sync, Theme & Language',
-      titleBn: 'অটো-সিঙ্ক, থিম ও ভাষা',
+      titleEn: 'Sync, Theme & Guide',
+      titleBn: 'সিঙ্ক, থিম ও গাইড',
       bodyEn:
-          'Tap the sync pill in the header to sync immediately, the sun/moon icon to switch Light or Dark mode, and the ? icon anytime to replay this guide.',
+          'Tap the sync pill to refresh instantly, the sun/moon icon to switch Light or Dark mode, and the ? icon anytime to replay this Guide.',
       bodyBn:
-          'উপরের সিঙ্ক বাটনে ট্যাপ করলে সাথে সাথে সিঙ্ক হবে, চাঁদ/সূর্য আইকনে থিম বদলান, আর ? আইকনে ট্যাপ করে এই গাইডটি আবার দেখুন।',
-      tipEn: 'You can switch between English and বাংলা anytime from Profile.',
-      tipBn: 'প্রোফাইল থেকে যেকোনো সময় English ও বাংলা বদলাতে পারবেন।',
+          'সিঙ্ক পিল থেকে সাথে সাথে সিঙ্ক করুন, সূর্য/চাঁদ আইকনে লাইট/ডার্ক থিম বদলান, আর ? আইকনে ট্যাপ করে এই গাইড পুনরায় চালু করুন।',
     ),
     TutorialStep(
-      id: 'overview_start_planner',
+      id: 'overview_go_planner',
       module: TutorialModule.overview,
+      targetKey: TutorialTargets.overviewPlannerTile,
       icon: LucideIcons.calendarClock,
-      titleEn: 'Ready to Start with Planner?',
-      titleBn: 'প্ল্যানার দিয়ে শুরু করবেন?',
+      titleEn: 'Next Stop: Planner',
+      titleBn: 'পরবর্তী ধাপ: Planner',
       bodyEn:
-          'Tap "Go to Planner" below to organize your first task, or continue exploring the dashboard.',
+          'Tap Planner to organize your daily tasks, priorities, and goals. We will give you a quick walkthrough there too!',
       bodyBn:
-          'নিচের "প্ল্যানারে যান" বাটনে ট্যাপ করে আপনার প্রথম কাজ যোগ করুন, অথবা ড্যাশবোর্ড দেখতে থাকুন।',
-      ctaLabelEn: 'Go to Planner',
-      ctaLabelBn: 'প্ল্যানারে যান',
+          'আপনার দৈনন্দিন কাজ ও লক্ষ্য সাজাতে Planner-এ ট্যাপ করুন। সেখানেও একটি সংক্ষিপ্ত গাইড থাকবে!',
+      ctaLabelEn: 'Open Planner',
+      ctaLabelBn: 'Planner খুলুন',
       ctaRoute: '/planner',
     ),
   ];
 
-  static const List<TutorialStep> _plannerSteps = [
+  static final List<TutorialStep> _plannerSteps = [
     TutorialStep(
       id: 'planner_add',
       module: TutorialModule.planner,
+      targetKey: TutorialTargets.plannerActionDock,
       icon: LucideIcons.plusCircle,
-      titleEn: 'Add Your First Task',
-      titleBn: 'প্রথম কাজ যোগ করুন',
+      titleEn: 'Add Tasks in Seconds',
+      titleBn: 'কয়েক সেকেন্ডে টাস্ক যোগ করুন',
       bodyEn:
-          'Tap the + button in the bottom dock (or top-right on wide tablets) to create a task with due date, priority, and list.',
+          'Use this bottom dock to add a task (+), switch between List/Board/Matrix views, open Lists & Folders, or search instantly.',
       bodyBn:
-          'নিচের + বাটনে (বা বড় ট্যাবলেটে উপরে ডানদিকে) ট্যাপ করে তারিখ, অগ্রাধিকার ও লিস্টসহ নতুন কাজ যোগ করুন।',
+          'নিচের এই ডক থেকে দ্রুত নতুন টাস্ক (+) যোগ করুন, লিস্ট/বোর্ড/ম্যাট্রিক্স ভিউ বদলান, ফোল্ডার খুলুন বা সার্চ করুন।',
     ),
     TutorialStep(
-      id: 'planner_complete_swipe',
+      id: 'planner_views',
       module: TutorialModule.planner,
-      icon: LucideIcons.checkCircle2,
-      titleEn: 'Complete & Swipe Gestures',
-      titleBn: 'টিক ও সোয়াইপ শর্টকাট',
+      targetKey: TutorialTargets.plannerTopNav,
+      icon: LucideIcons.layoutGrid,
+      titleEn: 'Organize Your Way',
+      titleBn: 'নিজের মতো সাজিয়ে নিন',
       bodyEn:
-          'Tap the circle beside any task to mark it done. Swipe right on a task to complete it fast, or swipe left to move it to Trash.',
+          'Switch between Today, Inbox, Upcoming, and Completed views right from the top capsules.',
       bodyBn:
-          'কাজের পাশের গোল বৃত্তে ট্যাপ করে সম্পন্ন করুন। ডানে সোয়াইপ করলে সম্পন্ন হবে, আর বামে সোয়াইপ করলে ট্র্যাশে যাবে।',
+          'উপরের ক্যাপসুলগুলো থেকে Today, Inbox, Upcoming এবং Completed ভিউয়ের মধ্যে সহজেই পরিবর্তন করুন।',
+    ),
+    TutorialStep(
+      id: 'planner_list',
+      module: TutorialModule.planner,
+      targetKey: TutorialTargets.plannerTaskArea,
+      icon: LucideIcons.checkCircle2,
+      titleEn: 'Complete, Edit & Swipe',
+      titleBn: 'সম্পন্ন, এডিট ও সয়াইপ',
+      bodyEn:
+          'Tap the circle beside any task to mark it done. Swipe right to complete fast, or swipe left to move it to Trash.',
+      bodyBn:
+          'টাস্ক সম্পন্ন হলে গোল বৃত্তে টিক দিন। ডানে সয়াইপ করলে সম্পন্ন হবে, আর বামে সয়াইপ করলে ট্র্যাশে যাবে।',
       tipEn: 'Long-press a task to select multiple tasks at once.',
       tipBn: 'একসাথে অনেক কাজ বেছে নিতে যেকোনো কাজে কিছুক্ষণ চেপে ধরুন।',
     ),
-    TutorialStep(
-      id: 'planner_views_search',
-      module: TutorialModule.planner,
-      icon: LucideIcons.layoutGrid,
-      titleEn: 'Views, Lists & Instant Search',
-      titleBn: 'ভিউ, লিস্ট ও সার্চ',
-      bodyEn:
-          'Switch between List, Board, and Matrix views, open Lists & Folders from the menu icon, and use Search to find any task or #tag instantly.',
-      bodyBn:
-          'লিস্ট, বোর্ড ও ম্যাট্রিক্স ভিউ বদলান। মেনু আইকন থেকে ফোল্ডার ও লিস্ট দেখুন এবং সার্চ দিয়ে যেকোনো কাজ বা #ট্যাগ খুঁজুন।',
-    ),
   ];
 
-  static const List<TutorialStep> _financeSteps = [
+  static final List<TutorialStep> _financeSteps = [
     TutorialStep(
       id: 'finance_overview',
       module: TutorialModule.finance,
+      targetKey: TutorialTargets.financeTopNav,
       icon: LucideIcons.walletCards,
-      titleEn: 'Track Your Full Balance',
-      titleBn: 'পুরো ব্যালেন্স এক নজরে',
+      titleEn: 'Your Financial Hub',
+      titleBn: 'আপনার ফাইন্যান্স হাব',
       bodyEn:
-          'Overview shows your real net balance, monthly income, spending, and recent activity. Swipe left or right on the screen to switch Finance tabs smoothly.',
+          'Track your real balance, monthly cashflow, budgets, savings pots, bills, wallets, and loans from these clean tabs.',
       bodyBn:
-          'ওভারভিউতে আপনার মোট ব্যালেন্স, মাসিক আয়, খরচ ও সাম্প্রতিক লেনদেন দেখবেন। ডানে-বামে সোয়াইপ করে সহজেই ট্যাব বদলান।',
+          'এই ট্যাবগুলো থেকে আপনার আসল ব্যালেন্স, মাসিক আয়-ব্যয়, বাজেট, সেভিংস, বিল, ওয়ালেট ও ঋণ সহজেই পরিচালনা করুন।',
     ),
     TutorialStep(
-      id: 'finance_add_wallet',
+      id: 'finance_tx',
       module: TutorialModule.finance,
-      icon: LucideIcons.landmark,
-      titleEn: 'Add Wallets & Cards',
-      titleBn: 'ওয়ালেট ও কার্ড যোগ করুন',
-      bodyEn:
-          'Go to the Wallets tab and tap + to add bKash, Nagad, Bank accounts, Cash, or Credit Cards so every balance stays accurate.',
-      bodyBn:
-          'ওয়ালেটস ট্যাবে গিয়ে + বাটনে ট্যাপ করে বিকাশ, নগদ, ব্যাংক, ক্যাশ বা ক্রেডিট কার্ড যোগ করুন।',
-    ),
-    TutorialStep(
-      id: 'finance_add_tx',
-      module: TutorialModule.finance,
+      targetKey: TutorialTargets.financeActionDock,
       icon: LucideIcons.plus,
-      titleEn: 'Log Expenses & Income',
-      titleBn: 'আয় ও খরচ লিখুন',
+      titleEn: 'Log Income & Expenses',
+      titleBn: 'আয় ও খরচ যোগ করুন',
       bodyEn:
-          'Tap the + button in the bottom toolbar from Overview or Activity to record an expense, income, or transfer in seconds.',
+          'Tap + anytime to record an expense, income, or transfer. Every transaction updates your wallet balance and savings automatically.',
       bodyBn:
-          'ওভারভিউ বা অ্যাক্টিভিটি থেকে নিচের + বাটনে ট্যাপ করে কয়েক সেকেন্ডেই খরচ, আয় বা ট্রান্সফার যোগ করুন।',
+          'যেকোনো সময় + চেপে লেনদেন, আয় বা ট্রান্সফার যোগ করুন। এতে আপনার ব্যালেন্স ও সেভিংস স্বয়ংক্রিয়ভাবে আপডেট হবে।',
     ),
     TutorialStep(
-      id: 'finance_find_pages',
+      id: 'finance_content',
       module: TutorialModule.finance,
+      targetKey: TutorialTargets.financeContent,
       icon: LucideIcons.piggyBank,
-      titleEn: 'Activity, Budgets, Pots & Bills',
-      titleBn: 'লেনদেন, বাজেট, সেভিংস ও বিল',
+      titleEn: 'Swipe Tabs & Manage Wallets',
+      titleBn: 'সয়াইপ ও ওয়ালেট পরিচালনা',
       bodyEn:
-          'Use the top capsules (or the menu drawer) to jump to Activity (all transactions), Budget limits, Pots (savings goals), Bills, Loans, and Analytics.',
+          'Swipe left or right to switch tabs smoothly. Open Wallets to add bKash, Nagad, Bank or Cash, and Activity to search or edit transactions.',
       bodyBn:
-          'উপরের ক্যাপসুল বা মেনু থেকে সহজেই অ্যাক্টিভিটি (সব লেনদেন), বাজেট, পটস (সেভিংস), বিল, লোন ও অ্যানালিটিক্সে যান।',
+          'ডানে-বামে সয়াইপ করে সহজেই ট্যাব বদলান। বিকাশ, নগদ, ব্যাংক বা ক্যাশ যোগ করতে Wallets এবং সব লেনদেন দেখতে Activity খুলুন।',
     ),
   ];
 
-  static const List<TutorialStep> _mindSteps = [
+  static final List<TutorialStep> _mindSteps = [
     TutorialStep(
-      id: 'mind_tree',
+      id: 'mind_views',
       module: TutorialModule.mind,
+      targetKey: TutorialTargets.mindTopNav,
       icon: LucideIcons.folderTree,
-      titleEn: 'Folders & Hierarchy Tree',
-      titleBn: 'ফোল্ডার ও নোট ট্রি',
+      titleEn: 'Notes, Study & Review Tabs',
+      titleBn: 'নোট, স্টাডি ও রিভিউ ট্যাব',
       bodyEn:
-          'Organize subjects, chapters, and study notes inside nested folders from the Mind sidebar or tree drawer.',
+          'Switch cleanly between Notes, Study Studio, Library, Flashcards, and MCQ Practice from the top bar.',
       bodyBn:
-          'মাইন্ডের সাইডবার বা ট্রি ড্রয়ার থেকে বিষয় ও অধ্যায় অনুযায়ী ফোল্ডারের ভেতর নোট সাজিয়ে রাখুন।',
+          'উপরের বার থেকে সহজেই নোট, স্টাডি স্টুডিও, লাইব্রেরি, ফ্ল্যাশকার্ড এবং MCQ প্র্যাকটিসে যান।',
     ),
     TutorialStep(
       id: 'mind_upload',
       module: TutorialModule.mind,
+      targetKey: TutorialTargets.mindActionDock,
       icon: LucideIcons.fileUp,
-      titleEn: 'Upload PDFs & Study Files',
-      titleBn: 'পিডিএফ ও ফাইল আপলোড',
+      titleEn: 'Folders, Search & PDF Upload',
+      titleBn: 'ফোল্ডার, সার্চ ও পিডিএফ আপলোড',
       bodyEn:
-          'Import PDFs, slides, and images directly into any folder so you can read, highlight, and annotate in one place.',
+          'Open nested folders, toggle grid/list layout, search notes, or tap + to upload PDFs and create a fresh canvas note.',
       bodyBn:
-          'পিডিএফ, স্লাইড ও ছবি সরাসরি যেকোনো ফোল্ডারে ইমপোর্ট করে এক জায়গায় পড়ুন ও দাগান।',
+          'ফোল্ডার খুলুন, গ্রিড/লিস্ট লেআউট বদলান, সার্চ করুন অথবা + চেপে পিডিএফ আপলোড ও নতুন ক্যানভাস তৈরি করুন।',
     ),
     TutorialStep(
-      id: 'mind_annotate_canvas',
+      id: 'mind_canvas_tips',
       module: TutorialModule.mind,
       icon: LucideIcons.penTool,
-      titleEn: 'PDF Tools vs Infinite Canvas',
-      titleBn: 'পিডিএফ টুল বনাম ইনফিনিট ক্যানভাস',
+      titleEn: 'Smart Canvas Tools',
+      titleBn: 'স্মার্ট ক্যানভাস টুলস',
       bodyEn:
-          'When a PDF is open, use annotation tools (highlight, pen, notes). On Canvas notes, pick background colors and enjoy smooth infinite scrolling with dedicated drawing tools.',
+          'Inside Study Canvas you can pick paper colors (white, dark, grey, cream, mint), toggle Infinite Canvas mode, and pause/enable PDF drawing separately from free canvas notes!',
       bodyBn:
-          'পিডিএফে পাবেন হাইলাইট, কলম ও অ্যানোটেশন টুল। আর ক্যানভাস নোটে ব্যাকগ্রাউন্ড কালার ও আনলিমিটেড স্ক্রলের সাথে আলাদা ড্রয়িং টুল পাবেন।',
-    ),
-    TutorialStep(
-      id: 'mind_swipe_nav',
-      module: TutorialModule.mind,
-      icon: LucideIcons.moveHorizontal,
-      titleEn: 'Quick Swipe Navigation',
-      titleBn: 'সোয়াইপ নেভিগেশন',
-      bodyEn:
-          'Swipe between Mind sections (Notes, Library, Study Cards, Quiz) to review faster without extra taps.',
-      bodyBn:
-          'মাইন্ডের বিভিন্ন অংশ (নোট, লাইব্রেরি, স্টাডি কার্ড, কুইজ) এর মধ্যে দ্রুত সোয়াইপ করে যাতায়াত করুন।',
+          'স্টাডি ক্যানভাসের ভেতরে আপনি পেপারের রঙ বদলাতে, Infinite Canvas মোড চালু করে অসীম জায়গা নিতে এবং ফ্রি ক্যানভাস ও PDF/ছবিতে লেখার টুল আলাদাভাবে চালু বা বন্ধ করতে পারবেন!',
     ),
   ];
 
-  static const List<TutorialStep> _focusSteps = [
+  static final List<TutorialStep> _focusSteps = [
     TutorialStep(
-      id: 'focus_timer',
+      id: 'focus_start',
       module: TutorialModule.focus,
+      targetKey: TutorialTargets.focusStage,
       icon: LucideIcons.play,
-      titleEn: 'Start a Deep Focus Timer',
-      titleBn: 'ফোকাস টাইমার শুরু করুন',
+      titleEn: 'Start a Deep Focus Session',
+      titleBn: 'ফোকাস সেশন শুরু করুন',
       bodyEn:
-          'Pick Pomodoro or Stopwatch mode, link a task or note if you want, and press Start. Background ambient audio can be mixed right from the stage.',
+          'Pick a duration, press Start, and focus without distractions. You can also switch modes like Pomodoro, Stopwatch, or Flowtime.',
       bodyBn:
-          'পমোডোরো বা স্টপওয়াচ বেছে নিন, চাইলে একটি কাজ বা নোট লিংক করুন, এবং স্টার্ট চাপুন। হালকা ব্যাকগ্রাউন্ড সাউন্ডও চালাতে পারবেন।',
+          'সময় বেছে নিয়ে Start চাপুন এবং মনোযোগ দিয়ে কাজ করুন। Pomodoro, Stopwatch বা Flowtime মোডও ব্যবহার করতে পারবেন।',
     ),
     TutorialStep(
-      id: 'focus_stats',
+      id: 'focus_tabs',
       module: TutorialModule.focus,
-      icon: LucideIcons.barChart3,
-      titleEn: 'Stats & Session Records',
-      titleBn: 'স্ট্যাটস ও সেশন রেকর্ড',
-      bodyEn:
-          'Swipe across tabs to inspect your daily minutes, streaks, heatmaps, and full session history saved automatically.',
-      bodyBn:
-          'ট্যাবে সোয়াইপ করে প্রতিদিনের ফোকাস সময়, স্ট্রিক ও সম্পন্ন সেশনের পূর্ণ তালিকা দেখুন।',
-    ),
-    TutorialStep(
-      id: 'focus_shield',
-      module: TutorialModule.focus,
+      targetKey: TutorialTargets.focusTopNav,
       icon: LucideIcons.shield,
-      titleEn: 'Strict Shield & Swipe Nav',
-      titleBn: 'স্ট্রিক্ট শিল্ড ও নেভিগেশন',
+      titleEn: 'Presets, Stats & Shield',
+      titleBn: 'প্রিসেট, পরিসংখ্যান ও শিল্ড',
       bodyEn:
-          'Turn on Strict Shield to stay distraction-free during critical sessions, and swipe left/right to move between Stage, Records, and Stats.',
+          'Create custom timer presets, review daily focus minutes & streaks in Statistics, and turn on Focus Shield to stay on track.',
       bodyBn:
-          'গুরুত্বপূর্ণ পড়ার সময় মনোযোগ ধরে রাখতে স্ট্রিক্ট শিল্ড চালু করুন। ডানে-বামে সোয়াইপ করে স্টেজ, রেকর্ড ও স্ট্যাটসে যান।',
+          'কাস্টম টাইমার প্রিসেট তৈরি করুন, Statistics-এ প্রতিদিনের ফোকাস সময় ও স্ট্রিক দেখুন এবং Focus Shield চালু করে মনোযোগ ধরে রাখুন।',
     ),
   ];
 
-  static const List<TutorialStep> _copilotSteps = [
+  static final List<TutorialStep> _copilotSteps = [
     TutorialStep(
-      id: 'copilot_chat',
+      id: 'copilot_input',
       module: TutorialModule.copilot,
+      targetKey: TutorialTargets.copilotComposer,
       icon: LucideIcons.messageSquare,
-      titleEn: 'Chat Naturally in English or বাংলা',
-      titleBn: 'ইংরেজি বা বাংলায় স্বাভাবিকভাবে লিখুন',
+      titleEn: 'Speak or Type Naturally',
+      titleBn: 'সহজ ভাষায় লিখুন বা বলুন',
       bodyEn:
-          'Type or speak like you text a friend — for example: "Breakfast 90 taka today" or "আগামীকাল অ্যাসাইনমেন্ট জমা দেওয়ার কাজ যোগ কর"।',
+          'Just write "Breakfast 90 taka today" or "সকালের নাস্তা ৯০ টাকা". Tap the mic icon to speak hands-free in English or বাংলা!',
       bodyBn:
-          'সহজ ভাষায় লিখুন বা বলুন — যেমন: "Breakfast 90 taka today" অথবা "সকালের নাস্তা ৯০ টাকা খরচ"।',
+          'সহজভাবে লিখুন "Breakfast 90 taka today" বা "সকালের নাস্তা ৯০ টাকা"। মাইক আইকনে চাপ দিয়ে বাংলা বা ইংরেজিতে সরাসরি কথা বলুন!',
     ),
     TutorialStep(
       id: 'copilot_confirm',
       module: TutorialModule.copilot,
+      targetKey: TutorialTargets.copilotHeader,
       icon: LucideIcons.checkCheck,
-      titleEn: 'Review & Tap Confirm to Save',
-      titleBn: 'দেখে Confirm বাটনে ট্যাপ করুন',
+      titleEn: 'Threads, Summary & Confirm Cards',
+      titleBn: 'থ্রেড, সামারি ও কনফার্ম কার্ড',
       bodyEn:
-          'The assistant prepares each item for you first so nothing is saved by mistake. Edit any field if needed, then tap Confirm & Save.',
+          'Open past conversations or your daily Summary from the header. Every AI action shows a preview card so you can review and tap Confirm & Save.',
       bodyBn:
-          'ভুল এড়াতে অ্যাসিস্ট্যান্ট আগে তথ্য সাজিয়ে দেখায়। প্রয়োজনে বদলে নিয়ে Confirm & Save বাটনে ট্যাপ করলেই সেভ হবে।',
+          'হেডার থেকে আগের চ্যাট বা দৈনিক সামারি দেখুন। সেভ করার আগে প্রতিটি কাজের একটি প্রিভিউ কার্ড দেখাবে, দেখে Confirm & Save চাপুন।',
     ),
   ];
 
-  static const List<TutorialStep> _profileSteps = [
+  static final List<TutorialStep> _profileSteps = [
     TutorialStep(
-      id: 'profile_preferences',
+      id: 'profile_theme',
       module: TutorialModule.profile,
+      targetKey: TutorialTargets.profileTheme,
       icon: LucideIcons.palette,
-      titleEn: 'Theme, Language & Updates',
-      titleBn: 'থিম, ভাষা ও আপডেট',
+      titleEn: 'Theme & Appearance',
+      titleBn: 'থিম ও অ্যাপিয়ারেন্স',
       bodyEn:
-          'Switch between Light and Dark theme, choose English or বাংলা, check for the latest app update, or replay any module tutorial from right here.',
+          'Switch cleanly between Light and Dark mode across the entire workspace anytime.',
       bodyBn:
-          'এখান থেকেই লাইট বা ডার্ক থিম, English বা বাংলা ভাষা বদলান, নতুন আপডেট চেক করুন অথবা যেকোনো গাইড আবার চালু করুন।',
+          'যেকোনো সময় সম্পূর্ণ অ্যাপে লাইট ও ডার্ক মোডের মধ্যে পরিবর্তন করুন।',
+    ),
+    TutorialStep(
+      id: 'profile_language',
+      module: TutorialModule.profile,
+      targetKey: TutorialTargets.profileLanguage,
+      icon: LucideIcons.languages,
+      titleEn: 'Language & Interface',
+      titleBn: 'ভাষা ও ইন্টারফেস',
+      bodyEn:
+          'Choose English or বাংলা for the entire LifeSolver interface whenever you like.',
+      bodyBn:
+          'যেকোনো সময় সম্পূর্ণ অ্যাপের ইন্টারফেসের জন্য ইংরেজি বা বাংলা বেছে নিন।',
+    ),
+    TutorialStep(
+      id: 'profile_updates',
+      module: TutorialModule.profile,
+      targetKey: TutorialTargets.profileUpdates,
+      icon: LucideIcons.download,
+      titleEn: 'App Updates & Replay Guide',
+      titleBn: 'অ্যাপ আপডেট ও গাইড',
+      bodyEn:
+          'Check for the latest app update or replay the complete interactive tutorial whenever you need.',
+      bodyBn:
+          'এখান থেকে সর্বশেষ আপডেট চেক করুন অথবা প্রয়োজনে সম্পূর্ণ টিউটোরিয়াল পুনরায় চালু করুন।',
     ),
   ];
 }

@@ -233,7 +233,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                       <motion.span
                         layoutId="ls-active-nav-pill"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-full bg-background-secondary-default border border-border-button-default -z-10"
+                        className="absolute inset-0 rounded-full bg-text-primary/8 dark:bg-white/12 -z-10"
                       />
                     )}
                     {item.withSparkle && (
@@ -252,19 +252,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                 download="LifeSolver-latest.apk"
                 title="Download Android App (APK)"
                 aria-label="Download Android APK"
-                className="inline-flex size-8 items-center justify-center rounded-full border border-border-button-default bg-background-secondary-default/70 text-text-secondary hover:text-text-primary hover:bg-background-secondary-default transition-colors"
+                className="inline-flex size-8 items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-text-primary/8 transition-colors"
               >
                 <RiDownloadCloud2Line className="size-4" aria-hidden />
               </a>
 
-              <IconButton
-                size="small"
-                icon={theme === 'dark' ? RiSunLine : RiMoonLine}
-                onClick={toggleTheme}
-                className="rounded-full"
+              <button
+                type="button"
+                onClick={(e) => toggleTheme({ clientX: e.clientX, clientY: e.clientY })}
+                className="inline-flex size-8 items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-text-primary/8 transition-colors cursor-pointer"
                 title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                 aria-label="Toggle theme appearance"
-              />
+              >
+                {theme === 'dark' ? (
+                  <RiSunLine className="size-4 transition-transform duration-300 hover:rotate-45" aria-hidden />
+                ) : (
+                  <RiMoonLine className="size-4 transition-transform duration-300 hover:-rotate-12" aria-hidden />
+                )}
+              </button>
 
               {isAuthenticated && user ? (
                 <Link
@@ -357,7 +362,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
               <div className="pt-3 mt-2 border-t border-separator-border flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={toggleTheme}
+                  onClick={(e) => toggleTheme({ clientX: e.clientX, clientY: e.clientY })}
                   className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-background-secondary-default text-body-2-medium text-text-primary cursor-pointer"
                 >
                   {theme === 'dark' ? (
@@ -431,7 +436,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
               scrollDirection={scrollDirection}
               className="lg:col-span-5 w-full min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left space-y-6"
             >
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-background-secondary-default border border-separator-border text-caption-1-medium text-text-secondary shrink-0">
+              <div className="ls-orbit-border inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-background-primary-default/80 text-caption-1-medium text-text-secondary shrink-0">
                 <RiStackLine className="size-3.5 text-accent-600" aria-hidden />
                 <span>All-in-One Life Workspace</span>
               </div>
@@ -523,7 +528,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
       <TransformationTable scrollDirection={scrollDirection} />
 
       {/* ── 11. OPERATOR ENDORSEMENTS ────────── */}
-      <section className="py-12 sm:py-24 relative">
+      <section className="ls-section-rule py-12 sm:py-24 relative">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <DirectionalReveal
             direction="auto"
@@ -555,7 +560,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
                 >
                   <SpotlightCard
                     spotlightColor="rgba(59, 130, 246, 0.06)"
-                    className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5"
+                    className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5"
                   >
                     <p className="font-apple-serif text-body-regular sm:text-headline-regular text-text-primary leading-relaxed">
                       "{t.quote}"
@@ -576,7 +581,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
       </section>
 
       {/* ── 12. FINAL CALL TO ACTION STAGE ─────────────────────────── */}
-      <section className="py-12 sm:py-20 relative">
+      <section className="ls-section-rule py-12 sm:py-20 relative">
         <DirectionalReveal
           direction="auto"
           scrollDirection={scrollDirection}
@@ -584,7 +589,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterDashboard }) =>
         >
           <SpotlightCard
             spotlightColor="rgba(59, 130, 246, 0.09)"
-            className="ls-surface-card rounded-3xl p-6 sm:p-12 text-center relative overflow-hidden"
+            className="ls-surface-card ls-top-sweep rounded-3xl p-6 sm:p-12 text-center relative overflow-hidden"
           >
             <div className="relative z-10 space-y-5">
               <Chip variant="subtle" color="neutral" className="inline-flex items-center gap-1.5 rounded-full px-3">

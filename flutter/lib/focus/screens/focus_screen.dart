@@ -207,6 +207,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
                         child: FocusTopNav(
+                          key: TutorialTargets.focusTopNav,
                           activeTab: activeTab,
                           strictModeActive: settings.strictMode,
                           showMenuButton: !isWide,
@@ -293,6 +294,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                             ),
                             child: Center(
                               child: ConstrainedBox(
+                                key: TutorialTargets.focusStage,
                                 constraints: const BoxConstraints(maxWidth: 960),
                                 child: FocusDirectionalSwitcher(
                                   viewKey: activeTab.apiValue,

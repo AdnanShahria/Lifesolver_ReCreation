@@ -602,6 +602,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
               border: Border(bottom: BorderSide(color: c.separator)),
             ),
             child: Row(
+              key: TutorialTargets.copilotHeader,
               children: [
                 if (!tablet)
                   IconButton(
@@ -931,6 +932,7 @@ class _CopilotScreenState extends ConsumerState<CopilotScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
             child: OrbitPromptComposer(
+              key: TutorialTargets.copilotComposer,
               controller: _inputCtrl,
               sending: _sending,
               listening: _listening,

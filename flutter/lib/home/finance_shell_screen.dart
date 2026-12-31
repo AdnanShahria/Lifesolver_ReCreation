@@ -497,6 +497,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                               children: [
                                 Expanded(
                                   child: FinanceTopNav(
+                                    key: TutorialTargets.financeTopNav,
                                     activeTab: activeTab,
                                     onSelectTab: _selectTab,
                                     overdueBillsCount: overdueBillsCount,
@@ -536,6 +537,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                         ),
                         Expanded(
                           child: PageView(
+                            key: TutorialTargets.financeContent,
                             controller: _pageController,
                             physics: const BouncingScrollPhysics(),
                             onPageChanged: (index) {
@@ -691,6 +693,7 @@ class _FinanceShellScreenState extends ConsumerState<FinanceShellScreen>
                       right: 12,
                       bottom: actionDockBottom,
                       child: FinanceActionDock(
+                        key: TutorialTargets.financeActionDock,
                         activeTab: activeTab,
                         showMenuButton: !isFullDesktop,
                         ledgerSubMode: ledgerSubMode,

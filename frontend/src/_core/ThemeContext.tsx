@@ -4,10 +4,15 @@ import { applyDocumentChromeColors } from './pwa/themeColorConfig';
 
 type Theme = 'light' | 'dark';
 
+interface ThemeOrigin {
+  clientX: number;
+  clientY: number;
+}
+
 interface ThemeContextType {
   theme: Theme;
   isDark: boolean;
-  toggleTheme: () => void;
+  toggleTheme: (origin?: ThemeOrigin) => void;
   setTheme: (theme: Theme) => void;
 }
 
@@ -49,9 +54,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [applyThemeToDOM]
   );
 
-  const toggleTheme = useCallback(() => {
-    setThemeState((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
+  const toggleTheme = useCallback((origin?: ThemeOrigin) => {
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    const commit = () => {
+      setThemeState(next);
       try {
         localStorage.setItem('lifesolver_theme', next);
       } catch {
@@ -59,9 +65,63 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       applyThemeToDOM(next);
       broadcastCrossTab({ type: 'THEME_CHANGE', theme: next });
-      return next;
+    };
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const doc = typeof document !== 'undefined' ? (document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
+    }) : null;
+
+    if (
+      !doc?.startViewTransition ||
+      prefersReduced ||
+      !origin ||
+      typeof origin.clientX !== 'number' ||
+      typeof origin.clientY !== 'number'
+    ) {
+      commit();
+      return;
+    }
+
+    const x = origin.clientX;
+    const y = origin.clientY;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+    const root = document.documentElement;
+    root.classList.add('theme-transitioning');
+
+    const transition = doc.startViewTransition(() => {
+      commit();
     });
-  }, [applyThemeToDOM]);
+
+    transition.ready
+      .then(() => {
+        root.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 460,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        );
+      })
+      .catch(() => {});
+
+    transition.finished
+      .finally(() => {
+        root.classList.remove('theme-transitioning');
+      })
+      .catch(() => {});
+  }, [theme, applyThemeToDOM]);
 
   useEffect(() => {
     applyThemeToDOM(theme);

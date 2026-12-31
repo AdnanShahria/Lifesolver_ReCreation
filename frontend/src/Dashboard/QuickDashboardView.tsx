@@ -121,16 +121,22 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
   };
 
   return (
-    <div className="min-h-full bg-background-full text-text-primary transition-colors duration-200 font-sans">
-      <main className="flex-1 min-w-0 p-4 sm:p-8 pb-24 md:pb-12">
+    <div className="ls-dashboard-root min-h-full bg-background-full text-text-primary transition-colors duration-200 font-sans relative overflow-x-hidden">
+      {/* Static dual-theme GAU atmosphere (Light pastel mesh / Dark 48px dot grid — zero scroll repaint) */}
+      <div className="fixed inset-0 pointer-events-none z-0" aria-hidden="true">
+        <div className="ls-ambient-mesh absolute inset-0" />
+        <div className="ls-dot-atmosphere absolute inset-0" />
+      </div>
+
+      <main className="relative z-10 flex-1 min-w-0 p-4 sm:p-8 pb-24 md:pb-12">
         <div className="max-w-6xl mx-auto space-y-5">
-          {/* ── Top Utility Bar ── */}
-          <div className="rounded-2xl border border-border-button-default bg-background-primary-default px-4 sm:px-5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          {/* ── Top Utility Bar (GAU v23 Quiet Glass Layer) ── */}
+          <div className="ls-nav-capsule rounded-2xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={onBackToLanding}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border-button-default bg-background-secondary-default px-2.5 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-text-primary/8 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="size-3.5" />
                 <span className="hidden sm:inline">{isBn ? 'হোম পেজ' : 'Landing'}</span>
@@ -188,11 +194,11 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
           {/* ── Welcome Header ── */}
           <section
             data-tour="overview-welcome"
-            className="rounded-2xl border border-border-button-default bg-background-primary-default p-5 sm:p-7 shadow-card"
+            className="ls-surface-panel ls-top-sweep rounded-2xl p-5 sm:p-7"
           >
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-accent-500/25 bg-accent-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-accent-600 dark:text-accent-400">
+                <div className="ls-orbit-border inline-flex items-center gap-1.5 rounded-full bg-background-primary-default/85 px-2.5 py-0.5 text-[11px] font-semibold text-accent-600 dark:text-accent-400">
                   <Sparkles className="size-3" />
                   <span>{todayDisplay}</span>
                 </div>
@@ -273,10 +279,10 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             {/* 3. Mind + 4. Focus live side-by-side cards */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* Mind Live Card */}
-              <div className="rounded-2xl border border-border-button-default bg-background-primary-default p-5 sm:p-6 shadow-card flex flex-col justify-between gap-4">
+              <div className="group ls-surface-card ls-top-sweep rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-xl bg-indigo-500/12 border border-indigo-500/25 flex items-center justify-center text-indigo-500 shrink-0">
+                    <div className="ls-icon-tile ls-icon-purple size-10 sm:size-11 bg-indigo-500/12 flex items-center justify-center text-indigo-500 shrink-0">
                       <Brain className="size-5" />
                     </div>
                     <div>
@@ -370,10 +376,10 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
               </div>
 
               {/* Focus Live Card */}
-              <div className="rounded-2xl border border-border-button-default bg-background-primary-default p-5 sm:p-6 shadow-card flex flex-col justify-between gap-4">
+              <div className="group ls-surface-card ls-top-sweep rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-xl bg-cyan-500/12 border border-cyan-500/25 flex items-center justify-center text-cyan-500 shrink-0">
+                    <div className="ls-icon-tile ls-icon-cyan size-10 sm:size-11 bg-cyan-500/12 flex items-center justify-center text-cyan-500 shrink-0">
                       <Clock className="size-5" />
                     </div>
                     <div>
@@ -464,10 +470,10 @@ export const QuickDashboardView: React.FC<QuickDashboardViewProps> = ({ onBackTo
             </div>
 
             {/* 5. Embedded Orbit AI Quick Prompt Card */}
-            <div className="rounded-2xl border border-border-button-default bg-background-primary-default p-5 sm:p-6 shadow-card space-y-4">
+            <div className="group ls-surface-panel ls-top-sweep rounded-2xl p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="size-10 rounded-xl bg-fuchsia-500/12 border border-fuchsia-500/25 flex items-center justify-center text-fuchsia-500 shrink-0">
+                  <div className="ls-icon-tile ls-icon-rose size-10 sm:size-11 bg-fuchsia-500/12 flex items-center justify-center text-fuchsia-500 shrink-0">
                     <Sparkles className="size-5" />
                   </div>
                   <div>

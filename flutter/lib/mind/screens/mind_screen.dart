@@ -2054,6 +2054,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                 child: MindTopNav(
+                  key: TutorialTargets.mindTopNav,
                   activeView: activeView,
                   selectedFolderId: selectedFolderId,
                   selectedFolderName: activeFolder?.name,
@@ -2194,6 +2195,7 @@ class _MindScreenState extends ConsumerState<MindScreen>
           right: 0,
           bottom: actionDockBottom,
           child: MindActionDock(
+            key: TutorialTargets.mindActionDock,
             layoutMode: layoutMode,
             showFoldersButton: !isFullDesktop,
             onToggleLayout: () {

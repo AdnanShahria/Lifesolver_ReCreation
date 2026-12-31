@@ -414,6 +414,7 @@ class _StatChip extends StatelessWidget {
 
 class _VerticalTile extends StatelessWidget {
   const _VerticalTile({
+    super.key,
     required this.c,
     required this.icon,
     required this.accent,

@@ -21,6 +21,7 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
       desc: 'Your notes, finances, and personal records belong to you alone. No ads, no data brokers, and no hidden tracking.',
       status: 'Private',
       chipColor: 'lime' as const,
+      tileClass: 'ls-icon-emerald',
     },
     {
       icon: RiStackLine,
@@ -28,6 +29,7 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
       desc: 'Stop juggling 8 different apps. Your tasks, money, notes, study cards, and habits work together effortlessly.',
       status: 'All-in-One',
       chipColor: 'blue' as const,
+      tileClass: 'ls-icon-blue',
     },
     {
       icon: RiSparkling2Line,
@@ -35,6 +37,7 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
       desc: 'Orbit spots busy days before they overwhelm you — helping you adjust your schedule and stay on budget.',
       status: 'Smart Assistant',
       chipColor: 'purple' as const,
+      tileClass: 'ls-icon-purple',
     },
     {
       icon: RiFlashlightLine,
@@ -42,6 +45,7 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
       desc: 'No waiting around for pages to load. LifeSolver opens immediately on your phone, tablet, and desktop.',
       status: 'Instant',
       chipColor: 'cyan' as const,
+      tileClass: 'ls-icon-cyan',
     },
     {
       icon: RiWifiOffLine,
@@ -49,6 +53,7 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
       desc: 'Plan your week on flights, trains, or commutes. Everything saves safely and syncs the moment you reconnect.',
       status: 'Offline Ready',
       chipColor: 'yellow' as const,
+      tileClass: 'ls-icon-amber',
     },
     {
       icon: RiDownloadCloud2Line,
@@ -56,11 +61,12 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
       desc: 'Never feel locked in. Download your notes, plans, or financial summaries to clean spreadsheets or PDFs anytime.',
       status: 'Easy Export',
       chipColor: 'neutral' as const,
+      tileClass: 'ls-icon-neutral',
     },
   ];
 
   return (
-    <section id="why" className="py-12 sm:py-24 relative">
+    <section id="why" className="ls-section-rule py-12 sm:py-24 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <DirectionalReveal direction="auto" scrollDirection={scrollDirection} className="text-center max-w-3xl mx-auto mb-8 sm:mb-14 space-y-3 sm:space-y-4">
@@ -92,11 +98,11 @@ export const WhyChooseLifeSolver: React.FC<{ scrollDirection?: ScrollDirection }
               >
                 <SpotlightCard
                   spotlightColor="rgba(59, 130, 246, 0.07)"
-                  className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+                  className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="size-9 sm:size-10 rounded-xl bg-background-secondary-default flex items-center justify-center text-accent-600">
+                      <span className={`ls-icon-tile ${card.tileClass} size-10 sm:size-11 bg-background-secondary-default flex items-center justify-center text-accent-600`}>
                         <Icon className="size-5" aria-hidden />
                       </span>
                       <Chip variant="caption" color={card.chipColor} className="font-mono">

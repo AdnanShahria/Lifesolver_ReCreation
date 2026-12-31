@@ -82,7 +82,7 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
   const [copilotExecuted, setCopilotExecuted] = useState(false);
 
   return (
-    <section id="features" className="py-12 sm:py-24 relative">
+    <section id="features" className="ls-section-rule py-12 sm:py-24 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <DirectionalReveal direction="auto" scrollDirection={scrollDirection} className="text-center max-w-3xl mx-auto mb-8 sm:mb-14 space-y-3 sm:space-y-4">
@@ -104,11 +104,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-7 flex">
             <SpotlightCard
               spotlightColor="rgba(59, 130, 246, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-blue-background text-status-blue-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-blue size-10 sm:size-11 bg-status-blue-background text-status-blue-text flex items-center justify-center">
                     <RiCalendarLine className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="blue" className="font-mono">
@@ -165,11 +165,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.06} className="lg:col-span-5 flex">
             <SpotlightCard
               spotlightColor="rgba(132, 204, 22, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-lime-background text-status-lime-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-emerald size-10 sm:size-11 bg-status-lime-background text-status-lime-text flex items-center justify-center">
                     <RiWallet3Line className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="lime">
@@ -213,11 +213,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-4 flex">
             <SpotlightCard
               spotlightColor="rgba(168, 85, 247, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-purple-background text-status-purple-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-purple size-10 sm:size-11 bg-status-purple-background text-status-purple-text flex items-center justify-center">
                     <RiBrainLine className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="purple">
@@ -257,11 +257,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="auto" scrollDirection={scrollDirection} delay={0.05} className="lg:col-span-4 flex">
             <SpotlightCard
               spotlightColor="rgba(244, 63, 94, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-rose-background text-status-rose-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-rose size-10 sm:size-11 bg-status-rose-background text-status-rose-text flex items-center justify-center">
                     <RiPulseLine className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="rose" className="font-mono">
@@ -318,11 +318,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.1} className="lg:col-span-4 flex">
             <SpotlightCard
               spotlightColor="rgba(234, 179, 8, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-yellow-background text-status-yellow-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-amber size-10 sm:size-11 bg-status-yellow-background text-status-yellow-text flex items-center justify-center">
                     <RiTimeLine className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="yellow">
@@ -370,11 +370,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="left" scrollDirection={scrollDirection} className="lg:col-span-4 flex">
             <SpotlightCard
               spotlightColor="rgba(6, 182, 212, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-cyan-background text-status-cyan-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-cyan size-10 sm:size-11 bg-status-cyan-background text-status-cyan-text flex items-center justify-center">
                     <RiShieldCheckLine className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="cyan">
@@ -412,11 +412,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="auto" scrollDirection={scrollDirection} delay={0.05} className="lg:col-span-3 flex">
             <SpotlightCard
               spotlightColor="rgba(168, 85, 247, 0.08)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-purple-background text-status-purple-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-purple size-10 sm:size-11 bg-status-purple-background text-status-purple-text flex items-center justify-center">
                     <RiTeamLine className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="purple">
@@ -448,11 +448,11 @@ export const VerticalsBento: React.FC<{ scrollDirection?: ScrollDirection }> = (
           <DirectionalReveal direction="right" scrollDirection={scrollDirection} delay={0.1} className="lg:col-span-5 flex">
             <SpotlightCard
               spotlightColor="rgba(59, 130, 246, 0.1)"
-              className="w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
+              className="group ls-top-sweep w-full rounded-2xl sm:rounded-3xl ls-surface-card p-5 sm:p-6 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="size-9 sm:size-10 rounded-xl bg-status-blue-background text-status-blue-text flex items-center justify-center">
+                  <span className="ls-icon-tile ls-icon-blue size-10 sm:size-11 bg-status-blue-background text-status-blue-text flex items-center justify-center">
                     <RiSparkling2Line className="size-5" aria-hidden />
                   </span>
                   <Chip variant="caption" color="blue">

@@ -35,10 +35,10 @@ export const ExecutiveFinanceWidget: React.FC<ExecutiveFinanceWidgetProps> = () 
 
   return (
     <>
-      <div className="rounded-2xl p-5 sm:p-6 border border-border-button-default bg-background-primary-default shadow-card relative overflow-hidden transition-colors space-y-5 font-sans">
+      <div className="group ls-surface-panel ls-top-sweep rounded-2xl p-5 sm:p-6 relative space-y-5 font-sans">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center space-x-3">
-            <div className="size-10 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-emerald-500 shrink-0">
+            <div className="ls-icon-tile ls-icon-emerald size-10 sm:size-11 bg-emerald-500/12 flex items-center justify-center text-emerald-500 shrink-0">
               <Wallet className="size-5" />
             </div>
             <div>

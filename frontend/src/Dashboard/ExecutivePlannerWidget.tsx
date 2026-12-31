@@ -68,11 +68,11 @@ export const ExecutivePlannerWidget: React.FC<ExecutivePlannerWidgetProps> = () 
   };
 
   return (
-    <div className="rounded-2xl p-5 sm:p-6 border border-border-button-default bg-background-primary-default shadow-card relative overflow-hidden transition-colors space-y-5 font-sans">
+    <div className="group ls-surface-panel ls-top-sweep rounded-2xl p-5 sm:p-6 relative space-y-5 font-sans">
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center space-x-3">
-          <div className="size-10 rounded-xl bg-accent-500/12 border border-accent-500/25 flex items-center justify-center text-accent-500 shrink-0">
+          <div className="ls-icon-tile ls-icon-blue size-10 sm:size-11 bg-accent-500/12 flex items-center justify-center text-accent-500 shrink-0">
             <CalendarDays className="size-5" />
           </div>
           <div>
