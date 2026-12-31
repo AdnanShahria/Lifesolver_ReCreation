@@ -82,6 +82,9 @@ async function handleNavigationRequest(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const networkRes = await fetchWithTimeout(request, 3500);
+    if (networkRes && networkRes.type === 'opaqueredirect') {
+      return networkRes;
+    }
     if (networkRes && networkRes.ok) {
       cache.put('/index.html', networkRes.clone()).catch(() => {});
       return networkRes;
@@ -191,8 +194,23 @@ self.addEventListener('fetch', (event) => {
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
+  // Never intercept OAuth navigation redirects, APK downloads, sync, admin API, or CDN responses
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/api/auth/google') ||
+      url.pathname.startsWith('/api/system/download-apk') ||
+      url.pathname.startsWith('/api/sync/') ||
+      url.pathname.startsWith('/adm/api/') ||
+      url.pathname.startsWith('/cdn/'))
+  ) {
+    return;
+  }
+
   // 1. SPA Navigations (all client-side routes work offline after restart)
   if (request.mode === 'navigate') {
+    if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+      return;
+    }
     event.respondWith(handleNavigationRequest(request));
     return;
   }

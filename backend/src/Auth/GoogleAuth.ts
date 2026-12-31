@@ -110,12 +110,22 @@ function buildDefaultSubscription(userId: string) {
   };
 }
 
+function normalizeOrigin(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    return new URL(value.trim()).origin;
+  } catch {
+    return value.trim().replace(/\/+$/, '') || undefined;
+  }
+}
+
 function resolveAllowedFrontendOrigin(requestedOrigin: string | undefined, env: Env): string {
-  const fallback = env.FRONTEND_URL || 'http://localhost:5173';
+  const configuredFrontend = normalizeOrigin(env.FRONTEND_URL);
+  const fallback = configuredFrontend || 'http://localhost:5173';
   if (!requestedOrigin) return fallback;
 
   const allowed = [
-    env.FRONTEND_URL,
+    configuredFrontend,
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:8788',
@@ -310,7 +320,7 @@ googleAuthRoute.get('/google', async (c) => {
  * and redirects back with a short-lived one-time exchange token.
  */
 googleAuthRoute.get('/google/callback', async (c) => {
-  const fallbackOrigin = c.env.FRONTEND_URL || 'http://localhost:5173';
+  const fallbackOrigin = normalizeOrigin(c.env.FRONTEND_URL) || 'http://localhost:5173';
   const code = c.req.query('code');
   const stateToken = c.req.query('state');
   const oauthError = c.req.query('error');
