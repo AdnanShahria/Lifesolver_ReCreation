@@ -2,19 +2,6 @@
 
 interface CloudflareEnv {
 	KV: KVNamespace;
-	DB_PRIMARY: string;
-	DB_REPLICA: string;
-	TURSO_URL: string;
-	AI_PROVIDER: string;
-	AI_FALLBACK: string;
-	IMAGE_PROVIDER: string;
-	EMAIL_PROVIDER: string;
-	GMAIL_USER: string;
-	GMAIL_FROM_NAME: string;
-	VECTOR_PROVIDER: string;
-	PAYMENT_PROVIDER: string;
-	ENVIRONMENT: string;
-	FRONTEND_URL: string;
 	JWT_SECRET: string;
 	ADMIN_SESSION_SECRET: string;
 	R2_BUCKET: R2Bucket;

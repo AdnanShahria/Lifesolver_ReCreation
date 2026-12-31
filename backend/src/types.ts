@@ -1,7 +1,45 @@
-// Binding types (DB, KV, R2_BUCKET, AI, VECTORIZE_INDEX, NOTIFICATION_QUEUE, ASSETS, vars)
+// Binding types (DB, KV, R2_BUCKET, AI, VECTORIZE_INDEX, NOTIFICATION_QUEUE, ASSETS)
 // are generated from wrangler.jsonc into worker-configuration.d.ts via `pnpm --filter @lifesolver/backend types`.
-export interface Env extends CloudflareEnv {
-  // Secrets set via `wrangler secret put` (production) or `backend/.dev.vars` (local dev)
+type DashboardManagedVarKeys =
+  | 'ENVIRONMENT'
+  | 'FRONTEND_URL'
+  | 'DB_PRIMARY'
+  | 'DB_REPLICA'
+  | 'TURSO_URL'
+  | 'AI_PROVIDER'
+  | 'AI_FALLBACK'
+  | 'IMAGE_PROVIDER'
+  | 'EMAIL_PROVIDER'
+  | 'VECTOR_PROVIDER'
+  | 'PAYMENT_PROVIDER'
+  | 'GMAIL_USER'
+  | 'GMAIL_FROM_NAME'
+  | 'GOOGLE_CLIENT_ID'
+  | 'GOOGLE_CLIENT_SECRET'
+  | 'ORBITMAIL_URL'
+  | 'ORBITMAIL_API_URL'
+  | 'ORBITMAIL_API_KEY'
+  | 'ORBITMAIL_DEFAULT_SENDER_NAME'
+  | 'ORBITMAIL_FROM'
+  | 'ORBITMAIL_FROM_EMAIL';
+
+export interface Env extends Omit<CloudflareEnv, DashboardManagedVarKeys> {
+  // Secrets & runtime vars managed in Cloudflare Dashboard (production, preserved via `keep_vars: true`)
+  // or `backend/.dev.vars` (local dev)
+  ENVIRONMENT?: string;
+  FRONTEND_URL?: string;
+  DB_PRIMARY?: string;
+  DB_REPLICA?: string;
+  TURSO_URL?: string;
+  AI_PROVIDER?: string;
+  AI_FALLBACK?: string;
+  IMAGE_PROVIDER?: string;
+  EMAIL_PROVIDER?: string;
+  VECTOR_PROVIDER?: string;
+  PAYMENT_PROVIDER?: string;
+  GMAIL_USER?: string;
+  GMAIL_FROM_NAME?: string;
+  ORBITMAIL_DEFAULT_SENDER_NAME?: string;
   JWT_SECRET: string;
   ADMIN_SESSION_SECRET: string;
   GROQ_API_KEY?: string;
