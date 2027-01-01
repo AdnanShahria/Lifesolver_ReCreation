@@ -9,28 +9,28 @@ export function resolveRouteSurfaceColor(pathname: string, theme: ThemeMode): st
   const isDark = theme === 'dark';
 
   if (path.startsWith('/planner')) {
-    return isDark ? '#171717' : '#f7f7f7';
+    return isDark ? '#050608' : '#f7f7f7';
   }
   if (path.startsWith('/mind')) {
-    return isDark ? '#07090f' : '#f1f5f9';
+    return isDark ? '#050608' : '#f1f5f9';
   }
   if (path.startsWith('/finance')) {
-    return isDark ? '#06070c' : '#e9eef5';
+    return isDark ? '#050608' : '#e9eef5';
   }
   if (path.startsWith('/dashboard')) {
-    return isDark ? '#08080a' : '#f4f7fb';
+    return isDark ? '#050608' : '#f4f7fb';
   }
   if (path.startsWith('/settings')) {
-    return isDark ? '#171717' : '#f7f7f7';
+    return isDark ? '#050608' : '#f7f7f7';
   }
   if (path.startsWith('/admin') || path.startsWith('/sysadmin')) {
-    return isDark ? '#121212' : '#ffffff';
+    return isDark ? '#050608' : '#ffffff';
   }
   if (path.startsWith('/auth') || path.startsWith('/login') || path.startsWith('/register')) {
-    return isDark ? '#090b10' : '#fbfbfd';
+    return isDark ? '#050608' : '#fbfbfd';
   }
 
-  return isDark ? '#121212' : '#ffffff';
+  return isDark ? '#050608' : '#ffffff';
 }
 
 export function applyDocumentChromeColors(pathname: string, theme: ThemeMode): string {

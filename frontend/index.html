@@ -18,13 +18,13 @@
           var t = localStorage.getItem('lifesolver_theme');
           var isLight = t === 'light';
           var p = (window.location && window.location.pathname ? window.location.pathname : '/').toLowerCase();
-          var bg = isLight ? '#ffffff' : '#121212';
-          if (p.indexOf('/planner') === 0) bg = isLight ? '#f7f7f7' : '#171717';
-          else if (p.indexOf('/mind') === 0) bg = isLight ? '#f1f5f9' : '#07090f';
-          else if (p.indexOf('/finance') === 0) bg = isLight ? '#e9eef5' : '#06070c';
-          else if (p.indexOf('/dashboard') === 0) bg = isLight ? '#f4f7fb' : '#08080a';
-          else if (p.indexOf('/settings') === 0) bg = isLight ? '#f7f7f7' : '#171717';
-          else if (p.indexOf('/auth') === 0 || p.indexOf('/login') === 0 || p.indexOf('/register') === 0) bg = isLight ? '#fbfbfd' : '#090b10';
+          var bg = isLight ? '#ffffff' : '#050608';
+          if (p.indexOf('/planner') === 0) bg = isLight ? '#f7f7f7' : '#050608';
+          else if (p.indexOf('/mind') === 0) bg = isLight ? '#f1f5f9' : '#050608';
+          else if (p.indexOf('/finance') === 0) bg = isLight ? '#e9eef5' : '#050608';
+          else if (p.indexOf('/dashboard') === 0) bg = isLight ? '#f4f7fb' : '#050608';
+          else if (p.indexOf('/settings') === 0) bg = isLight ? '#f7f7f7' : '#050608';
+          else if (p.indexOf('/auth') === 0 || p.indexOf('/login') === 0 || p.indexOf('/register') === 0) bg = isLight ? '#fbfbfd' : '#050608';
 
           var root = document.documentElement;
           root.style.setProperty('--ls-statusbar-bg', bg);
