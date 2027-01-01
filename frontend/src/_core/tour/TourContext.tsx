@@ -138,6 +138,16 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const steps = activeTour ? TOUR_STEPS[activeTour] : [];
   const currentStep = activeTour ? (steps[stepIndex] ?? null) : null;
 
+  // Auto-switch query tab (e.g. /assets?tab=inventory) when a tour step specifies tabQuery
+  useEffect(() => {
+    if (!activeTour || !currentStep?.tabQuery) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') !== currentStep.tabQuery) {
+      params.set('tab', currentStep.tabQuery);
+      navigate(`${location.pathname}?${params.toString()}`, { replace: true });
+    }
+  }, [activeTour, currentStep?.id, currentStep?.tabQuery, location.pathname, location.search, navigate]);
+
   const finishTour = useCallback(() => {
     const finishedTour = activeTour;
     const navTarget = currentStep?.navigateTo;

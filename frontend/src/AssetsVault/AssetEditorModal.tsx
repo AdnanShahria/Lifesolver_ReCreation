@@ -20,22 +20,20 @@ import {
 import { cx } from '@/utils/cx';
 import { api } from '../_core/api';
 import { useFinanceCurrency, formatCurrency } from '../Finance/hooks/finance/financeCurrency';
+import { parseReceiptTextLocally } from './receiptParser';
 import type {
   AssetItem,
   AssetLabel,
-  AssetLocation,
   AssetTemplate,
   BarcodeLookupResult,
   CustomField,
-  FinanceEntryOption,
-  OcrResult
+  FinanceEntryOption
 } from './types';
 
 interface Props {
   open: boolean;
   onClose: () => void;
   initialItem: AssetItem | null;
-  locations: AssetLocation[];
   labels: AssetLabel[];
   templates: AssetTemplate[];
   kitCandidates: AssetItem[];
@@ -87,7 +85,6 @@ export const AssetEditorModal: React.FC<Props> = ({
   open,
   onClose,
   initialItem,
-  locations,
   labels,
   templates,
   kitCandidates,
@@ -96,13 +93,12 @@ export const AssetEditorModal: React.FC<Props> = ({
   const [defaultCurrency] = useFinanceCurrency();
   const [saving, setSaving] = useState(false);
 
-  // Quick-add essential fields (always visible)
+  // Quick-add essential fields (4 clean essentials)
   const [itemName, setItemName] = useState('');
   const [cost, setCost] = useState('');
   const [purchaseDate, setPurchaseDate] = useState('');
   const [category, setCategory] = useState('Electronics');
-  const [locationId, setLocationId] = useState('');
-  const [currency, setCurrency] = useState<string>(defaultCurrency);
+  const [currency, setCurrency] = useState<string>(defaultCurrency || 'BDT');
 
   // Optional progressive-disclosure fields
   const [assetTag, setAssetTag] = useState('');
@@ -155,6 +151,7 @@ export const AssetEditorModal: React.FC<Props> = ({
   const [barcodeLoading, setBarcodeLoading] = useState(false);
   const [barcodeStatus, setBarcodeStatus] = useState<{ text: string; kind: 'ok' | 'info' | 'err' } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [showAdvancedRecall, setShowAdvancedRecall] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -183,6 +180,7 @@ export const AssetEditorModal: React.FC<Props> = ({
     setOcrStatus(null);
     setBarcodeStatus(null);
     setOcrText('');
+    setShowAdvancedRecall(Boolean(initialItem && initialItem.recallStatus && initialItem.recallStatus !== 'none'));
     setOpenSections({
       ocr: false,
       identity: false,
@@ -200,7 +198,6 @@ export const AssetEditorModal: React.FC<Props> = ({
       setSerialNumber(initialItem.serialNumber || '');
       setBarcode(initialItem.barcode || '');
       setCategory(initialItem.category || 'Other');
-      setLocationId(initialItem.locationId || '');
       setParentItemId(initialItem.parentItemId || '');
       setIsKit(Boolean(initialItem.isKit));
       setQuantity(String(initialItem.quantity ?? 1));
@@ -234,7 +231,6 @@ export const AssetEditorModal: React.FC<Props> = ({
       setSerialNumber('');
       setBarcode('');
       setCategory('Electronics');
-      setLocationId('');
       setParentItemId('');
       setIsKit(false);
       setQuantity('1');
@@ -242,7 +238,7 @@ export const AssetEditorModal: React.FC<Props> = ({
       setIsConsumable(false);
       setCost('');
       setCurrentValue('');
-      setCurrency(defaultCurrency);
+      setCurrency(defaultCurrency || 'BDT');
       setDepreciationMethod('straight_line');
       setUsefulLifeYears('5');
       setSalvageValue('0');
@@ -287,7 +283,20 @@ export const AssetEditorModal: React.FC<Props> = ({
     if (tpl.fieldsSchema?.length) setCustomFields(tpl.fieldsSchema.map((f) => ({ ...f })));
   };
 
-  const handleOcrExtract = async () => {
+  const addMonthsToWarranty = (months: number, additive = false) => {
+    const baseStr = additive && warrantyExpiry
+      ? warrantyExpiry
+      : purchaseDate || new Date().toISOString().slice(0, 10);
+    const [y, m, d] = baseStr.split('-').map(Number);
+    if (!y || !m || !d) return;
+    const dt = new Date(y, m - 1 + months, d);
+    const yy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    setWarrantyExpiry(`${yy}-${mm}-${dd}`);
+  };
+
+  const handleOcrExtract = () => {
     if (!ocrText.trim()) {
       setOcrStatus({ text: 'Paste receipt or invoice text first.', kind: 'err' });
       return;
@@ -295,23 +304,30 @@ export const AssetEditorModal: React.FC<Props> = ({
     setOcrLoading(true);
     setOcrStatus(null);
     try {
-      const res = await api.post<OcrResult>('/api/assets/ocr', { text: ocrText.trim() });
-      const p = res.parsed;
-      if (p?.itemName) setItemName(p.itemName);
-      if (p?.brand) setBrand(p.brand);
-      if (p?.modelNumber) setModelNumber(p.modelNumber);
-      if (p?.serialNumber) setSerialNumber(p.serialNumber);
-      if (p?.store) setStore(p.store);
-      if (p?.cost != null && Number.isFinite(Number(p.cost))) setCost(String(p.cost));
-      if (p?.currency) setCurrency(String(p.currency).toUpperCase().slice(0, 5));
-      if (p?.purchaseDate) setPurchaseDate(p.purchaseDate.slice(0, 10));
-      if (p?.returnWindowDays != null) setReturnWindowDays(String(p.returnWindowDays));
-      if (p?.warrantyExpiry) setWarrantyExpiry(p.warrantyExpiry.slice(0, 10));
-      if (p?.category && CATEGORIES.includes(p.category)) setCategory(p.category);
-      setOcrStatus({
-        text: res.source === 'ai' ? 'Fields extracted with AI.' : 'Extracted via smart parser.',
-        kind: res.source === 'ai' ? 'ok' : 'info'
-      });
+      const p = parseReceiptTextLocally(ocrText);
+      if (p.itemName) setItemName(p.itemName);
+      if (p.brand) setBrand(p.brand);
+      if (p.modelNumber) setModelNumber(p.modelNumber);
+      if (p.serialNumber) setSerialNumber(p.serialNumber);
+      if (p.store) setStore(p.store);
+      if (p.cost != null && Number.isFinite(Number(p.cost))) setCost(String(p.cost));
+      if (p.currency) setCurrency(p.currency);
+      if (p.purchaseDate) setPurchaseDate(p.purchaseDate);
+      if (p.returnWindowDays != null) setReturnWindowDays(String(p.returnWindowDays));
+      if (p.warrantyExpiry) setWarrantyExpiry(p.warrantyExpiry);
+      if (p.category && CATEGORIES.includes(p.category)) setCategory(p.category);
+
+      if (p.matchedFields.length > 0) {
+        setOcrStatus({
+          text: `Auto-filled (Free · Offline): ${p.matchedFields.join(', ')}`,
+          kind: 'ok'
+        });
+      } else {
+        setOcrStatus({
+          text: 'Could not detect known fields. Try adding lines like "Price: 1670" or "Date: 2026-12-01".',
+          kind: 'info'
+        });
+      }
     } catch (err) {
       setOcrStatus({ text: err instanceof Error ? err.message : 'Extraction failed.', kind: 'err' });
     } finally {
@@ -347,7 +363,10 @@ export const AssetEditorModal: React.FC<Props> = ({
   const startCameraScanner = async () => {
     const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
     if (!Detector || !navigator.mediaDevices?.getUserMedia) {
-      setBarcodeStatus({ text: 'Camera barcode scanner unavailable here — type code manually.', kind: 'info' });
+      setBarcodeStatus({
+        text: 'Live camera barcode scanning is not built into Windows desktop Chrome/Firefox. Type or paste the barcode number above and click the scan/lookup button — or open LifeSolver on Android Chrome to use your phone camera.',
+        kind: 'info'
+      });
       return;
     }
     try {
@@ -401,7 +420,7 @@ export const AssetEditorModal: React.FC<Props> = ({
           serialNumber: serialNumber.trim() || null,
           barcode: barcode.trim() || null,
           category,
-          locationId: locationId || null,
+          locationId: initialItem?.locationId ?? null,
           parentItemId: parentItemId || null,
           isKit,
           quantity: Math.max(0, parseInt(quantity || '1', 10) || 1),
@@ -444,12 +463,12 @@ export const AssetEditorModal: React.FC<Props> = ({
   const symbol = CURRENCY_SYMBOLS[currency] || currency;
 
   const sectionChips: Array<{ key: OptionalSectionKey; label: string; filled: boolean }> = [
-    { key: 'ocr', label: 'AI Extract', filled: Boolean(ocrText) },
+    { key: 'ocr', label: 'Auto Fill (Free)', filled: Boolean(ocrText) },
     { key: 'identity', label: 'Brand / Serial', filled: Boolean(brand || modelNumber || serialNumber || barcode) },
     { key: 'warranty', label: 'Warranty & Return', filled: Boolean(warrantyExpiry || store) },
     { key: 'lifecycle', label: 'Kit / Estate / Dep.', filled: Boolean(isKit || isConsumable || parentItemId || heirAssignee) },
-    { key: 'extras', label: 'Labels / Link', filled: Boolean(selectedLabels.length || customFields.length || financeEntryId) },
-    { key: 'notes', label: 'Notes / Recall', filled: Boolean(notes || recallStatus !== 'none') }
+    { key: 'extras', label: 'Labels & Extra Info', filled: Boolean(selectedLabels.length || customFields.length || financeEntryId) },
+    { key: 'notes', label: 'Notes', filled: Boolean(notes || recallStatus !== 'none') }
   ];
 
   return (
@@ -476,7 +495,7 @@ export const AssetEditorModal: React.FC<Props> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-text-primary leading-tight">
-                {initialItem ? `Edit · ${initialItem.assetTag || 'Asset'}` : 'Quick Add Asset'}
+                {initialItem ? `Edit · ${initialItem.assetTag || 'Item'}` : 'Quick Add Item'}
               </h2>
               <p className="text-[11px] text-text-tertiary">
                 Fill essentials in seconds — expand optional details only if needed.
@@ -504,21 +523,20 @@ export const AssetEditorModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* ── 1. Essentials (Only 5 compact fields visible by default!) ── */}
+          {/* ── 1. Essentials (4 clean fields + Insured checkbox) ── */}
           <div className="space-y-3">
-            <div>
-              <label className={labelCls}>Item Name *</label>
-              <input
-                autoFocus
-                className={inputCls}
-                value={itemName}
-                onChange={(e) => setItemName(e.target.value)}
-                placeholder="e.g. Sony WH-1000XM5 or Fridge"
-                required
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Item Name *</label>
+                <input
+                  autoFocus
+                  className={inputCls}
+                  value={itemName}
+                  onChange={(e) => setItemName(e.target.value)}
+                  placeholder="e.g. Sony WH-1000XM5 or Fridge"
+                  required
+                />
+              </div>
               <div>
                 <label className={labelCls}>Price / Cost ({symbol})</label>
                 <input
@@ -539,19 +557,10 @@ export const AssetEditorModal: React.FC<Props> = ({
                   onChange={(e) => setPurchaseDate(e.target.value)}
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className={labelCls}>Category</label>
                 <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
                   {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls}>Location</label>
-                <select className={inputCls} value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-                  <option value="">Unassigned</option>
-                  {locations.map((l) => (
-                    <option key={l.id} value={l.id}>{l.name}</option>
-                  ))}
                 </select>
               </div>
             </div>
@@ -611,46 +620,54 @@ export const AssetEditorModal: React.FC<Props> = ({
               })}
             </div>
 
-            {/* AI Receipt OCR */}
+            {/* Free Local Receipt Extractor (zero API calls) */}
             {openSections.ocr && (
               <div className="rounded-2xl border border-separator-border bg-background-secondary-default/60 p-3 space-y-2 td-section-collapse">
                 <div className="flex items-center justify-between text-xs font-semibold text-text-primary">
                   <span className="inline-flex items-center gap-1.5">
-                    <Sparkles className="size-3.5 text-violet-500" /> AI Receipt / Invoice Extractor
+                    <Sparkles className="size-3.5 text-emerald-500" /> Free Receipt / Invoice Auto-Fill
                   </span>
-                  <label className="text-[11px] text-cyan-600 cursor-pointer hover:underline">
-                    Load .txt
-                    <input
-                      type="file"
-                      accept=".txt,text/plain"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file) setOcrText(await file.text());
-                      }}
-                    />
-                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      100% Free · Offline
+                    </span>
+                    <label className="text-[11px] text-cyan-600 cursor-pointer hover:underline">
+                      Load .txt
+                      <input
+                        type="file"
+                        accept=".txt,text/plain"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (file) setOcrText(await file.text());
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
+                <p className="text-[10.5px] text-text-tertiary leading-snug">
+                  Paste any SMS, Daraz/Star Tech/Ryans invoice, or receipt text below. Runs locally on your device and auto-fills name, price, date, store, serial &amp; warranty.
+                </p>
                 <textarea
                   rows={3}
                   className={inputCls}
                   value={ocrText}
                   onChange={(e) => setOcrText(e.target.value)}
-                  placeholder="Paste receipt text to auto-fill name, price, store, date & serial..."
+                  placeholder={'Example:\nStar Tech\nLogitech G102 Mouse\nTotal: 1670 BDT\nDate: 2027-01-01\n2 Years Warranty'}
                 />
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     disabled={ocrLoading}
-                    onClick={() => void handleOcrExtract()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50 cursor-pointer"
+                    onClick={handleOcrExtract}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                   >
                     {ocrLoading ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-                    <span>Extract Fields</span>
+                    <span>Extract Fields (Free)</span>
                   </button>
                   {ocrStatus && (
                     <span className={cx('text-[11px] font-medium flex items-center gap-1', ocrStatus.kind === 'err' ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400')}>
-                      <CheckCircle2 className="size-3" /> {ocrStatus.text}
+                      <CheckCircle2 className="size-3 shrink-0" /> <span>{ocrStatus.text}</span>
                     </span>
                   )}
                 </div>
@@ -673,7 +690,7 @@ export const AssetEditorModal: React.FC<Props> = ({
                   <input className={`${inputCls} font-mono`} value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} placeholder="Serial" />
                 </div>
                 <div>
-                  <label className={labelCls}>Asset Tag (auto)</label>
+                  <label className={labelCls}>Item Code (auto)</label>
                   <input className={`${inputCls} font-mono`} value={assetTag} onChange={(e) => setAssetTag(e.target.value)} placeholder="AST-0001" />
                 </div>
                 <div className="col-span-2 space-y-1.5">
@@ -695,28 +712,63 @@ export const AssetEditorModal: React.FC<Props> = ({
 
             {/* Warranty, Store & Return Window */}
             {openSections.warranty && (
-              <div className="rounded-2xl border border-separator-border bg-background-secondary-default/60 p-3 grid grid-cols-2 gap-2.5 td-section-collapse">
-                <div>
-                  <label className={labelCls}>Store / Vendor</label>
-                  <input className={inputCls} value={store} onChange={(e) => setStore(e.target.value)} placeholder="Star Tech, Apple..." />
+              <div className="rounded-2xl border border-separator-border bg-background-secondary-default/60 p-3 space-y-2.5 td-section-collapse">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={labelCls}>Store / Vendor</label>
+                    <input className={inputCls} value={store} onChange={(e) => setStore(e.target.value)} placeholder="Star Tech, Ryans, Daraz..." />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Return Window (days)</label>
+                    <input type="number" className={`${inputCls} font-mono`} value={returnWindowDays} onChange={(e) => setReturnWindowDays(e.target.value)} placeholder="30" />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Warranty Expiry</label>
+                    <input type="date" className={inputCls} value={warrantyExpiry} onChange={(e) => setWarrantyExpiry(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Currency</label>
+                    <select className={`${inputCls} font-mono`} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                      <option value="BDT">BDT (৳)</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="INR">INR (₹)</option>
+                      <option value="GBP">GBP (£)</option>
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className={labelCls}>Return Window (days)</label>
-                  <input type="number" className={`${inputCls} font-mono`} value={returnWindowDays} onChange={(e) => setReturnWindowDays(e.target.value)} placeholder="30" />
-                </div>
-                <div>
-                  <label className={labelCls}>Warranty Expiry</label>
-                  <input type="date" className={inputCls} value={warrantyExpiry} onChange={(e) => setWarrantyExpiry(e.target.value)} />
-                </div>
-                <div>
-                  <label className={labelCls}>Currency</label>
-                  <select className={`${inputCls} font-mono`} value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                    <option value="BDT">BDT (৳)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="INR">INR (₹)</option>
-                    <option value="GBP">GBP (£)</option>
-                  </select>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10.5px] font-medium text-text-tertiary mr-1">Quick Warranty:</span>
+                  {[
+                    { label: '6m', months: 6, add: false },
+                    { label: '1 Year', months: 12, add: false },
+                    { label: '2 Years', months: 24, add: false },
+                    { label: '3 Years', months: 36, add: false },
+                    { label: '+1 Year', months: 12, add: true },
+                  ].map((btn) => (
+                    <button
+                      key={btn.label}
+                      type="button"
+                      onClick={() => addMonthsToWarranty(btn.months, btn.add)}
+                      className={cx(
+                        'rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold transition cursor-pointer td-pressable',
+                        btn.add
+                          ? 'border-cyan-500/40 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20'
+                          : 'border-border-button-default bg-background-primary-default text-text-secondary hover:text-text-primary hover:bg-background-tertiary-default'
+                      )}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                  {warrantyExpiry && (
+                    <button
+                      type="button"
+                      onClick={() => setWarrantyExpiry('')}
+                      className="rounded-full px-2 py-0.5 text-[10.5px] font-medium text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -797,15 +849,18 @@ export const AssetEditorModal: React.FC<Props> = ({
               </div>
             )}
 
-            {/* Labels, Finance Link & Custom Fields */}
+            {/* Labels, Finance Link & Extra Info */}
             {openSections.extras && (
               <div className="rounded-2xl border border-separator-border bg-background-secondary-default/60 p-3 space-y-3 td-section-collapse">
                 <div>
                   <label className={labelCls}>
-                    <span className="inline-flex items-center gap-1"><Link2 className="size-3" /> Link Finance Expense</span>
+                    <span className="inline-flex items-center gap-1"><Link2 className="size-3" /> Link to a Finance Expense (optional)</span>
                   </label>
+                  <p className="text-[10.5px] text-text-tertiary mb-1.5">
+                    Already logged this purchase in Finance? Select it here so both records stay connected.
+                  </p>
                   <select className={inputCls} value={financeEntryId} onChange={(e) => setFinanceEntryId(e.target.value)}>
-                    <option value="">Not linked</option>
+                    <option value="">Not linked to any expense</option>
                     {financeEntries.map((fe) => (
                       <option key={fe.id} value={fe.id}>
                         {(fe.payee || fe.description || fe.category || 'Expense')} · {formatCurrency(fe.amount, defaultCurrency)} · {(fe.date || '').slice(0, 10)}
@@ -815,73 +870,95 @@ export const AssetEditorModal: React.FC<Props> = ({
                 </div>
 
                 {labels.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {labels.map((l) => {
-                      const active = selectedLabels.includes(l.name);
-                      return (
-                        <button
-                          key={l.id}
-                          type="button"
-                          onClick={() => setSelectedLabels((prev) => (prev.includes(l.name) ? prev.filter((x) => x !== l.name) : [...prev, l.name]))}
-                          className={cx(
-                            'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer',
-                            active ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'border-border-button-default text-text-secondary'
-                          )}
-                        >
-                          {l.name}
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-text-secondary">Tags / Labels</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {labels.map((l) => {
+                        const active = selectedLabels.includes(l.name);
+                        return (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() => setSelectedLabels((prev) => (prev.includes(l.name) ? prev.filter((x) => x !== l.name) : [...prev, l.name]))}
+                            className={cx(
+                              'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer',
+                              active ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'border-border-button-default text-text-secondary'
+                            )}
+                          >
+                            {l.name}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-text-secondary">Custom Fields</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[11px] font-semibold text-text-secondary block">Extra Info (optional)</span>
+                      <span className="text-[10px] text-text-tertiary">Add anything extra like Order ID, Shop Phone, or Invoice Link.</span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setCustomFields((prev) => [...prev, { key: '', type: 'text', value: '' }])}
-                      className="inline-flex items-center gap-1 rounded-lg bg-background-primary-default border border-border-button-default px-2 py-0.5 text-[11px] font-semibold text-text-primary cursor-pointer"
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-background-primary-default border border-border-button-default px-2 py-1 text-[11px] font-semibold text-text-primary cursor-pointer"
                     >
-                      <Plus className="size-3" /> Add
+                      <Plus className="size-3" /> Add Field
                     </button>
                   </div>
                   {customFields.map((field, idx) => (
                     <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                      <input className={`${inputCls} col-span-4`} placeholder="Key" value={field.key} onChange={(e) => { const next = [...customFields]; next[idx] = { ...field, key: e.target.value }; setCustomFields(next); }} />
+                      <input className={`${inputCls} col-span-4`} placeholder="e.g. Order ID" value={field.key} onChange={(e) => { const next = [...customFields]; next[idx] = { ...field, key: e.target.value }; setCustomFields(next); }} />
                       <select className={`${inputCls} col-span-3`} value={field.type} onChange={(e) => { const next = [...customFields]; next[idx] = { ...field, type: e.target.value as CustomField['type'] }; setCustomFields(next); }}>
                         <option value="text">Text</option>
-                        <option value="url">URL</option>
-                        <option value="number">Num</option>
+                        <option value="url">Link (URL)</option>
+                        <option value="number">Number</option>
                         <option value="date">Date</option>
                       </select>
-                      <input className={`${inputCls} col-span-4`} placeholder="Value" value={field.value} onChange={(e) => { const next = [...customFields]; next[idx] = { ...field, value: e.target.value }; setCustomFields(next); }} />
-                      <button type="button" onClick={() => setCustomFields((prev) => prev.filter((_, i) => i !== idx))} className="col-span-1 flex justify-center text-rose-500 cursor-pointer"><Trash2 className="size-3.5" /></button>
+                      <input className={`${inputCls} col-span-4`} placeholder={field.type === 'url' ? 'https://...' : 'Value'} value={field.value} onChange={(e) => { const next = [...customFields]; next[idx] = { ...field, value: e.target.value }; setCustomFields(next); }} />
+                      <button type="button" aria-label="Remove field" onClick={() => setCustomFields((prev) => prev.filter((_, i) => i !== idx))} className="col-span-1 flex justify-center text-rose-500 cursor-pointer"><Trash2 className="size-3.5" /></button>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Notes & Safety Recall */}
+            {/* Notes (clean by default; Safety Recall tucked inside subtle advanced toggle) */}
             {openSections.notes && (
               <div className="rounded-2xl border border-separator-border bg-background-secondary-default/60 p-3 space-y-2.5 td-section-collapse">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className={labelCls}>Recall Status</label>
-                    <select className={inputCls} value={recallStatus} onChange={(e) => setRecallStatus(e.target.value as any)}>
-                      <option value="none">None / Safe</option>
-                      <option value="check_needed">Check Needed</option>
-                      <option value="recalled">Recalled</option>
-                      <option value="resolved">Resolved</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelCls}>Recall Reference</label>
-                    <input className={inputCls} value={recallNote} onChange={(e) => setRecallNote(e.target.value)} placeholder="Notice #" />
-                  </div>
+                <div>
+                  <label className={labelCls}>Notes</label>
+                  <textarea rows={3} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any helpful details — repair history, where the box/receipt is kept, password hints..." />
                 </div>
-                <textarea rows={2} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes, repair quirks, receipt location..." />
+
+                <div className="pt-1 border-t border-separator-border/60">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedRecall((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[10.5px] font-medium text-text-tertiary hover:text-text-secondary cursor-pointer"
+                  >
+                    {showAdvancedRecall ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                    <span>Safety recall tracking (optional / advanced)</span>
+                  </button>
+                  {showAdvancedRecall && (
+                    <div className="mt-2 grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className={labelCls}>Recall Status</label>
+                        <select className={inputCls} value={recallStatus} onChange={(e) => setRecallStatus(e.target.value as any)}>
+                          <option value="none">None / Safe</option>
+                          <option value="check_needed">Check Needed</option>
+                          <option value="recalled">Recalled</option>
+                          <option value="resolved">Resolved</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCls}>Recall Notice #</label>
+                        <input className={inputCls} value={recallNote} onChange={(e) => setRecallNote(e.target.value)} placeholder="Optional notice #" />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>

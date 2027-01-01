@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Layers,
   Loader2,
+  Lock,
   PanelLeftClose,
   PanelLeftOpen,
   PenTool,
@@ -631,6 +632,27 @@ export const FoldersSidebar: React.FC<FoldersSidebarProps> = ({
               )}
             >
               {counts.all}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onSelectFolder(null);
+              onSelectSubject(null);
+              onSelectView('vault');
+              onCloseMobile();
+            }}
+            className={cx(
+              'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs transition-all',
+              activeView === 'vault' && !activeNoteId
+                ? 'bg-[#1d63ff] text-white font-semibold shadow-md shadow-blue-600/25'
+                : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-white/[0.07] dark:hover:text-white',
+            )}
+          >
+            <span className="flex items-center gap-2">
+              <Lock className="size-3.5" />
+              <span>Private Vault</span>
             </span>
           </button>
 

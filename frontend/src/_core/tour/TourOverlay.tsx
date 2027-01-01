@@ -1,6 +1,6 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, Compass, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Compass, Lightbulb, Sparkles, X } from 'lucide-react';
 import { useLanguage } from '../LanguageContext';
 import { useTour } from './TourContext';
 
@@ -12,6 +12,7 @@ interface RectBox {
 }
 
 const CARD_WIDTH = 340;
+const CARD_WIDTH_DETAILED = 440;
 const CARD_PADDING = 16;
 
 function isElementVisible(el: Element | null): el is HTMLElement {
@@ -47,6 +48,8 @@ export const TourOverlay: React.FC = () => {
   } = useTour();
 
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
+  const [measuredCardH, setMeasuredCardH] = useState<number>(215);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -63,6 +66,11 @@ export const TourOverlay: React.FC = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       setViewport({ w: vw, h: vh });
+
+      if (cardRef.current) {
+        const ch = cardRef.current.getBoundingClientRect().height;
+        if (ch > 40) setMeasuredCardH(ch);
+      }
 
       if (!currentStep.target || currentStep.placement === 'center') {
         setTargetRect(null);
@@ -100,12 +108,14 @@ export const TourOverlay: React.FC = () => {
     measure();
     const raf = window.requestAnimationFrame(measure);
     const t1 = window.setTimeout(measure, 120);
+    const t2 = window.setTimeout(measure, 280);
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
 
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
@@ -136,6 +146,9 @@ export const TourOverlay: React.FC = () => {
   const isLast = stepIndex === totalSteps - 1;
   const title = currentStep.title[isBn ? 'bn' : 'en'];
   const description = currentStep.description[isBn ? 'bn' : 'en'];
+  const details = currentStep.details ? currentStep.details[isBn ? 'bn' : 'en'] : [];
+  const tip = currentStep.tip ? currentStep.tip[isBn ? 'bn' : 'en'] : null;
+  const hasRichContent = details.length > 0 || Boolean(tip);
   const primaryLabel = currentStep.ctaLabel
     ? currentStep.ctaLabel[isBn ? 'bn' : 'en']
     : isLast
@@ -147,18 +160,20 @@ export const TourOverlay: React.FC = () => {
         : 'Next';
 
   // Compute smart clamped tooltip position so it never obscures the spotlight target
-  const cardW = Math.min(CARD_WIDTH, viewport.w - CARD_PADDING * 2);
-  const estCardH = 215;
+  const desiredWidth = hasRichContent ? CARD_WIDTH_DETAILED : CARD_WIDTH;
+  const cardW = Math.min(desiredWidth, viewport.w - CARD_PADDING * 2);
+  const maxCardH = Math.min(viewport.h - CARD_PADDING * 2, hasRichContent ? 560 : 320);
+  const estCardH = Math.min(maxCardH, Math.max(215, measuredCardH));
+
+  const isCentered = !targetRect || (hasRichContent && currentStep.placement === 'center');
+  const isMobileBottom = viewport.w < 640 && Boolean(targetRect);
 
   let cardStyle: React.CSSProperties;
-  if (!targetRect || viewport.w < 640) {
+  if (isCentered || isMobileBottom) {
+    // Positioning is handled by a flex wrapper so Framer Motion's y/scale never clobbers translate(-50%, -50%)!
     cardStyle = {
-      left: '50%',
-      top: viewport.w < 640 && targetRect ? undefined : '50%',
-      bottom: viewport.w < 640 && targetRect ? 84 : undefined,
-      transform:
-        viewport.w < 640 && targetRect ? 'translateX(-50%)' : 'translate(-50%, -50%)',
       width: cardW,
+      maxHeight: maxCardH,
     };
   } else {
     const pref = currentStep.placement ?? 'bottom';
@@ -192,8 +207,123 @@ export const TourOverlay: React.FC = () => {
     left = Math.max(CARD_PADDING, Math.min(viewport.w - cardW - CARD_PADDING, left));
     top = Math.max(CARD_PADDING, Math.min(viewport.h - estCardH - CARD_PADDING, top));
 
-    cardStyle = { left, top, width: cardW };
+    cardStyle = { left, top, width: cardW, maxHeight: maxCardH };
   }
+
+  const cardNode = (
+    <motion.div
+      ref={cardRef}
+      key={`card-${currentStep.id}`}
+      initial={{ opacity: 0, y: 10, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 6, scale: 0.97 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      style={cardStyle}
+      className={`${
+        isCentered || isMobileBottom ? 'relative' : 'fixed'
+      } pointer-events-auto flex flex-col rounded-3xl border border-border-button-default bg-background-primary-default/98 p-5 shadow-2xl text-text-primary gap-3`}
+    >
+      <div className="flex items-start justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent-500/15 text-accent-600 dark:text-accent-400">
+            {stepIndex === 0 ? (
+              <Sparkles className="size-4" aria-hidden />
+            ) : (
+              <Compass className="size-4" aria-hidden />
+            )}
+          </div>
+          <div>
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-accent-600 dark:text-accent-400">
+              {isBn
+                ? `গাইড · ধাপ ${stepIndex + 1} / ${totalSteps}`
+                : `Guide · Step ${stepIndex + 1} of ${totalSteps}`}
+            </div>
+            <h3 className="text-sm font-bold text-text-primary leading-snug">{title}</h3>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={skipTour}
+          aria-label={isBn ? 'গাইড বন্ধ করুন' : 'Close guide'}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-background-secondary-default hover:text-text-primary cursor-pointer"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+
+      <div className="overflow-y-auto pr-1 space-y-2.5 min-h-0">
+        <p className="text-xs leading-relaxed text-text-secondary">{description}</p>
+
+        {details.length > 0 && (
+          <ul className="space-y-1.5 rounded-2xl border border-separator-border bg-background-secondary-default/60 p-3 text-[11.5px] leading-relaxed text-text-primary">
+            {details.map((line, i) => (
+              <li key={i} className="flex items-start gap-2">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-cyan-500" />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {tip && (
+          <div className="flex items-start gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800 dark:text-amber-200">
+            <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-amber-500" aria-hidden />
+            <span>{tip}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Progress Dots */}
+      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+        {Array.from({ length: totalSteps }).map((_, i) => (
+          <span
+            key={i}
+            className={
+              i === stepIndex
+                ? 'h-1.5 w-5 rounded-full bg-accent-600 transition-all'
+                : i < stepIndex
+                  ? 'size-1.5 rounded-full bg-accent-500/50'
+                  : 'size-1.5 rounded-full bg-border-button-default'
+            }
+          />
+        ))}
+      </div>
+
+      {/* Controls */}
+      <div className="flex items-center justify-between gap-2 pt-1 shrink-0">
+        <button
+          type="button"
+          onClick={skipTour}
+          className="text-xs font-medium text-text-tertiary hover:text-text-primary px-2 py-1 rounded-lg hover:bg-background-secondary-default cursor-pointer"
+        >
+          {isBn ? 'বাদ দিন' : 'Skip'}
+        </button>
+
+        <div className="flex items-center gap-2">
+          {stepIndex > 0 && (
+            <button
+              type="button"
+              onClick={prevStep}
+              className="inline-flex items-center gap-1 rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-background-tertiary-default cursor-pointer"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>{isBn ? 'পিছনে' : 'Back'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={isLast ? finishTour : nextStep}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-accent-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-accent-700 shadow-sm cursor-pointer"
+          >
+            <span>{primaryLabel}</span>
+            {!isLast && <ArrowRight className="size-3.5" />}
+          </button>
+        </div>
+      </div>
+    </motion.div>
+  );
 
   return (
     <AnimatePresence>
@@ -261,96 +391,18 @@ export const TourOverlay: React.FC = () => {
           />
         )}
 
-        {/* Friendly Guided Card */}
-        <motion.div
-          key={`card-${currentStep.id}`}
-          initial={{ opacity: 0, y: 10, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 6, scale: 0.97 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          style={cardStyle}
-          className="fixed pointer-events-auto rounded-3xl border border-border-button-default bg-background-primary-default/98 p-5 shadow-2xl text-text-primary space-y-3.5"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent-500/15 text-accent-600 dark:text-accent-400">
-                {stepIndex === 0 ? (
-                  <Sparkles className="size-4" aria-hidden />
-                ) : (
-                  <Compass className="size-4" aria-hidden />
-                )}
-              </div>
-              <div>
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-accent-600 dark:text-accent-400">
-                  {isBn
-                    ? `গাইড · ধাপ ${stepIndex + 1} / ${totalSteps}`
-                    : `Guide · Step ${stepIndex + 1} of ${totalSteps}`}
-                </div>
-                <h3 className="text-sm font-bold text-text-primary leading-snug">{title}</h3>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={skipTour}
-              aria-label={isBn ? 'গাইড বন্ধ করুন' : 'Close guide'}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-background-secondary-default hover:text-text-primary cursor-pointer"
-            >
-              <X className="size-4" />
-            </button>
+        {/* Friendly Guided Card (flex wrapper prevents Framer Motion from overriding centering transform) */}
+        {isCentered ? (
+          <div className="fixed inset-0 flex items-center justify-center p-4 pointer-events-none">
+            {cardNode}
           </div>
-
-          <p className="text-xs leading-relaxed text-text-secondary">{description}</p>
-
-          {/* Progress Dots */}
-          <div className="flex items-center gap-1.5">
-            {Array.from({ length: totalSteps }).map((_, i) => (
-              <span
-                key={i}
-                className={
-                  i === stepIndex
-                    ? 'h-1.5 w-5 rounded-full bg-accent-600 transition-all'
-                    : i < stepIndex
-                      ? 'size-1.5 rounded-full bg-accent-500/50'
-                      : 'size-1.5 rounded-full bg-border-button-default'
-                }
-              />
-            ))}
+        ) : isMobileBottom ? (
+          <div className="fixed inset-x-0 bottom-20 flex justify-center px-4 pointer-events-none">
+            {cardNode}
           </div>
-
-          {/* Controls */}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={skipTour}
-              className="text-xs font-medium text-text-tertiary hover:text-text-primary px-2 py-1 rounded-lg hover:bg-background-secondary-default cursor-pointer"
-            >
-              {isBn ? 'বাদ দিন' : 'Skip'}
-            </button>
-
-            <div className="flex items-center gap-2">
-              {stepIndex > 0 && (
-                <button
-                  type="button"
-                  onClick={prevStep}
-                  className="inline-flex items-center gap-1 rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-background-tertiary-default cursor-pointer"
-                >
-                  <ArrowLeft className="size-3.5" />
-                  <span>{isBn ? 'পিছনে' : 'Back'}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={isLast ? finishTour : nextStep}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-accent-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-accent-700 shadow-sm cursor-pointer"
-              >
-                <span>{primaryLabel}</span>
-                {!isLast && <ArrowRight className="size-3.5" />}
-              </button>
-            </div>
-          </div>
-        </motion.div>
+        ) : (
+          cardNode
+        )}
       </div>
     </AnimatePresence>
   );

@@ -2,19 +2,17 @@ import React from 'react';
 import {
   LayoutDashboard,
   PackageCheck,
-  MapPin,
-  ShieldCheck,
-  Lock,
   Wrench,
   FileText,
   Bell,
   Menu,
   Plus,
-  RefreshCw,
-  FileDown
+  FileDown,
+  HelpCircle
 } from 'lucide-react';
 import { cx } from '@/utils/cx';
 import { MagneticButton } from '@/components/libraries/obsidian/MagneticButton';
+import { useTour } from '../_core/tour/TourContext';
 import type { AssetsTab } from './AssetsSidebar';
 
 export interface AssetsTopNavProps {
@@ -22,9 +20,8 @@ export interface AssetsTopNavProps {
   onSelectTab: (tab: AssetsTab) => void;
   onOpenMobileSidebar?: () => void;
   onAddAsset: () => void;
-  onEvaluateAlerts: () => void;
   onExportPdf: () => void;
-  unreadAlertsCount?: number;
+  expiringCount?: number;
 }
 
 interface TopNavItem {
@@ -55,33 +52,6 @@ const TOP_NAV_ITEMS: TopNavItem[] = [
     activePill: 'bg-amber-500/14 border border-amber-500/30 dark:bg-amber-400/18 dark:border-amber-400/35',
     activeText: 'text-amber-700 dark:text-amber-200',
     activeIcon: 'text-amber-600 dark:text-amber-300'
-  },
-  {
-    id: 'locations',
-    label: 'Locations',
-    icon: MapPin,
-    inactiveIcon: 'text-orange-600/75 dark:text-orange-400/75',
-    activePill: 'bg-orange-500/14 border border-orange-500/30 dark:bg-orange-400/18 dark:border-orange-400/35',
-    activeText: 'text-orange-700 dark:text-orange-200',
-    activeIcon: 'text-orange-600 dark:text-orange-300'
-  },
-  {
-    id: 'warranties',
-    label: 'Warranties',
-    icon: ShieldCheck,
-    inactiveIcon: 'text-emerald-600/75 dark:text-emerald-400/75',
-    activePill: 'bg-emerald-500/14 border border-emerald-500/30 dark:bg-emerald-400/18 dark:border-emerald-400/35',
-    activeText: 'text-emerald-700 dark:text-emerald-200',
-    activeIcon: 'text-emerald-600 dark:text-emerald-300'
-  },
-  {
-    id: 'vault',
-    label: 'Vault',
-    icon: Lock,
-    inactiveIcon: 'text-violet-600/75 dark:text-violet-400/75',
-    activePill: 'bg-violet-500/14 border border-violet-500/30 dark:bg-violet-400/18 dark:border-violet-400/35',
-    activeText: 'text-violet-700 dark:text-violet-200',
-    activeIcon: 'text-violet-600 dark:text-violet-300'
   },
   {
     id: 'maintenance',
@@ -117,12 +87,16 @@ export const AssetsTopNav: React.FC<AssetsTopNavProps> = ({
   onSelectTab,
   onOpenMobileSidebar,
   onAddAsset,
-  onEvaluateAlerts,
   onExportPdf,
-  unreadAlertsCount = 0
+  expiringCount = 0
 }) => {
+  const { startTour } = useTour();
+
   return (
-    <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2.5 border-b border-separator-border bg-background-primary-default/90 backdrop-blur-md">
+    <div
+      data-tour="assets-topnav"
+      className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-separator-border bg-background-primary-default/90 backdrop-blur-md"
+    >
       <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
         {onOpenMobileSidebar && (
           <button
@@ -135,7 +109,7 @@ export const AssetsTopNav: React.FC<AssetsTopNavProps> = ({
           </button>
         )}
 
-        <div className="inline-flex items-center gap-1 rounded-full border border-separator-border bg-background-secondary-default/70 p-1">
+        <div className="inline-flex items-center gap-1 rounded-full border border-separator-border bg-background-secondary-default/70 p-0.5">
           {TOP_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -153,9 +127,12 @@ export const AssetsTopNav: React.FC<AssetsTopNavProps> = ({
               >
                 <Icon className={cx('size-3.5 shrink-0', active ? item.activeIcon : item.inactiveIcon)} />
                 <span>{item.label}</span>
-                {item.id === 'alerts' && unreadAlertsCount > 0 && (
-                  <span className="rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-mono text-white tabular-nums">
-                    {unreadAlertsCount}
+                {item.id === 'inventory' && expiringCount > 0 && (
+                  <span
+                    title="Warranties expiring within 30 days"
+                    className="rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-mono text-amber-700 dark:text-amber-300 tabular-nums"
+                  >
+                    {expiringCount}
                   </span>
                 )}
               </button>
@@ -168,24 +145,25 @@ export const AssetsTopNav: React.FC<AssetsTopNavProps> = ({
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          onClick={onEvaluateAlerts}
-          title="Run Alert Check"
-          aria-label="Run Alert Check"
-          className="inline-flex size-8 items-center justify-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer td-pressable"
+          onClick={() => startTour('assets')}
+          title="Open Assets Guide"
+          aria-label="Open Assets Guide"
+          className="inline-flex size-8 items-center justify-center rounded-full border border-border-button-default bg-background-primary-default text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/10 transition-colors cursor-pointer td-pressable"
         >
-          <RefreshCw className="size-3.5" />
+          <HelpCircle className="size-3.5" />
         </button>
         <button
           type="button"
           onClick={onExportPdf}
-          title="Export Insurance PDF"
-          aria-label="Export Insurance PDF"
+          title="Export Summary PDF"
+          aria-label="Export Summary PDF"
           className="inline-flex size-8 items-center justify-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary hover:text-text-primary hover:bg-background-secondary-default transition-colors cursor-pointer td-pressable"
         >
           <FileDown className="size-3.5" />
         </button>
         <MagneticButton
           type="button"
+          data-tour="assets-add-btn"
           onClick={onAddAsset}
           className="inline-flex items-center gap-1.5 rounded-full bg-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-cyan-700 transition-colors cursor-pointer"
         >

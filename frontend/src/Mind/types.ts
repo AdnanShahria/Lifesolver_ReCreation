@@ -16,6 +16,7 @@ export type MindView =
   | 'cards'
   | 'mcq'
   | 'important'
+  | 'vault'
   | 'pinned'
   | 'favorites'
   | 'archived'

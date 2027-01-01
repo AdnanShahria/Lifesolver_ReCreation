@@ -18,6 +18,7 @@ import {
   Layers,
   List,
   Loader2,
+  Lock,
   Menu,
   PenTool,
   Pin,
@@ -70,6 +71,9 @@ const McqVaultView = lazy(() =>
 );
 const ImportantBentoView = lazy(() =>
   import('./components/ImportantBentoView').then((m) => ({ default: m.ImportantBentoView }))
+);
+const PrivateVaultView = lazy(() =>
+  import('./components/PrivateVaultView').then((m) => ({ default: m.PrivateVaultView }))
 );
 import {
   PAPER_PATTERN_LABELS,
@@ -460,7 +464,8 @@ export const MindPage: React.FC = () => {
   const showNotesGrid =
     mind.activeView !== 'cards' &&
     mind.activeView !== 'mcq' &&
-    mind.activeView !== 'important';
+    mind.activeView !== 'important' &&
+    mind.activeView !== 'vault';
 
   const pinnedNotes = useMemo(
     () => mind.notes.filter((n) => n.isPinned && mind.activeView !== 'trash'),
@@ -1159,6 +1164,7 @@ export const MindPage: React.FC = () => {
                   { id: 'cards', label: 'Cards', count: mind.counts.dueFlashcards },
                   { id: 'mcq', label: 'MCQ', count: mind.counts.mcqs },
                   { id: 'important', label: 'Important', count: mind.counts.important },
+                  { id: 'vault', label: 'Vault', count: 0 },
                   { id: 'pinned', label: 'Pinned', count: mind.counts.pinned },
                   { id: 'archived', label: 'Archive', count: mind.counts.archived },
                   { id: 'trash', label: 'Trash', count: mind.counts.trash },
@@ -1171,7 +1177,7 @@ export const MindPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       mind.setActiveView(tab.id as MindView);
-                      if (tab.id === 'cards' || tab.id === 'mcq') {
+                      if (tab.id === 'cards' || tab.id === 'mcq' || tab.id === 'vault') {
                         mind.setActiveFolderId(null);
                       }
                     }}
@@ -1288,6 +1294,10 @@ export const MindPage: React.FC = () => {
                   }
                   onDeleteMcq={(id) => mind.deleteMcq.mutateAsync(id)}
                 />
+              </Suspense>
+            ) : mind.activeView === 'vault' ? (
+              <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl border border-separator-border bg-background-primary-default/60" />}>
+                <PrivateVaultView />
               </Suspense>
             ) : mind.activeView === 'important' ? (
               <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl border border-separator-border bg-background-primary-default/60" />}>
@@ -1663,6 +1673,9 @@ export const MindPage: React.FC = () => {
           </CommandPaletteItem>
           <CommandPaletteItem id="view:important" icon={BookmarkCheck}>
             Important Bento Vault
+          </CommandPaletteItem>
+          <CommandPaletteItem id="view:vault" icon={Lock}>
+            Private Vault
           </CommandPaletteItem>
         </CommandPaletteSection>
 

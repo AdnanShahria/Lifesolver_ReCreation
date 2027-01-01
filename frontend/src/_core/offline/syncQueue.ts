@@ -370,7 +370,7 @@ function extractCreatedServerId(payload: any): string | undefined {
 }
 
 const BATCH_CHUNK_SIZE = 25;
-const VERSION_CHECK_COOLDOWN_MS = 15_000;
+const VERSION_CHECK_COOLDOWN_MS = 60_000;
 const REMOTE_POLL_BASE_MS = 90_000;
 
 let lastKnownVersions: Partial<Record<SyncDomain, string>> = {};

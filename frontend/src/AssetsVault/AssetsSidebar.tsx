@@ -2,9 +2,6 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard,
   PackageCheck,
-  MapPin,
-  ShieldCheck,
-  Lock,
   Wrench,
   FileText,
   Bell,
@@ -17,9 +14,6 @@ import { cx } from '@/utils/cx';
 export type AssetsTab =
   | 'overview'
   | 'inventory'
-  | 'locations'
-  | 'warranties'
-  | 'vault'
   | 'maintenance'
   | 'insurance'
   | 'alerts';
@@ -40,23 +34,20 @@ interface NavItemConfig {
   label: string;
   icon: React.ElementType;
   iconColor: string;
+  soon?: boolean;
 }
 
 export const ASSETS_NAV_ITEMS: NavItemConfig[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, iconColor: 'text-sky-500' },
   { id: 'inventory', label: 'Inventory', icon: PackageCheck, iconColor: 'text-amber-500' },
-  { id: 'locations', label: 'Locations', icon: MapPin, iconColor: 'text-orange-500' },
-  { id: 'warranties', label: 'Warranties', icon: ShieldCheck, iconColor: 'text-emerald-500' },
-  { id: 'vault', label: 'Vault', icon: Lock, iconColor: 'text-violet-500' },
   { id: 'maintenance', label: 'Maintenance', icon: Wrench, iconColor: 'text-cyan-500' },
-  { id: 'insurance', label: 'Insurance', icon: FileText, iconColor: 'text-indigo-500' },
-  { id: 'alerts', label: 'Alerts', icon: Bell, iconColor: 'text-rose-500' }
+  { id: 'insurance', label: 'Insurance', icon: FileText, iconColor: 'text-indigo-500', soon: true },
+  { id: 'alerts', label: 'Alerts', icon: Bell, iconColor: 'text-rose-500', soon: true }
 ];
 
 export const AssetsSidebar: React.FC<AssetsSidebarProps> = ({
   activeTab,
   onSelectTab,
-  unreadAlertsCount = 0,
   expiringCount = 0,
   isMobileOpen = false,
   onCloseMobile
@@ -90,10 +81,11 @@ export const AssetsSidebar: React.FC<AssetsSidebarProps> = ({
       )}
 
       <aside
+        data-tour="assets-sidebar"
         aria-label="Assets Views"
         className={cx(
           'fixed top-0 bottom-0 left-0 z-50 w-[84vw] max-w-xs shrink-0 flex flex-col select-none font-sans bg-background-primary-default text-text-primary border-r border-separator-border transition-[transform,width] duration-200 md:static md:z-20',
-          isExpanded ? 'md:w-52 lg:w-60' : 'md:w-14',
+          isExpanded ? 'md:w-52 lg:w-56' : 'md:w-14',
           isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         )}
       >
@@ -102,7 +94,7 @@ export const AssetsSidebar: React.FC<AssetsSidebarProps> = ({
           {showExpanded ? (
             <div className="flex items-center justify-between px-1.5 h-8">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-text-tertiary truncate">
-                Assets Views
+                Assets
               </span>
 
               <div className="flex items-center gap-1">
@@ -149,12 +141,7 @@ export const AssetsSidebar: React.FC<AssetsSidebarProps> = ({
           {ASSETS_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isSelected = activeTab === item.id;
-            const badgeCount =
-              item.id === 'alerts'
-                ? unreadAlertsCount
-                : item.id === 'warranties'
-                  ? expiringCount
-                  : 0;
+            const badgeCount = item.id === 'inventory' ? expiringCount : 0;
 
             return (
               <button
@@ -187,14 +174,16 @@ export const AssetsSidebar: React.FC<AssetsSidebarProps> = ({
 
                 {showExpanded && badgeCount > 0 && (
                   <span
-                    className={cx(
-                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums',
-                      item.id === 'alerts'
-                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                    )}
+                    title="Warranties expiring within 30 days"
+                    className="rounded-full px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums bg-amber-500/15 text-amber-600 dark:text-amber-400"
                   >
                     {badgeCount}
+                  </span>
+                )}
+
+                {showExpanded && item.soon && (
+                  <span className="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide bg-background-secondary-default text-text-tertiary border border-separator-border">
+                    Soon
                   </span>
                 )}
               </button>

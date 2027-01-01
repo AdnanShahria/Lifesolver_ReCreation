@@ -666,11 +666,13 @@ export const FocusProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [phase, settings.strictMode, finishSession]);
 
-  // Cross-device active state poll (every 20s while authenticated)
+  // Cross-device active state poll (every 2m while authenticated & tab visible)
   useEffect(() => {
     if (!isAuthenticated || !settings.syncAcrossDevices) return;
     const interval = window.setInterval(async () => {
       if (phase !== 'idle') return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       try {
         const res = await api.get<{ activeState: ActiveFocusState }>('/api/focus/active-state');
         const remote = res.activeState;
@@ -693,7 +695,7 @@ export const FocusProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch {
         // Ignore transient sync error
       }
-    }, 20_000);
+    }, 120_000);
     return () => window.clearInterval(interval);
   }, [isAuthenticated, settings.syncAcrossDevices, phase, qc]);
 
